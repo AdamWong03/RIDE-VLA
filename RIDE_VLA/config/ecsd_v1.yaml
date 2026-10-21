@@ -1,0 +1,13 @@
+# Merge framework.train_variant and framework.ecsd into the *actual* LIBERO
+# training YAML. Keep the previously applied framework.perturbation config.
+framework:
+  train_variant: ecsd
+  ecsd:
+    visual_budget: 96
+    evidence_layers: 2
+    repeated_diffusion_steps: 4
+    distill_weight: 0.5
+    distill_warmup_steps: 1000
+  ema_decay_init: 0.99
+  ema_decay_final: 0.9995
+  ema_rampup_steps: 5000

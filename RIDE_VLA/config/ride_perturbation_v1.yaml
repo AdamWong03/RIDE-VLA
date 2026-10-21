@@ -1,0 +1,51 @@
+# MERGE this section under the existing StarVLA framework configuration.
+# Do not replace the training configuration wholesale.
+framework:
+  # Use a *manually reviewed* bank, not an unchecked legacy list-of-strings bank.
+  paraphrase_bank: RIDE_VLA/data/processed_instructions_verified.json
+  perturbation:
+    seed: null  # null: follows NumPy training seed; includes DDP rank offset
+    category_probs:
+      clean: 0.15
+      appearance: 0.25
+      sensor: 0.15
+      language: 0.20
+      combined: 0.25
+    severity_probs:
+      mild: 0.70
+      moderate: 0.30
+    appearance:
+      brightness:
+        mild: [0.90, 1.10]
+        moderate: [0.75, 1.25]
+      contrast:
+        mild: [0.90, 1.10]
+        moderate: [0.80, 1.20]
+      saturation:
+        mild: [0.95, 1.05]
+        moderate: [0.85, 1.15]
+      gamma:
+        mild: [0.95, 1.05]
+        moderate: [0.85, 1.15]
+      max_ops: 2
+      protect_color_grounding: true
+    sensor:
+      type_probs:
+        gaussian_noise: 0.50
+        gaussian_blur: 0.35
+        jpeg: 0.15
+      gaussian_noise:
+        mild: [0.005, 0.015]
+        moderate: [0.015, 0.030]
+      gaussian_blur:
+        mild: [0.3, 0.7]
+        moderate: [0.7, 1.2]
+      jpeg:
+        mild: [85, 95]
+        moderate: [70, 85]
+    combined:
+      appearance_prob: 0.60
+      sensor_prob: 0.40
+    language:
+      verified_only: true
+      allow_legacy_unverified: false
