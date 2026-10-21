@@ -100,7 +100,7 @@ Copy `.env.example` to `.env` and fill in the machine paths (`.env` is gitignore
 | `DATA_ROOT` | LIBERO LeRobot dataset root |
 | `RUN_ROOT_DIR` | checkpoint root |
 | `PARAPHRASE_BANK` | paraphrase JSON (default: `RIDE_VLA/data/processed_instructions.json`) |
-| `WANDB_PROJECT` / `WANDB_ENTITY` | optional logging; W&B is disabled by default |
+| `WANDB_PROJECT` / `WANDB_ENTITY` | optional logging; W&B runs offline by default (`<run_dir>/wandb`) |
 | `CKPT`, `LIBERO_HOME`, `LIBERO_PYTHON` | evaluation only |
 
 Default asset paths are relative to `playground/`, matching the StarVLA convention:

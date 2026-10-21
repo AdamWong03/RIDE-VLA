@@ -63,7 +63,7 @@ export NCCL_SOCKET_TIMEOUT_MS=360000
 export OMP_NUM_THREADS=1
 export MKL_NUM_THREADS=1
 export MALLOC_TRIM_THRESHOLD_=131072
-export WANDB_MODE=disabled
+export WANDB_MODE=offline
 # Newer libstdc++/ffmpeg from the conda `bin` env (fixes the uv CPython abort).
 if [ -n "${LIBC_ENV}" ]; then
     export LD_LIBRARY_PATH="${LIBC_ENV}/lib:${LD_LIBRARY_PATH:-}"
@@ -74,6 +74,11 @@ export DS_ACCELERATOR=cuda
 cd "${REPO_ROOT}"
 mkdir -p "${RUN_ROOT_DIR}/${RUN_ID}"
 cp "$0" "${RUN_ROOT_DIR}/${RUN_ID}/"
+
+WANDB_ARGS=(--wandb_project "${WANDB_PROJECT}")
+if [ -n "${WANDB_ENTITY}" ]; then
+    WANDB_ARGS+=(--wandb_entity "${WANDB_ENTITY}")
+fi
 
 "${ACCELERATE}" launch \
     --config_file "${REPO_ROOT}/configs/deepspeed_zero2.yaml" \
@@ -95,5 +100,4 @@ cp "$0" "${RUN_ROOT_DIR}/${RUN_ID}/"
     --trainer.is_resume true \
     --run_root_dir "${RUN_ROOT_DIR}" \
     --run_id "${RUN_ID}" \
-    --wandb_project "${WANDB_PROJECT}" \
-    --wandb_entity "${WANDB_ENTITY}"
+    "${WANDB_ARGS[@]}"
