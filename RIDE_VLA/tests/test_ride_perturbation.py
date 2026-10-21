@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
-MODULE = Path(__file__).resolve().parents[2] / 'starVLA/model/framework/ride_perturbation.py'
+MODULE = Path(__file__).resolve().parents[2] / 'ride_vla/frameworks/ride_perturbation.py'
 spec = importlib.util.spec_from_file_location('ride_perturbation_test_module', MODULE)
 mod = importlib.util.module_from_spec(spec)
 sys.modules[spec.name] = mod

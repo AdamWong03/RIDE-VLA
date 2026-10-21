@@ -19,7 +19,8 @@
 #   "base"               – clean input, action loss only (no aug, no distill)
 #   "aug_only"           – perturbed input, action loss only (no distill)
 #   "output_consistency" – clean + perturbed, velocity consistency on action head output
-#   "ridevla"            – full method: EMA teacher + representation distillation
+#   "ridevla"            – EMA teacher + representation distillation
+#   "ecsd"               – EMA full-policy teacher + cross-attention evidence distillation
 
 import contextlib
 import copy
@@ -33,8 +34,10 @@ from PIL import Image
 
 from deployment.model_server.tools.image_tools import to_pil_preserve
 from starVLA.model.framework.base_framework import baseframework
-from starVLA.model.framework.ride_perturbation import PairedPerturbationSampler
-from starVLA.model.framework.ecsd_core import (
+from starVLA.model.framework.share_tools import merge_framework_config
+from starVLA.model.framework.VLM4A.QwenGR00T import QwenGR00TDefaultConfig
+from ride_vla.frameworks.ride_perturbation import PairedPerturbationSampler
+from ride_vla.frameworks.ecsd_core import (
     build_visual_action_memory,
     shared_flow_inputs,
     action_evidence_forward,
@@ -80,7 +83,10 @@ class IntentVLA(baseframework):
 
     def __init__(self, config=None, **kwargs):
         super().__init__()
-        self.config = config
+        # Fill missing action-head/VLM defaults from the upstream GR00T config;
+        # YAML values still win. Without this the DiT factory reads keys such as
+        # noise_beta_alpha directly from the merged config.
+        self.config = merge_framework_config(QwenGR00TDefaultConfig, config)
 
         # ----- VLM (Student). This path stays trainable. -----
         self.qwen_vl_interface = get_vlm_model(config=self.config)
@@ -301,9 +307,7 @@ class IntentVLA(baseframework):
         state_tensor,
     ) -> torch.Tensor:
         """Flow-matching action loss with repeated diffusion steps."""
-        repeated_steps = (
-            self.config.trainer.get("repeated_diffusion_steps", 4) if self.config and self.config.trainer else 4
-        )
+        repeated_steps = int(self.config.framework.action_model.get("repeated_diffusion_steps", 8))
         actions_rep = actions_target.repeat(repeated_steps, 1, 1)
         state_rep = state_tensor.repeat(repeated_steps, 1, 1) if state_tensor is not None else None
         h_rep = h.repeat(repeated_steps, 1, 1).float()
@@ -683,7 +687,11 @@ class IntentVLA(baseframework):
         instructions = [ex["lang"] + self.latent_action_query for ex in examples]
         state = [ex["state"] for ex in examples] if "state" in examples[0] else None
 
-        target_size = getattr(self.config.datasets.vla_data, "image_size", None)
+        target_size = getattr(self.config.datasets.vla_data, "image_size", None) or getattr(
+            self.config.datasets.vla_data, "obs_image_size", None
+        )
+        if isinstance(target_size, int):
+            target_size = (target_size, target_size)
         if target_size:
             batch_images = resize_images(batch_images, target_size=target_size)
 
@@ -725,10 +733,13 @@ if __name__ == "__main__":
     parser.add_argument(
         "--config_yaml",
         type=str,
-        default="./examples/MultiRobot/train_files/starvla_cotrain_multiRobot.yaml",
+        default="configs/libero_ecsd.yaml",
     )
     parser.add_argument(
-        "--variant", type=str, default="ridevla", choices=["base", "aug_only", "output_consistency", "ridevla"]
+        "--variant",
+        type=str,
+        default="base",
+        choices=["base", "aug_only", "output_consistency", "ridevla", "ecsd"],
     )
     args, _ = parser.parse_known_args()
     cfg = OmegaConf.load(args.config_yaml)

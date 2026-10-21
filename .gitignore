@@ -56,3 +56,6 @@ venv/
 .vscode/
 .ipynb_checkpoints/
 .DS_Store
+
+# Python packaging
+*.egg-info/

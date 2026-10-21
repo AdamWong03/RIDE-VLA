@@ -2,9 +2,9 @@
 
 **Evidence-Coupled Self-Distillation (ECSD) for robust Vision-Language-Action models.**
 
-> **Status (2026-10-21): research prototype / integration candidate.** CPU unit tests have passed for the isolated ECSD and perturbation components. The code has **not** been validated on the exact private StarVLA fork, real LIBERO batches, distributed training, or closed-loop rollout results. Do not treat it as an experimentally validated method.
+> **Status (2026-10-21): research prototype.** CPU unit tests pass, and a 1-GPU 20-step LIBERO smoke run passed (frozen VLM, batch 1): finite loss, EMA step == optimizer step, checkpoint reload with 0 missing keys, and `predict_action` returns finite actions. **8-GPU distributed training and closed-loop LIBERO rollout results are not validated yet.** Do not treat it as an experimentally validated method.
 
-RIDE-VLA is being developed on top of [StarVLA](https://github.com/starVLA/starVLA). It retains Qwen VLM and the GR00T flow-matching action expert, introduces Visual-Action Memory by combining VLM action queries with spatially ordered visual tokens, and applies self-distillation to *the actual action expert's cross-attention responses*. The EMA teacher receives a clean demonstration view; the student receives a task-preserving perturbed view. Both evaluate at identical noisy action and flow time. Only the student is used at inference.
+RIDE-VLA is developed on top of [StarVLA](https://github.com/starVLA/starVLA). It keeps Qwen VLM + the GR00T flow-matching action expert, introduces Visual-Action Memory by combining VLM action queries with spatially ordered visual tokens, and applies self-distillation to *the actual action expert's cross-attention responses*. The EMA teacher receives a clean demonstration view; the student receives a task-preserving perturbed view. Both evaluate at identical noisy action and flow time. Only the student is used at inference.
 
 ## Core mechanism
 
@@ -24,72 +24,164 @@ Demonstration: RGB views, language, state, action chunk
 - Paired data: sampled photometric/sensor perturbations and **verified** semantic-preserving paraphrases; original state/actions unchanged.
 - No claim of automatic task preservation for geometric changes or unverified language substitutions.
 
-## Repository organization
+## Repository layout
 
 ```text
-starVLA/model/framework/
-    intent_vla.py                # RIDE-VLA / ECSD training and inference integration
-    ecsd_core.py                # memory construction, DiT evidence capture, shared-flow supervision
-    ride_perturbation.py        # task-preserving paired perturbation sampler
+third_party/starVLA/           # git submodule, pinned to upstream 985c223 (2026-10-08)
+ride_vla/
+    frameworks/intent_vla.py   # IntentVLA framework (ECSD training path)
+    frameworks/ecsd_core.py    # memory construction, DiT evidence capture, shared-flow supervision
+    frameworks/ride_perturbation.py  # task-preserving paired perturbation sampler
+    trainer.py                 # backpropagates total loss, EMA once per optimizer step
+    train.py                   # training entrypoint (python -m ride_vla.train)
+    serve.py                   # policy server entrypoint for LIBERO evaluation
+configs/
+    libero_ecsd.yaml           # complete LIBERO training config
+    deepspeed_zero2.yaml       # accelerate + DeepSpeed config
+    ds_config.yaml             # DeepSpeed options (copied from the pinned submodule)
+scripts/
+    train_libero.sh            # 8-GPU training; `smoke` argument for a 1-GPU check
+    eval_libero.sh             # policy server + LIBERO client
 RIDE_VLA/
-    config/                    # merge-only example config snippets
-    data/                      # verified paraphrase preparation tool
-    tests/                     # unit tests and trainer static checker
+    config/                    # merge-only config snippets
+    data/                      # paraphrase preparation tool
+    tests/                     # CPU unit tests, token-layout check, trainer static check
 docs/                          # integration and validation notes
-tools/                         # locally build a full StarVLA-derived project; publish safely
+.env.example                   # machine paths template (copy to .env, which is gitignored)
 ```
 
-**This distributed package contains the RIDE-VLA overlay, not the complete upstream StarVLA codebase, training scripts or third-party weights.** Its paths deliberately match the StarVLA project organization. To form a complete independent working repository from your own checked-out StarVLA fork, see the next section.
+The StarVLA code itself is **not** vendored. It is the pinned submodule; our changes live only in `ride_vla/`.
 
-## Create a complete independent repository from local StarVLA
+## Environment
 
-Copy this repository package to the training server, then run:
+Dependencies are declared in `pyproject.toml` (pinned StarVLA submodule as a path dependency, torch 2.6.0+cu126, torchvision 0.21.0, the flash-attn prebuilt wheel, and the rest of `third_party/starVLA/requirements.txt`).
 
 ```bash
-python tools/build_from_local_starvla.py \
-  --source /home/wyd/starVLA \
-  --destination /home/wyd/RIDE-VLA
-cd /home/wyd/RIDE-VLA
+git submodule update --init --recursive
+
+# uv venv created inside the repo
+uv venv --python 3.11 .venv
+uv pip install --python .venv/bin/python -e .
+
+# Optional dev tools (pytest)
+uv pip install --python .venv/bin/python -e ".[dev]"
 ```
 
-The builder copies *Git-tracked* StarVLA files and user-local RIDE_VLA train/eval shell scripts (if present), excludes Git metadata and common machine-specific data/secrets, then overlays ECSD source. The original directory remains untouched. Your local framework/action-head APIs may differ from the version reviewed for the prototype, so make a real-batch integration test before training.
+`[tool.uv.sources]` resolves torch/torchvision from the CUDA 12.6 index and installs the pinned StarVLA submodule, so no manual torch/flash-attn steps are needed. Plain `pip` ignores that section; with pip, install `torch==2.6.0 torchvision==0.21.0 --index-url https://download.pytorch.org/whl/cu126` before `pip install -e .`.
 
-**Review files before publishing.** Scripts may contain personal mount paths, configuration defaults, and credentials. Do not add training datasets, large weights, checkpoints, tokens, `.env` files or unreviewed paraphrase banks.
+### uv-managed CPython workaround
 
-To create a fresh **private** GitHub repository after authenticating securely with the GitHub CLI:
+A uv-managed Python can abort (`SIGABRT`) on basic operations such as `"x" * torch.tensor(2)` because the system `libstdc++` is older than the one it was built against. A small conda env providing a newer libstdc++ (and ffmpeg) fixes it:
 
 ```bash
-gh auth login --web
-git init -b main
-git add .
-git status --short
-git diff --cached --check
-git commit -m "Initial RIDE-VLA ECSD research prototype"
-gh repo create RIDE-VLA --private --source=. --remote=origin --push
+micromamba create -y -p ~/envs/bin -c conda-forge libgcc-ng libstdcxx-ng ffmpeg
+export LD_LIBRARY_PATH=~/envs/bin/lib:$LD_LIBRARY_PATH
+export PATH=~/envs/bin/bin:$PATH
 ```
 
-Never put account passwords or PATs in a Git URL or repository file. If a GitHub connection is authorized in ChatGPT, publishing may be done through that authorization instead.
+All scripts source `.env` and apply this if `LIBC_ENV` is set. They also export `DS_ACCELERATOR=cuda`, which avoids deepspeed's unrelated MPS-probe abort on the uv interpreter.
 
-## Configuration and train/eval
+Verify:
 
-`RIDE_VLA/config/ecsd_v1.yaml` and `ride_perturbation_v1.yaml` are **partial** YAML blocks, not complete training configs. Merge their `framework` subkeys into your own checked training YAML. Use a fresh run ID; don't confuse prior `LIBERO_full` and `LIBERO_full_new` runs. Reuse your existing `RIDE_VLA/train/` and `RIDE_VLA/eval/` scripts only after checking their machine-specific paths and trainer behavior.
+```bash
+.venv/bin/python -c "import torch, flash_attn, starVLA, ride_vla; \
+  print(torch.__version__, torch.version.cuda, torch.cuda.is_available(), torch.cuda.device_count())"
+```
 
-- Loss backpropagation must use `out["loss"]`, not detached logging terms.
-- EMA must run exactly once after each successful optimizer step (not each gradient-accumulation microbatch).
-- This prototype does **not** implement a safe partitioned-parameter EMA for DeepSpeed ZeRO-3.
-- The student and teacher must evaluate the same noisy action, flow time, robot state and demonstration action chunk.
-- The public GR00T DiT structure was checked, **not** the pinned private fork. Failure to find its cross-attention triggers a runtime error instead of silently skipping distillation.
+## Configuration
+
+Copy `.env.example` to `.env` and fill in the machine paths (`.env` is gitignored). Training hyperparameters live in `configs/libero_ecsd.yaml` and `scripts/train_libero.sh`, not in `.env`.
+
+| Variable | Meaning |
+|---|---|
+| `RIDEVLA_ENV` | Python environment (default: `<repo>/.venv`) |
+| `LIBC_ENV` | conda env with newer libstdc++/ffmpeg |
+| `BASE_VLM` | Qwen3-VL-4B-Instruct-Action checkpoint |
+| `DATA_ROOT` | LIBERO LeRobot dataset root |
+| `RUN_ROOT_DIR` | checkpoint root |
+| `PARAPHRASE_BANK` | paraphrase JSON (default: `RIDE_VLA/data/processed_instructions.json`) |
+| `WANDB_PROJECT` / `WANDB_ENTITY` | optional logging; W&B is disabled by default |
+| `CKPT`, `LIBERO_HOME`, `LIBERO_PYTHON` | evaluation only |
+
+Default asset paths are relative to `playground/`, matching the StarVLA convention:
+
+| Item | Default path |
+|---|---|
+| LIBERO data | `playground/Datasets/LEROBOT_LIBERO_DATA` |
+| Qwen3-VL-4B-Instruct-Action | `playground/Pretrained_Models/Qwen3-VL-4B-Instruct-Action` |
+| Paraphrase bank | `RIDE_VLA/data/processed_instructions.json` |
+
+The action-token checkpoint contains the `<|action_0|>...<|action_31|>` tokens that IntentVLA appends to the instruction. Rebuild it with:
+
+```bash
+python third_party/starVLA/starVLA/model/modules/vlm/tools/add_qwen_special_tokens/add_special_tokens_to_qwen.py \
+  --model-id /path/to/Qwen3-VL-4B-Instruct \
+  --tokens-file /path/to/langforce_tokens.txt \
+  --save-dir playground/Pretrained_Models/Qwen3-VL-4B-Instruct-Action
+```
+
+The bundled paraphrase bank is a legacy list-of-strings bank. The sampler intentionally treats it as **unverified**, so language perturbations fall back to the original instruction until you review candidates:
+
+```bash
+python RIDE_VLA/data/prepare_verified_paraphrases.py \
+  RIDE_VLA/data/processed_instructions.json \
+  RIDE_VLA/data/processed_instructions_verified.json
+# set "verified": true only for paraphrases you reviewed, then point
+# framework.paraphrase_bank at the verified file
+```
+
+## Training
+
+```bash
+bash scripts/train_libero.sh          # 8 GPUs, ECSD, 50k steps
+bash scripts/train_libero.sh smoke    # 1 GPU, 20 steps (validated)
+```
+
+The script always runs `train_variant: ecsd`; it freezes the VLM in `smoke` mode and trains it fully otherwise. Checkpoints go to `${RUN_ROOT_DIR}/${RUN_ID}/checkpoints/`, e.g. `steps_50000_pytorch_model.pt`.
+
+| Setting | Value |
+|---|---|
+| GPUs | 8 |
+| per-device batch | 16 |
+| grad accumulation | 1 |
+| steps | 50000 |
+| save / eval / log interval | 10000 / 100 / 100 |
+| frozen modules | `ecsd_teacher` (smoke: + `qwen_vl_interface`) |
+
+## Evaluation
+
+Evaluation needs a separate LIBERO environment (see `third_party/starVLA/examples/simBenchmarks/LIBERO/README.md`). Set `CKPT`, `LIBERO_HOME` and `LIBERO_PYTHON` in `.env`, then:
+
+```bash
+TASK_SUITE_NAME=libero_10 bash scripts/eval_libero.sh
+```
+
+`scripts/eval_libero.sh` starts the policy server through `ride_vla.serve` (which registers `IntentVLA`) and then runs StarVLA's LIBERO client.
 
 ## Tests
 
 ```bash
 python -m pytest -q RIDE_VLA/tests/test_ecsd_core.py RIDE_VLA/tests/test_ride_perturbation.py
-python -m compileall -q starVLA/model/framework/intent_vla.py starVLA/model/framework/ecsd_core.py
-python RIDE_VLA/tests/check_ecsd_trainer.py starVLA/training/train_starvla.py
+python -m compileall -q ride_vla
+python RIDE_VLA/tests/check_ecsd_trainer.py
+
+# tokenizer assumptions (CPU, needs the -Action checkpoint)
+python RIDE_VLA/tests/check_token_layout.py \
+  --model /path/to/Qwen3-VL-4B-Instruct-Action
 ```
 
 The trainer checker is a conservative static check; it does not replace a real forward/backward, optimizer/EMA, checkpoint reload, and inference smoke test.
 
-## Upstream and licensing
+## Updating StarVLA
 
-StarVLA is an MIT-licensed open-source platform. Retain its original notices and LICENSE when creating a complete derived repository. This prototype includes derivative framework code and retains upstream copyright headers. See [NOTICE](NOTICE.md).
+```bash
+git -C third_party/starVLA fetch origin
+git -C third_party/starVLA checkout <new-commit>
+git add third_party/starVLA
+```
+
+The overlay depends on StarVLA's `baseframework`, framework registry, `GR00T_ActionHeader`, Qwen VLM interfaces and `train_starvla.py`. Re-run the tests and the smoke training after every bump.
+
+## Licensing
+
+StarVLA is MIT-licensed. The submodule retains its own LICENSE and notices. See [NOTICE](NOTICE.md).

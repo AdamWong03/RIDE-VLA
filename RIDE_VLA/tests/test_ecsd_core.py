@@ -6,7 +6,7 @@ import pytest
 import torch
 from torch import nn
 
-SRC = Path(__file__).resolve().parents[2] / 'starVLA/model/framework/ecsd_core.py'
+SRC = Path(__file__).resolve().parents[2] / 'ride_vla/frameworks/ecsd_core.py'
 spec = importlib.util.spec_from_file_location('ecsd_core', SRC)
 core = importlib.util.module_from_spec(spec)
 import sys
