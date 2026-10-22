@@ -47,14 +47,16 @@ if [ -n "${LIBC_ENV}" ]; then
 fi
 export DS_ACCELERATOR=cuda
 
-cd "${STARVLA_DIR}"
+# Start the server from the repo root: the checkpoint config keeps the
+# paraphrase bank as a repo-relative path.
+cd "${REPO_ROOT}"
 
 CUDA_VISIBLE_DEVICES="${GPU_ID}" "${PY}" -m ride_vla.serve \
     --ckpt_path "${CKPT}" --port "${PORT}" --use_bf16 &
 SERVER_PID=$!
 trap 'kill ${SERVER_PID} 2>/dev/null || true' EXIT
 
-for _ in $(seq 1 120); do
+for _ in $(seq 1 900); do
     if (echo > "/dev/tcp/127.0.0.1/${PORT}") 2>/dev/null; then break; fi
     sleep 2
 done
@@ -65,11 +67,11 @@ OUT_DIR="${MODEL_ROOT}/results/libero_plus/${TASK_SUITE_NAME}/${FOLDER_NAME}"
 LOG_DIR="${MODEL_ROOT}/results/libero_plus/logs"
 mkdir -p "${OUT_DIR}" "${LOG_DIR}"
 
-"${LIBERO_PYTHON}" ./examples/simBenchmarks/LIBERO-plus/eval_files/eval_libero.py \
+( cd "${STARVLA_DIR}" && "${LIBERO_PYTHON}" ./examples/simBenchmarks/LIBERO-plus/eval_files/eval_libero.py \
     --args.pretrained-path "${CKPT}" \
     --args.host 127.0.0.1 \
     --args.port "${PORT}" \
     --args.task-suite-name "${TASK_SUITE_NAME}" \
     --args.num-trials-per-task "${NUM_TRIALS_PER_TASK}" \
     --args.video-out-path "${OUT_DIR}" \
-    --args.log-path "${LOG_DIR}"
+    --args.log-path "${LOG_DIR}" )
