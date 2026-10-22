@@ -63,8 +63,9 @@ git submodule update --init --recursive
 uv venv --python 3.11 .venv
 uv pip install --python .venv/bin/python -e .
 
-# Optional dev tools (pytest)
+# Optional: pytest, or LIBERO/LIBERO-plus eval client deps
 uv pip install --python .venv/bin/python -e ".[dev]"
+uv pip install --python .venv/bin/python -e ".[libero]"
 ```
 
 `[tool.uv.sources]` resolves torch/torchvision from the CUDA 12.6 index and installs the pinned StarVLA submodule, so no manual torch/flash-attn steps are needed. Plain `pip` ignores that section; with pip, install `torch==2.6.0 torchvision==0.21.0 --index-url https://download.pytorch.org/whl/cu126` before `pip install -e .`.
@@ -150,13 +151,19 @@ The script always runs `train_variant: ecsd`; it freezes the VLM in `smoke` mode
 
 ## Evaluation
 
-Evaluation needs a separate LIBERO environment (see `third_party/starVLA/examples/simBenchmarks/LIBERO/README.md`). Set `CKPT`, `LIBERO_HOME` and `LIBERO_PYTHON` in `.env`, then:
+Both benchmarks reuse the same policy server and the same `.venv` (install `.[libero]` once). Set `CKPT`, `LIBERO_HOME` and `LIBERO_PLUS_HOME` in `.env`; `LIBERO_PYTHON` defaults to `.venv/bin/python`.
 
 ```bash
-TASK_SUITE_NAME=libero_10 bash scripts/eval_libero.sh
+bash scripts/eval_libero.sh        # standard LIBERO: libero_10, 50 trials/task
+bash scripts/eval_libero_plus.sh   # LIBERO-plus: libero_goal, 1 trial/task
 ```
 
-`scripts/eval_libero.sh` starts the policy server through `ride_vla.serve` (which registers `IntentVLA`) and then runs StarVLA's LIBERO client.
+- Standard LIBERO defaults to `TASK_SUITE_NAME=libero_10`, `NUM_TRIALS_PER_TASK=50`.
+- LIBERO-plus has ~2.5k tasks per suite; defaults run `libero_goal` with one rollout per task. Run suites in parallel if needed.
+- Results and videos go to `${MODEL_ROOT}/results/<libero|libero_plus>/<suite>/<ckpt-folder>/`.
+- LIBERO-plus also needs ImageMagick (`wand`); the `bin` conda env provides it and the scripts export its `LD_LIBRARY_PATH`.
+
+Both scripts start `ride_vla.serve` (which registers `IntentVLA`) and then run the corresponding StarVLA client.
 
 ## Tests
 

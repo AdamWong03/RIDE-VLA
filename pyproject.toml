@@ -51,6 +51,25 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest", "black>=24.2.0", "ruff>=0.2.2"]
+# LIBERO / LIBERO-plus evaluation client (CPU-side simulator dependencies)
+libero = [
+    "robosuite==1.4.0",
+    "mujoco==3.6.0",
+    "bddl==3.6.0",
+    "gym==0.26.2",
+    "easydict==1.13",
+    "cloudpickle==3.1.2",
+    "h5py==3.16.0",
+    "imageio==2.37.3",
+    "imageio-ffmpeg==0.6.0",
+    "termcolor==3.3.0",
+    "mediapy==1.2.6",
+    "future==1.0.0",
+    "wand==0.7.1",
+    "scikit-image==0.26.0",
+    "numba==0.65.0",
+    "opencv-python==4.11.0.86",
+]
 
 [tool.setuptools.packages.find]
 include = ["ride_vla*"]
@@ -62,6 +81,9 @@ include = ["ride_vla*"]
 name = "pytorch-cu126"
 url = "https://download.pytorch.org/whl/cu126"
 explicit = true
+
+[tool.uv]
+constraint-dependencies = ["numpy==1.26.4", "numba==0.65.0", "opencv-python==4.11.0.86"]
 
 [tool.uv.sources]
 torch = { index = "pytorch-cu126" }
