@@ -40,6 +40,7 @@ export LIBERO_CONFIG_PATH="${LIBERO_HOME}/libero"
 export LIBERO_HOME
 export MUJOCO_GL=egl
 export PYOPENGL_PLATFORM=egl
+export MUJOCO_EGL_DEVICE_ID="${GPU_ID}"
 if [ -n "${LIBC_ENV}" ]; then
     export LD_LIBRARY_PATH="${LIBC_ENV}/lib:${LD_LIBRARY_PATH:-}"
     export PATH="${LIBC_ENV}/bin:${PATH}"

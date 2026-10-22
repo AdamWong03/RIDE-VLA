@@ -39,6 +39,9 @@ if [ -n "${LIBC_ENV}" ]; then
     export LD_LIBRARY_PATH="${LIBC_ENV}/lib:${LD_LIBRARY_PATH:-}"
     export PATH="${LIBC_ENV}/bin:${PATH}"
 fi
+export MUJOCO_GL=egl
+export PYOPENGL_PLATFORM=egl
+export MUJOCO_EGL_DEVICE_ID="${GPU_ID}"
 export DS_ACCELERATOR=cuda
 
 cd "${REPO_ROOT}"
