@@ -41,7 +41,7 @@ Wall clock 6h52m (server load ~10 min, then 87m / 89m / 74m / 152m per suite;
 
 ### LIBERO-plus
 
-In progress — run started 2026-10-23 23:0x UTC+8, two chains on separate GPUs
+In progress — run started 2026-10-23 22:47, two chains on separate GPUs
 (`libero_spatial`->`libero_object` on GPU0/6694, `libero_goal`->`libero_10` on
 GPU1/6695). Results JSON lands in `results/libero_plus/logs/<suite>.json`, with a
 per-perturbation-category breakdown (background textures, robot initial states,
