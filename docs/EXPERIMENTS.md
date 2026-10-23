@@ -1,0 +1,48 @@
+# Experiment records
+
+One markdown file per evaluation or training campaign, under `docs/experiments/`.
+The record is the durable, reviewable artifact; checkpoints, videos and raw logs
+stay on the shared filesystems and are referenced by path.
+
+## Conventions
+
+- **Filename**: `YYYY-MM-DD-<run_id>-<step>.md`, e.g. `2026-10-23-libero-ecsd-steps50000.md`.
+- **One record per checkpoint actually evaluated**, not per benchmark run: append
+  new suites to the existing record instead of opening a new file.
+- **Numbers come from logs, never from memory**: quote the line that produced
+  them (suite name, trial count, rate), so the record can be re-audited.
+- **Record the protocol, not just the score**: suite list, trials per task,
+  seed, image size, action horizon, server precision, GPU. Scores without the
+  protocol are not comparable across runs.
+- **State what is known to be wrong** (degraded perturbations, benign tracebacks,
+  partial suites). A record that hides caveats is worse than no record.
+- **Machine paths are fine here**; `.env` stays gitignored. Paths that only exist
+  on one host are marked as such.
+
+## Template
+
+```markdown
+# <run_id> @ <step>
+
+| field | value |
+|---|---|
+| date | |
+| code | `<git commit>` |
+| checkpoint | `<path>` |
+| config | `configs/<file>.yaml` |
+| train steps / GPUs / batch | |
+
+## Protocol
+## Results           (table per benchmark)
+## Per-task detail
+## Observations      (what surprised us, what is suspect)
+## Reproduce         (exact commands)
+## Artifacts         (local paths for logs / videos / weights)
+```
+
+## Index
+
+| date | run | step | benchmark | headline | record |
+|---|---|---|---|---|---|
+| 2026-10-23 | `LIBERO_ecsd` | 50000 | LIBERO | 96.75% average (4 suites) | [2026-10-23-libero-ecsd-steps50000.md](experiments/2026-10-23-libero-ecsd-steps50000.md) |
+| 2026-10-23 | `LIBERO_ecsd` | 50000 | LIBERO-plus | in progress | same record |
