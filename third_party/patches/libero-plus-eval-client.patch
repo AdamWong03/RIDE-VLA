@@ -1,0 +1,53 @@
+diff --git a/examples/simBenchmarks/LIBERO-plus/eval_files/eval_libero.py b/examples/simBenchmarks/LIBERO-plus/eval_files/eval_libero.py
+index ed72217..93e6a6c 100644
+--- a/examples/simBenchmarks/LIBERO-plus/eval_files/eval_libero.py
++++ b/examples/simBenchmarks/LIBERO-plus/eval_files/eval_libero.py
+@@ -41,6 +41,10 @@ class Args:
+     )
+     num_steps_wait: int = 10  # Number of steps to wait for objects to stabilize i n sim
+     num_trials_per_task: int = 50  # Number of rollouts per task
++    max_tasks: int = -1  # If > 0, limit the number of tasks evaluated (smoke / quick check). -1 = run all.
++
++    # Dataset key for un-normalization. None = auto (only if model trained on a single dataset).
++    unnorm_key: str | None = None
+ 
+     #################################################################################################################
+     # Utils
+@@ -86,13 +90,18 @@ def eval_libero(args: Args) -> None:
+     else:
+         raise ValueError(f"Unknown task suite: {args.task_suite_name}")
+ 
++    # The policy server returns already-unnormalized actions, so the client no
++    # longer loads dataset statistics (see LIBERO/eval_files/model2libero_interface.py).
+     client_model = ModelClient(
+-        policy_ckpt_path=args.pretrained_path,  # to get unnormalization stats
+         host=args.host,
+         port=args.port,
+         image_size=args.resize_size,
++        unnorm_key=args.unnorm_key,
+     )
+ 
++    n_eval_tasks = num_tasks_in_suite if args.max_tasks <= 0 else min(args.max_tasks, num_tasks_in_suite)
++    logging.info(f"Evaluating {n_eval_tasks} of {num_tasks_in_suite} tasks (max_tasks={args.max_tasks})")
++
+     disturb_res = {}
+     LIBERO_HOME = os.environ.get("LIBERO_HOME", "path_to_LIBERO-plus_home")
+     with open(os.path.join(LIBERO_HOME, "libero/libero/benchmark/task_classification.json")) as f:
+@@ -102,6 +111,8 @@ def eval_libero(args: Args) -> None:
+         category = item["category"]
+         item_name = item["name"]
+         ID2CATEGORY[item["id"]] = (category, item_name)
++        if item["id"] > n_eval_tasks:
++            continue
+         if category not in disturb_res:
+             disturb_res[category] = {"total_count": 0, "success_count": 0}
+         disturb_res[category]["total_count"] += 1
+@@ -109,7 +120,7 @@ def eval_libero(args: Args) -> None:
+     # Start evaluation
+ 
+     total_episodes, total_successes = 0, 0
+-    for task_id in tqdm.tqdm(range(num_tasks_in_suite)):
++    for task_id in tqdm.tqdm(range(n_eval_tasks)):
+ 
+         # Get task
+         task = task_suite.get_task(task_id)

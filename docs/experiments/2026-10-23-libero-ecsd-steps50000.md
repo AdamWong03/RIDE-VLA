@@ -41,12 +41,19 @@ Wall clock 6h52m (server load ~10 min, then 87m / 89m / 74m / 152m per suite;
 
 ### LIBERO-plus
 
-In progress — run started 2026-10-23 22:47, two chains on separate GPUs
+In progress — full run started 2026-10-23 23:52, two chains on separate GPUs
 (`libero_spatial`->`libero_object` on GPU0/6694, `libero_goal`->`libero_10` on
 GPU1/6695). Results JSON lands in `results/libero_plus/logs/<suite>.json`, with a
 per-perturbation-category breakdown (background textures, robot initial states,
 camera viewpoints, language instructions, sensor noise, object layouts, light
 conditions).
+
+First attempt (22:47) died before any rollout: upstream's LIBERO-plus client still
+used the pre-refactor `ModelClient(policy_ckpt_path=...)` API. Fixed by a recorded
+patch, `third_party/patches/libero-plus-eval-client.patch`, applied idempotently by
+`scripts/eval_libero_plus.sh`; the patch also adds `--args.max-tasks` so the suite
+can be smoke-tested. Smoke check afterwards: `libero_spatial`, 3 tasks, 1 trial ->
+3/3 success, ~7-11 s per episode, category JSON written correctly.
 
 ## Per-task detail
 
@@ -89,6 +96,10 @@ bash scripts/eval_libero.sh          # 4 suites x 10 tasks x 50 trials
 # LIBERO-plus, one suite per invocation, 1 trial per task
 TASK_SUITE_NAME=libero_spatial NUM_TRIALS_PER_TASK=1 \
   GPU_ID=0 PORT=6694 bash scripts/eval_libero_plus.sh
+
+# smoke: 3 tasks of one suite (~1 min of rollouts after the ~10 min ckpt load)
+TASK_SUITE_NAME=libero_spatial NUM_TRIALS_PER_TASK=1 MAX_TASKS=3 \
+  GPU_ID=0 PORT=6694 bash scripts/eval_libero_plus.sh
 ```
 
 ## Artifacts (host-local, not in git)
@@ -99,6 +110,7 @@ TASK_SUITE_NAME=libero_spatial NUM_TRIALS_PER_TASK=1 \
 | per-suite logs | `.../LIBERO_ecsd/results/logs/<suite>.log` |
 | videos | `.../LIBERO_ecsd/results/<suite>/LIBERO_ecsd_checkpoints_steps_50000_pytorch_model.pt/rollout_*.mp4` |
 | plus chain logs | `.../LIBERO_ecsd/results/plus_gpu{0,1}.log` |
+| plus smoke artifacts | `.../LIBERO_ecsd/results/smoke_plus/`, `.../results/plus_smoke.log` |
 | checkpoint | `.../LIBERO_ecsd/checkpoints/steps_50000_pytorch_model.pt` |
 
 `...` = `/nfs/ofs-llab-cold/user/shengrenren_i/RIDE_VLA_checkpoints`.

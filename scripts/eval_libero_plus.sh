@@ -22,6 +22,14 @@ LIBC_ENV=${LIBC_ENV:-}
 STARVLA_DIR="${REPO_ROOT}/third_party/starVLA"
 PY="${ENV_PATH}/bin/python"
 
+# Upstream's LIBERO-plus client still calls the pre-refactor ModelClient API
+# (policy_ckpt_path=...). Keep the pinned submodule pristine and apply the
+# recorded patch once per checkout; skip when it is already applied.
+CLIENT_PATCH="${REPO_ROOT}/third_party/patches/libero-plus-eval-client.patch"
+if [ -f "${CLIENT_PATCH}" ] && ! git -C "${STARVLA_DIR}" apply --reverse --check "${CLIENT_PATCH}" 2>/dev/null; then
+    git -C "${STARVLA_DIR}" apply "${CLIENT_PATCH}"
+fi
+
 CKPT=${CKPT:-}
 LIBERO_HOME=${LIBERO_PLUS_HOME:-}
 LIBERO_PYTHON=${LIBERO_PYTHON:-${ENV_PATH}/bin/python}
@@ -29,6 +37,7 @@ GPU_ID=${GPU_ID:-0}
 PORT=${PORT:-6694}
 TASK_SUITE_NAME=${TASK_SUITE_NAME:-libero_goal}
 NUM_TRIALS_PER_TASK=${NUM_TRIALS_PER_TASK:-1}
+MAX_TASKS=${MAX_TASKS:--1}
 
 if [ -z "${CKPT}" ] || [ -z "${LIBERO_HOME}" ]; then
     echo "Set CKPT and LIBERO_PLUS_HOME in .env (see .env.example)." >&2
@@ -73,5 +82,6 @@ mkdir -p "${OUT_DIR}" "${LOG_DIR}"
     --args.port "${PORT}" \
     --args.task-suite-name "${TASK_SUITE_NAME}" \
     --args.num-trials-per-task "${NUM_TRIALS_PER_TASK}" \
+    --args.max-tasks "${MAX_TASKS}" \
     --args.video-out-path "${OUT_DIR}" \
     --args.log-path "${LOG_DIR}" )
