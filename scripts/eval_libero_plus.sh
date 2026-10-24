@@ -50,9 +50,18 @@ export LIBERO_CONFIG_PATH="${LIBERO_HOME}/libero"
 export LIBERO_HOME
 export MUJOCO_GL=egl
 export PYOPENGL_PLATFORM=egl
+# Rendering backend. cpu = mesa llvmpipe through the conda env's EGL vendor json,
+# so the four GPUs stay dedicated to the four policy servers; gpu = render on the
+# worker's own GPU. Measured on LIBERO scenes at 256x256, two cameras:
+#   cpu ~410 ms/env step, gpu ~32 ms/env step (13x).
+RENDER=${RENDER:-cpu}
 if [ -n "${LIBC_ENV}" ]; then
     export LD_LIBRARY_PATH="${LIBC_ENV}/lib:${LD_LIBRARY_PATH:-}"
     export PATH="${LIBC_ENV}/bin:${PATH}"
+    if [ "${RENDER}" = "cpu" ]; then
+        # The conda env's glvnd dir holds only mesa's vendor json -> llvmpipe.
+        export __EGL_VENDOR_LIBRARY_DIRS="${LIBC_ENV}/share/glvnd/egl_vendor.d"
+    fi
 fi
 export DS_ACCELERATOR=cuda
 
@@ -70,7 +79,7 @@ run_suite() {
     local out_dir="${MODEL_ROOT}/results/libero_plus/${suite}/${FOLDER_NAME}"
     mkdir -p "${out_dir}"
 
-    CUDA_VISIBLE_DEVICES="${gpu}" MUJOCO_EGL_DEVICE_ID="${gpu}" "${PY}" -m ride_vla.serve \
+    CUDA_VISIBLE_DEVICES="${gpu}" "${PY}" -m ride_vla.serve \
         --ckpt_path "${CKPT}" --port "${port}" --use_bf16 &
     local server=$!
     for _ in $(seq 1 900); do
@@ -78,7 +87,11 @@ run_suite() {
         sleep 2
     done
 
-    ( cd "${STARVLA_DIR}" && CUDA_VISIBLE_DEVICES="${gpu}" MUJOCO_EGL_DEVICE_ID="${gpu}" \
+    local render_env=()
+    if [ "${RENDER}" = "gpu" ]; then
+        render_env=(MUJOCO_EGL_DEVICE_ID="${gpu}")
+    fi
+    ( cd "${STARVLA_DIR}" && env "${render_env[@]}" \
         "${LIBERO_PYTHON}" ./examples/simBenchmarks/LIBERO-plus/eval_files/eval_libero.py \
         --args.pretrained-path "${CKPT}" \
         --args.host 127.0.0.1 \
