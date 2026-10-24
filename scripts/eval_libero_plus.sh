@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
-# LIBERO-plus zero-shot evaluation: policy server (this env) + LIBERO-plus client.
+# LIBERO-plus zero-shot evaluation: one suite per GPU.
 #
-# Fill CKPT and LIBERO_PLUS_HOME in .env (see .env.example), then:
-#   bash scripts/eval_libero_plus.sh
+#   bash scripts/eval_libero_plus.sh                            # 4 suites, GPUs 0-3
+#   bash scripts/eval_libero_plus.sh libero_goal                # one suite, GPU 0
+#   MAX_TASKS=20 bash scripts/eval_libero_plus.sh libero_goal   # smoke
 #
-# LIBERO-plus has ~10k tasks. Defaults below run one suite with one trial per
-# task (thousands of rollouts); parallelize suites externally if needed.
+# One policy server per GPU: two servers in one container tripped the cgroup OOM
+# killer here, so parallelism equals the GPU count. Suite i runs on GPU i and
+# port 6694+i; each suite logs to ${MODEL_ROOT}/results/libero_plus/logs/<suite>.log
+# and writes its per-perturbation JSON next to that log.
 set -euo pipefail
 
 REPO_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -33,11 +36,9 @@ fi
 CKPT=${CKPT:-}
 LIBERO_HOME=${LIBERO_PLUS_HOME:-}
 LIBERO_PYTHON=${LIBERO_PYTHON:-${ENV_PATH}/bin/python}
-GPU_ID=${GPU_ID:-0}
-PORT=${PORT:-6694}
-TASK_SUITE_NAME=${TASK_SUITE_NAME:-libero_goal}
-NUM_TRIALS_PER_TASK=${NUM_TRIALS_PER_TASK:-1}
 MAX_TASKS=${MAX_TASKS:--1}
+NUM_TRIALS_PER_TASK=1
+SUITES=${*:-"libero_spatial libero_object libero_goal libero_10"}
 
 if [ -z "${CKPT}" ] || [ -z "${LIBERO_HOME}" ]; then
     echo "Set CKPT and LIBERO_PLUS_HOME in .env (see .env.example)." >&2
@@ -49,39 +50,59 @@ export LIBERO_CONFIG_PATH="${LIBERO_HOME}/libero"
 export LIBERO_HOME
 export MUJOCO_GL=egl
 export PYOPENGL_PLATFORM=egl
-export MUJOCO_EGL_DEVICE_ID="${GPU_ID}"
 if [ -n "${LIBC_ENV}" ]; then
     export LD_LIBRARY_PATH="${LIBC_ENV}/lib:${LD_LIBRARY_PATH:-}"
     export PATH="${LIBC_ENV}/bin:${PATH}"
 fi
 export DS_ACCELERATOR=cuda
 
-# Start the server from the repo root: the checkpoint config keeps the
+# Start servers from the repo root: the checkpoint config keeps the
 # paraphrase bank as a repo-relative path.
 cd "${REPO_ROOT}"
 
-CUDA_VISIBLE_DEVICES="${GPU_ID}" "${PY}" -m ride_vla.serve \
-    --ckpt_path "${CKPT}" --port "${PORT}" --use_bf16 &
-SERVER_PID=$!
-trap 'kill ${SERVER_PID} 2>/dev/null || true' EXIT
-
-for _ in $(seq 1 900); do
-    if (echo > "/dev/tcp/127.0.0.1/${PORT}") 2>/dev/null; then break; fi
-    sleep 2
-done
-
 MODEL_ROOT=$(echo "${CKPT}" | awk -F'/checkpoints/' '{print $1}')
 FOLDER_NAME=$(echo "${CKPT}" | awk -F'/' '{print $(NF-2)"_"$(NF-1)"_"$NF}')
-OUT_DIR="${MODEL_ROOT}/results/libero_plus/${TASK_SUITE_NAME}/${FOLDER_NAME}"
 LOG_DIR="${MODEL_ROOT}/results/libero_plus/logs"
-mkdir -p "${OUT_DIR}" "${LOG_DIR}"
+mkdir -p "${LOG_DIR}"
 
-( cd "${STARVLA_DIR}" && "${LIBERO_PYTHON}" ./examples/simBenchmarks/LIBERO-plus/eval_files/eval_libero.py \
-    --args.pretrained-path "${CKPT}" \
-    --args.host 127.0.0.1 \
-    --args.port "${PORT}" \
-    --args.task-suite-name "${TASK_SUITE_NAME}" \
-    --args.num-trials-per-task "${NUM_TRIALS_PER_TASK}" \
-    --args.max-tasks "${MAX_TASKS}" \
-    --args.video-out-path "${OUT_DIR}" \
-    --args.log-path "${LOG_DIR}" )
+run_suite() {
+    local suite=$1 gpu=$2 port=$3
+    local out_dir="${MODEL_ROOT}/results/libero_plus/${suite}/${FOLDER_NAME}"
+    mkdir -p "${out_dir}"
+
+    CUDA_VISIBLE_DEVICES="${gpu}" MUJOCO_EGL_DEVICE_ID="${gpu}" "${PY}" -m ride_vla.serve \
+        --ckpt_path "${CKPT}" --port "${port}" --use_bf16 &
+    local server=$!
+    for _ in $(seq 1 900); do
+        if (echo > "/dev/tcp/127.0.0.1/${port}") 2>/dev/null; then break; fi
+        sleep 2
+    done
+
+    ( cd "${STARVLA_DIR}" && CUDA_VISIBLE_DEVICES="${gpu}" MUJOCO_EGL_DEVICE_ID="${gpu}" \
+        "${LIBERO_PYTHON}" ./examples/simBenchmarks/LIBERO-plus/eval_files/eval_libero.py \
+        --args.pretrained-path "${CKPT}" \
+        --args.host 127.0.0.1 \
+        --args.port "${port}" \
+        --args.task-suite-name "${suite}" \
+        --args.num-trials-per-task "${NUM_TRIALS_PER_TASK}" \
+        --args.max-tasks "${MAX_TASKS}" \
+        --args.video-out-path "${out_dir}" \
+        --args.log-path "${LOG_DIR}" )
+    kill "${server}" 2>/dev/null || true
+}
+
+gpu=0
+for suite in ${SUITES}; do
+    echo "=== ${suite}: GPU ${gpu}, port $((6694 + gpu)), log ${LOG_DIR}/${suite}.log ==="
+    run_suite "${suite}" "${gpu}" "$((6694 + gpu))" > "${LOG_DIR}/${suite}.log" 2>&1 &
+    gpu=$((gpu + 1))
+done
+
+wait || true  # collect every suite's result before printing the summary
+
+echo
+echo "==================== summary ===================="
+for suite in ${SUITES}; do
+    printf '%-16s ' "${suite}"
+    grep -h "Total success rate" "${LOG_DIR}/${suite}.log" || echo "no result (see ${LOG_DIR}/${suite}.log)"
+done
