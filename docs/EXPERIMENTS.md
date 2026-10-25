@@ -45,4 +45,4 @@ stay on the shared filesystems and are referenced by path.
 | date | run | step | benchmark | headline | record |
 |---|---|---|---|---|---|
 | 2026-10-23 | `LIBERO_ecsd` | 50000 | LIBERO | 96.75% average (4 suites) | [2026-10-23-libero-ecsd-steps50000.md](experiments/2026-10-23-libero-ecsd-steps50000.md) |
-| 2026-10-23 | `LIBERO_ecsd` | 50000 | LIBERO-plus | in progress | same record |
+| 2026-10-24 | `LIBERO_ecsd` | 50000 | LIBERO-plus | 77.76% over the 3 finished suites (libero_10 pending) | same record |
