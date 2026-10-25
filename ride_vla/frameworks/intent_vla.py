@@ -45,6 +45,7 @@ from ride_vla.frameworks.ecsd_core import (
     ema_update_modules,
     validate_action_head,
 )
+from ride_vla.frameworks.grfd_runtime import init_grfd, forward_grfd, update_grfd_ema, predict_grfd
 from starVLA.model.modules.action_model.GR00T_ActionHeader import FlowmatchingActionHead, get_action_model
 from starVLA.model.modules.vlm import get_vlm_model
 from starVLA.model.modules.vlm.QWen2_5 import IMAGE_TOKEN_INDEX
@@ -111,7 +112,7 @@ class IntentVLA(baseframework):
         # ----- Train variant -----
         fw = self.config.framework
         self.train_variant = str(fw.get("train_variant", "ridevla")).lower()
-        assert self.train_variant in {"base", "aug_only", "output_consistency", "ridevla", "ecsd"}, (
+        assert self.train_variant in {"base", "aug_only", "output_consistency", "ridevla", "ecsd", "grfd"}, (
             f"Unknown train_variant: {self.train_variant}. "
             "Expected one of: base | aug_only | output_consistency | ridevla | ecsd"
         )
@@ -181,6 +182,8 @@ class IntentVLA(baseframework):
         )
         self.latest_perturbation_meta = []
         self._perturb_batches_seen = 0
+        self.grfd_teacher = None
+        init_grfd(self)
 
     @property
     def teacher_vlm(self):
@@ -192,6 +195,8 @@ class IntentVLA(baseframework):
         super().train(mode)
         if self.ecsd_teacher is not None:
             self.ecsd_teacher.eval()
+        if self.grfd_teacher is not None:
+            self.grfd_teacher.eval()
         return self
 
     def _sync_teacher_device_dtype(self):
@@ -626,6 +631,8 @@ class IntentVLA(baseframework):
         actions = np.array([ex["action"] for ex in examples])
         state = [ex["state"] for ex in examples] if "state" in examples[0] else None
 
+        if self.train_variant == "grfd":
+            return forward_grfd(self, batch_images_raw, instructions_raw, actions, state, tokenizer)
         if self.train_variant == "ecsd":
             return self._forward_ecsd(batch_images_raw, instructions_raw, actions, state, tokenizer)
         if self.train_variant == "base":
@@ -643,7 +650,10 @@ class IntentVLA(baseframework):
 
     @torch.no_grad()
     def update_ema(self):
-        """Call AFTER optimizer.step(); EMA updates full ECSD policy if enabled."""
+        """Call AFTER optimizer.step(); update any enabled teacher once per optimizer step."""
+        if self.grfd_teacher is not None:
+            update_grfd_ema(self)
+            return
         if self.ecsd_teacher is not None:
             step = int(self.ecsd_ema_step.item())
             ratio = min(step / max(self.ema_rampup_steps, 1), 1.0)
@@ -695,6 +705,8 @@ class IntentVLA(baseframework):
         if target_size:
             batch_images = resize_images(batch_images, target_size=target_size)
 
+        if self.train_variant == "grfd":
+            return predict_grfd(self, examples, batch_images)
         if self.train_variant == "ecsd":
             h = self._ecsd_encode_memory(
                 self.qwen_vl_interface, batch_images,

@@ -34,7 +34,7 @@ class RideVLATrainer(VLATrainer):
                     model.update_ema()
 
         metrics = {"action_dit_loss": float(output_dict["action_loss"])}
-        for key in ("loss", "distill_loss", "action_loss_teacher", "output_consistency_loss", "distill_gate_rate"):
+        for key in ("loss", "distill_loss", "action_loss_teacher", "output_consistency_loss", "distill_gate_rate", "goal_loss", "goal_consistency_loss", "grfd_ema_step"):
             if key in output_dict:
                 metrics[key] = float(output_dict[key])
         return metrics

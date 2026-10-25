@@ -1,0 +1,31 @@
+# Overlay on configs/libero_ecsd.yaml. Called with `python -m ride_vla.grfd_train`.
+# The prior 50k ECSD run remains unchanged and reproducible.
+run_id: LIBERO_grfd
+framework:
+  train_variant: grfd
+  action_model:
+    # State enters as a physically explicit goal-relative memory token.
+    # No additionally encoded 8D state token in the stock DiT.
+    state_dim: 0
+  grfd:
+    visual_budget: 96
+    repeated_diffusion_steps: 4
+    goal_weight: 2.0
+    view_goal_weight: 0.2
+    velocity_distill_weight: 0.25
+    distill_warmup_steps: 1500
+    scene_affine_prob: 0.65
+    wrist_dropout_prob: 0.05
+    view_seed: 1847
+  ema_decay_init: 0.99
+  ema_decay_final: 0.9995
+  ema_rampup_steps: 5000
+datasets:
+  vla_data:
+    include_state: true
+    state_action_dtype: float32
+trainer:
+  freeze_modules: grfd_teacher
+  learning_rate:
+    grfd_goal_head: 0.0001
+    grfd_motion_token: 0.0001

@@ -1,0 +1,24 @@
+diff --git a/examples/simBenchmarks/LIBERO/eval_files/eval_libero.py b/examples/simBenchmarks/LIBERO/eval_files/eval_libero.py
+--- a/examples/simBenchmarks/LIBERO/eval_files/eval_libero.py
++++ b/examples/simBenchmarks/LIBERO/eval_files/eval_libero.py
+@@ -166,6 +166,8 @@ def eval_libero(args: Args) -> None:
+                 example_dict = {
+                     "image": [observation["observation.primary"][0], observation["observation.wrist_image"][0]],
+                     "lang": observation["instruction"][0],
+                 }
++                if os.environ.get("RIDE_GRFD_PASS_STATE") == "1":
++                    example_dict["state"] = observation["observation.state"][0].astype(np.float32)
+ 
+                 start_time = time.time()
+diff --git a/examples/simBenchmarks/LIBERO-plus/eval_files/eval_libero.py b/examples/simBenchmarks/LIBERO-plus/eval_files/eval_libero.py
+--- a/examples/simBenchmarks/LIBERO-plus/eval_files/eval_libero.py
++++ b/examples/simBenchmarks/LIBERO-plus/eval_files/eval_libero.py
+@@ -178,6 +178,8 @@ def eval_libero(args: Args) -> None:
+                 example_dict = {
+                     "image": [observation["observation.primary"][0], observation["observation.wrist_image"][0]],
+                     "lang": observation["instruction"][0],
+                 }
++                if os.environ.get("RIDE_GRFD_PASS_STATE") == "1":
++                    example_dict["state"] = observation["observation.state"][0].astype(np.float32)
+ 
+                 start_time = time.time()
