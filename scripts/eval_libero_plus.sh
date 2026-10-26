@@ -1,14 +1,27 @@
 #!/usr/bin/env bash
 # LIBERO-plus zero-shot evaluation: one suite per GPU.
 #
-#   bash scripts/eval_libero_plus.sh                            # 4 suites, GPUs 0-3
-#   bash scripts/eval_libero_plus.sh libero_goal                # one suite, GPU 0
-#   MAX_TASKS=20 bash scripts/eval_libero_plus.sh libero_goal   # smoke
+#   bash scripts/eval_libero_plus.sh                                # 4 suites, GPUs 0-3
+#   bash scripts/eval_libero_plus.sh --suite libero_goal            # one suite, GPU 0
+#   bash scripts/eval_libero_plus.sh --suite libero_spatial --max-tasks 3   # smoke
+#   bash scripts/eval_libero_plus.sh --suite libero_10 --from 1794 --shard 4
+#       # tasks 1794..2519 split over 4 GPUs (see --shard below)
+#   bash scripts/eval_libero_plus.sh --render cpu                   # llvmpipe instead of GPU EGL
+#
+# Options:
+#   --suite <name>      repeatable; default all four suites
+#   --shard <n>         split the single requested suite into n contiguous task
+#                       ranges, one per GPU (n <= GPU count)
+#   --from <task id>    first task id of the range, 1-based; resumes a suite that
+#                       was interrupted (with --shard, the shards cover from here)
+#   --max-tasks <n>     cap tasks per worker (smoke runs); default -1 = all
+#   --render cpu|gpu    render backend; default cpu
 #
 # One policy server per GPU: two servers in one container tripped the cgroup OOM
 # killer here, so parallelism equals the GPU count. Suite i runs on GPU i and
 # port 6694+i; each suite logs to ${MODEL_ROOT}/results/libero_plus/logs/<suite>.log
-# and writes its per-perturbation JSON next to that log.
+# and writes its per-perturbation JSON next to that log (prefixed with the start
+# task when the range does not begin at 1, so shards never overwrite each other).
 set -euo pipefail
 
 REPO_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -36,16 +49,23 @@ fi
 CKPT=${CKPT:-}
 LIBERO_HOME=${LIBERO_PLUS_HOME:-}
 LIBERO_PYTHON=${LIBERO_PYTHON:-${ENV_PATH}/bin/python}
-MAX_TASKS=${MAX_TASKS:--1}
 NUM_TRIALS_PER_TASK=1
-SUITES=${*:-"libero_spatial libero_object libero_goal libero_10"}
-# SHARD=n splits the one requested suite into n contiguous task ranges, one per
-# GPU. Useful for suites with a few pathologically slow tasks: libero_10 spends
-# 5-20 min per episode on some base tasks, so a shard keeps the wall clock down.
-SHARD=${SHARD:-1}
-# FIRST_TASK resumes a partially evaluated suite: shards then cover
-# [FIRST_TASK, total] instead of the whole suite.
-FIRST_TASK=${FIRST_TASK:-1}
+
+SUEFORE=""
+SHARD=1
+FIRST_TASK=1
+MAX_TASKS=-1
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --suite) SUEFORE="${SUEFORE} $2"; shift 2 ;;
+        --shard) SHARD=$2; shift 2 ;;
+        --from) FIRST_TASK=$2; shift 2 ;;
+        --max-tasks) MAX_TASKS=$2; shift 2 ;;
+        --render) RENDER=$2; shift 2 ;;
+        *) SUEFORE="${SUEFORE} $1"; shift ;;
+    esac
+done
+SUITES=${SUEFORE:-"libero_spatial libero_object libero_goal libero_10"}
 
 if [ -z "${CKPT}" ] || [ -z "${LIBERO_HOME}" ]; then
     echo "Set CKPT and LIBERO_PLUS_HOME in .env (see .env.example)." >&2

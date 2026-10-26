@@ -124,13 +124,15 @@ LIBERO, success rate per task in suite order (50 trials each):
 bash scripts/eval_libero.sh          # 4 suites x 10 tasks x 50 trials
 
 # LIBERO-plus locally: one suite per GPU, suites as arguments
-bash scripts/eval_libero_plus.sh                             # 4 suites on GPU0-3
-bash scripts/eval_libero_plus.sh libero_10                   # one suite on GPU0
-MAX_TASKS=3 bash scripts/eval_libero_plus.sh libero_spatial   # smoke
+bash scripts/eval_libero_plus.sh                                  # 4 suites on GPU0-3
+bash scripts/eval_libero_plus.sh --suite libero_10                # one suite on GPU0
+bash scripts/eval_libero_plus.sh --suite libero_spatial --max-tasks 3   # smoke
+bash scripts/eval_libero_plus.sh --suite libero_10 --from 1794 --shard 4  # shard a range
 
 # LIBERO-plus on a cluster pod (4x A100): entry script for the job
-bash scripts/cluster_job.sh                                  # all four suites
-bash scripts/cluster_job.sh libero_10                        # one suite
+bash scripts/cluster_job.sh                                       # all four suites
+bash scripts/cluster_job.sh --suite libero_10                     # one suite
+bash scripts/cluster_job.sh --suite libero_10 --from 1794 --shard 4
 ```
 
 ## Artifacts (host-local, not in git)

@@ -1,11 +1,15 @@
 #!/usr/bin/env bash
 # Entry script for a cluster (k8s job) pod: prepares the fresh machine, then runs
-# the work. Give the job this path as the script to run.
+# the LIBERO-plus evaluation. Give the job this path as the script to run.
 #
-#   bash scripts/cluster_job.sh                                  # LIBERO-plus, 4 suites on 4 GPUs
-#   MAX_TASKS=3 bash scripts/cluster_job.sh libero_spatial       # smoke: one suite, 3 tasks
-#   RENDER=cpu bash scripts/cluster_job.sh libero_goal           # render on CPU instead of the GPU
-#   bash scripts/cluster_job.sh bash -i                          # pod shell with this env applied
+#   bash scripts/cluster_job.sh                                       # 4 suites, GPUs 0-3
+#   bash scripts/cluster_job.sh --suite libero_spatial --max-tasks 3  # smoke
+#   bash scripts/cluster_job.sh --suite libero_10 --from 1794 --shard 4
+#   bash scripts/cluster_job.sh --render cpu                          # llvmpipe rendering
+#
+# Every option is forwarded to scripts/eval_libero_plus.sh (--suite, --shard,
+# --from, --max-tasks, --render; see its header). --render is also consumed here
+# because it selects which EGL vendor json the pod uses.
 #
 # No `conda activate` is needed and this script does not touch conda: the eval
 # runs the repo's uv venv through absolute paths, and both that venv and its
@@ -22,11 +26,20 @@
 #   - a writable HOME for library caches, if the entry point runs without one
 #
 # Checkpoint, LIBERO installs and results are already on NFS, so a new pod
-# carries no state; a killed job restarts from scratch for that suite.
+# carries no state; a killed job restarts from scratch for that suite range.
 set -euo pipefail
 
 REPO=/nfs/ofs-llm-ssd/user/shengrenren_i/research/RIDE-VLA
 LIBC_ENV=/nfs/ofs-llm-ssd/user/shengrenren_i/envs/bin
+
+FWD=""
+RENDER=gpu
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --render) RENDER=$2; shift 2 ;;
+        *) FWD="${FWD} $1"; shift ;;
+    esac
+done
 
 export HOME="${HOME:-/tmp}"
 export LD_LIBRARY_PATH="${LIBC_ENV}/lib:${LD_LIBRARY_PATH:-}"
@@ -35,7 +48,6 @@ export MUJOCO_GL=egl
 export PYOPENGL_PLATFORM=egl
 export PYTHONPATH="${REPO}:${PYTHONPATH:-}"
 
-RENDER=${RENDER:-gpu}
 if [ "${RENDER}" = "gpu" ]; then
     export __EGL_VENDOR_LIBRARY_DIRS="${LIBC_ENV}/share/glvnd/egl_vendor_nvidia.d"
     export MUJOCO_EGL_DEVICE_ID=${MUJOCO_EGL_DEVICE_ID:-0}
@@ -57,8 +69,4 @@ print(GL.glGetString(GL.GL_RENDERER).decode())
 echo
 
 cd "${REPO}"
-case "${1:-}" in
-    "") exec bash "${REPO}/scripts/eval_libero_plus.sh" ;;
-    libero_*) exec bash "${REPO}/scripts/eval_libero_plus.sh" "$@" ;;
-    *) exec "$@" ;;
-esac
+exec bash "${REPO}/scripts/eval_libero_plus.sh" ${FWD}

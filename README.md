@@ -155,11 +155,17 @@ Both benchmarks reuse the same policy server and the same `.venv` (install `.[li
 
 ```bash
 bash scripts/eval_libero.sh        # standard LIBERO: libero_10, 50 trials/task
-bash scripts/eval_libero_plus.sh   # LIBERO-plus: libero_goal, 1 trial/task
+bash scripts/eval_libero_plus.sh   # LIBERO-plus: 4 suites, one per GPU, 1 trial/task
+
+# options (cluster_job.sh prepares a fresh k8s pod and accepts the same flags)
+bash scripts/eval_libero_plus.sh --suite libero_goal                       # one suite on GPU0
+bash scripts/eval_libero_plus.sh --suite libero_spatial --max-tasks 3     # smoke
+bash scripts/eval_libero_plus.sh --suite libero_10 --from 1794 --shard 4  # range split over 4 GPUs
+bash scripts/eval_libero_plus.sh --render cpu                             # llvmpipe instead of GPU EGL
 ```
 
 - Standard LIBERO defaults to `TASK_SUITE_NAME=libero_10`, `NUM_TRIALS_PER_TASK=50`.
-- LIBERO-plus has ~2.5k tasks per suite; defaults run `libero_goal` with one rollout per task. Run suites in parallel if needed.
+- LIBERO-plus runs ~2.5k tasks per suite, one rollout per task, one policy server per GPU. `--shard n` splits the single requested suite into n contiguous task ranges, `--from <id>` starts at that task id, and a shard whose range does not start at 1 writes `logs/<suite>_from<id>.json` so shards never overwrite each other.
 - Results and videos go to `${MODEL_ROOT}/results/<libero|libero_plus>/<suite>/<ckpt-folder>/`.
 - LIBERO-plus also needs ImageMagick (`wand`); the `bin` conda env provides it and the scripts export its `LD_LIBRARY_PATH`.
 
