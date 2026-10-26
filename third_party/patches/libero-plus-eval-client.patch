@@ -1,19 +1,20 @@
 diff --git a/examples/simBenchmarks/LIBERO-plus/eval_files/eval_libero.py b/examples/simBenchmarks/LIBERO-plus/eval_files/eval_libero.py
-index ed72217..93e6a6c 100644
+index ed72217..21e2983 100644
 --- a/examples/simBenchmarks/LIBERO-plus/eval_files/eval_libero.py
 +++ b/examples/simBenchmarks/LIBERO-plus/eval_files/eval_libero.py
-@@ -41,6 +41,10 @@ class Args:
+@@ -41,6 +41,11 @@ class Args:
      )
      num_steps_wait: int = 10  # Number of steps to wait for objects to stabilize i n sim
      num_trials_per_task: int = 50  # Number of rollouts per task
 +    max_tasks: int = -1  # If > 0, limit the number of tasks evaluated (smoke / quick check). -1 = run all.
++    task_start: int = 1  # First task id (1-based) to evaluate, so a suite can be sharded across GPUs.
 +
 +    # Dataset key for un-normalization. None = auto (only if model trained on a single dataset).
 +    unnorm_key: str | None = None
  
      #################################################################################################################
      # Utils
-@@ -86,13 +90,18 @@ def eval_libero(args: Args) -> None:
+@@ -86,11 +91,21 @@ def eval_libero(args: Args) -> None:
      else:
          raise ValueError(f"Unknown task suite: {args.task_suite_name}")
  
@@ -25,29 +26,50 @@ index ed72217..93e6a6c 100644
          port=args.port,
          image_size=args.resize_size,
 +        unnorm_key=args.unnorm_key,
++    )
++
++    first_task = max(args.task_start - 1, 0)
++    n_remaining = num_tasks_in_suite - first_task
++    n_eval_tasks = n_remaining if args.max_tasks <= 0 else min(args.max_tasks, n_remaining)
++    logging.info(
++        f"Evaluating tasks {first_task + 1}-{first_task + n_eval_tasks} of {num_tasks_in_suite} "
++        f"(task_start={args.task_start}, max_tasks={args.max_tasks})"
      )
  
-+    n_eval_tasks = num_tasks_in_suite if args.max_tasks <= 0 else min(args.max_tasks, num_tasks_in_suite)
-+    logging.info(f"Evaluating {n_eval_tasks} of {num_tasks_in_suite} tasks (max_tasks={args.max_tasks})")
-+
      disturb_res = {}
-     LIBERO_HOME = os.environ.get("LIBERO_HOME", "path_to_LIBERO-plus_home")
-     with open(os.path.join(LIBERO_HOME, "libero/libero/benchmark/task_classification.json")) as f:
-@@ -102,6 +111,8 @@ def eval_libero(args: Args) -> None:
+@@ -102,6 +117,8 @@ def eval_libero(args: Args) -> None:
          category = item["category"]
          item_name = item["name"]
          ID2CATEGORY[item["id"]] = (category, item_name)
-+        if item["id"] > n_eval_tasks:
++        if item["id"] < first_task + 1 or item["id"] > first_task + n_eval_tasks:
 +            continue
          if category not in disturb_res:
              disturb_res[category] = {"total_count": 0, "success_count": 0}
          disturb_res[category]["total_count"] += 1
-@@ -109,7 +120,7 @@ def eval_libero(args: Args) -> None:
+@@ -109,7 +126,7 @@ def eval_libero(args: Args) -> None:
      # Start evaluation
  
      total_episodes, total_successes = 0, 0
 -    for task_id in tqdm.tqdm(range(num_tasks_in_suite)):
-+    for task_id in tqdm.tqdm(range(n_eval_tasks)):
++    for task_id in tqdm.tqdm(range(first_task, first_task + n_eval_tasks)):
  
          # Get task
          task = task_suite.get_task(task_id)
+@@ -249,7 +266,16 @@ def eval_libero(args: Args) -> None:
+         # Log final results
+         logging.info(f"Current task success rate: {float(task_successes) / float(task_episodes)}")
+         logging.info(f"Current total success rate: {float(total_successes) / float(total_episodes)}")
+-    with open(os.path.join(args.log_path, f"{args.task_suite_name}.json"), "w", encoding="utf-8") as f:
++    with open(
++        os.path.join(
++            args.log_path,
++            f"{args.task_suite_name}.json"
++            if args.task_start == 1
++            else f"{args.task_suite_name}_from{args.task_start}.json",
++        ),
++        "w",
++        encoding="utf-8",
++    ) as f:
+         json.dump(disturb_res, f)
+     logging.info(f"Total success rate: {float(total_successes) / float(total_episodes)}")
+     logging.info(f"Total episodes: {total_episodes}")

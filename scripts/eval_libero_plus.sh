@@ -39,6 +39,13 @@ LIBERO_PYTHON=${LIBERO_PYTHON:-${ENV_PATH}/bin/python}
 MAX_TASKS=${MAX_TASKS:--1}
 NUM_TRIALS_PER_TASK=1
 SUITES=${*:-"libero_spatial libero_object libero_goal libero_10"}
+# SHARD=n splits the one requested suite into n contiguous task ranges, one per
+# GPU. Useful for suites with a few pathologically slow tasks: libero_10 spends
+# 5-20 min per episode on some base tasks, so a shard keeps the wall clock down.
+SHARD=${SHARD:-1}
+# FIRST_TASK resumes a partially evaluated suite: shards then cover
+# [FIRST_TASK, total] instead of the whole suite.
+FIRST_TASK=${FIRST_TASK:-1}
 
 if [ -z "${CKPT}" ] || [ -z "${LIBERO_HOME}" ]; then
     echo "Set CKPT and LIBERO_PLUS_HOME in .env (see .env.example)." >&2
@@ -75,7 +82,7 @@ LOG_DIR="${MODEL_ROOT}/results/libero_plus/logs"
 mkdir -p "${LOG_DIR}"
 
 run_suite() {
-    local suite=$1 gpu=$2 port=$3
+    local suite=$1 gpu=$2 port=$3 task_start=$4 max_tasks=$5
     local out_dir="${MODEL_ROOT}/results/libero_plus/${suite}/${FOLDER_NAME}"
     mkdir -p "${out_dir}"
 
@@ -98,24 +105,69 @@ run_suite() {
         --args.port "${port}" \
         --args.task-suite-name "${suite}" \
         --args.num-trials-per-task "${NUM_TRIALS_PER_TASK}" \
-        --args.max-tasks "${MAX_TASKS}" \
+        --args.max-tasks "${max_tasks}" \
+        --args.task-start "${task_start}" \
         --args.video-out-path "${out_dir}" \
         --args.log-path "${LOG_DIR}" )
     kill "${server}" 2>/dev/null || true
 }
 
-gpu=0
-for suite in ${SUITES}; do
-    echo "=== ${suite}: GPU ${gpu}, port $((6694 + gpu)), log ${LOG_DIR}/${suite}.log ==="
-    run_suite "${suite}" "${gpu}" "$((6694 + gpu))" > "${LOG_DIR}/${suite}.log" 2>&1 &
-    gpu=$((gpu + 1))
-done
+if [ "${SHARD}" -gt 1 ]; then
+    suite=${SUITES}
+    total=$(python3 -c "import json;print(len(json.load(open('${LIBERO_HOME}/libero/libero/benchmark/task_classification.json'))['${suite}']))")
+    remaining=$(( total - FIRST_TASK + 1 ))
+    chunk=$(( (remaining + SHARD - 1) / SHARD ))
+    # MAX_TASKS still caps each shard, which is what makes sharded smoke runs cheap.
+    if [ "${MAX_TASKS}" -gt 0 ] && [ "${MAX_TASKS}" -lt "${chunk}" ]; then chunk=${MAX_TASKS}; fi
+    for i in $(seq 0 $((SHARD - 1))); do
+        start=$(( FIRST_TASK + i * chunk ))
+        [ "${start}" -le "${total}" ] || continue
+        echo "=== ${suite} shard $((i + 1))/${SHARD}: tasks ${start}+${chunk}, GPU ${i}, port $((6694 + i)) ==="
+        run_suite "${suite}" "${i}" "$((6694 + i))" "${start}" "${chunk}" \
+            > "${LOG_DIR}/${suite}_from${start}.log" 2>&1 &
+    done
+else
+    gpu=0
+    for suite in ${SUITES}; do
+        echo "=== ${suite}: GPU ${gpu}, port $((6694 + gpu)), log ${LOG_DIR}/${suite}.log ==="
+        run_suite "${suite}" "${gpu}" "$((6694 + gpu))" 1 "${MAX_TASKS}" \
+            > "${LOG_DIR}/${suite}.log" 2>&1 &
+        gpu=$((gpu + 1))
+    done
+fi
 
 wait || true  # collect every suite's result before printing the summary
 
 echo
 echo "==================== summary ===================="
-for suite in ${SUITES}; do
-    printf '%-16s ' "${suite}"
-    grep -h "Total success rate" "${LOG_DIR}/${suite}.log" || echo "no result (see ${LOG_DIR}/${suite}.log)"
-done
+# Aggregate the per-suite / per-shard JSONs the client writes at suite end.
+python3 - "${LOG_DIR}" ${SUITES} <<'PY'
+import glob
+import json
+import os
+import sys
+
+log_dir, suites = sys.argv[1], sys.argv[2:]
+grand = [0, 0]
+for suite in suites:
+    rows = {}
+    files = sorted(glob.glob(os.path.join(log_dir, suite + "*.json")))
+    for path in files:
+        for category, counts in json.load(open(path)).items():
+            agg = rows.setdefault(category, [0, 0])
+            agg[0] += int(counts.get("total_count", 0))
+            agg[1] += int(counts.get("success_count", 0))
+    total = sum(v[0] for v in rows.values())
+    ok = sum(v[1] for v in rows.values())
+    grand[0] += ok
+    grand[1] += total
+    if not total:
+        print(f"{suite:<16} no result")
+        continue
+    shards = "+".join(os.path.basename(f) for f in files) if len(files) > 1 else ""
+    print(f"{suite:<16} {ok}/{total} = {ok / total * 100:.2f}%  {shards}")
+    for category, (n, s) in sorted(rows.items(), key=lambda kv: -kv[1][1] / max(kv[1][0], 1)):
+        print(f"    {category:<22}{s:>6}/{n:<6}{s / n * 100:>6.1f}%")
+if grand[1]:
+    print(f"{'ALL':<16} {grand[0]}/{grand[1]} = {grand[0] / grand[1] * 100:.2f}%")
+PY
