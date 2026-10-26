@@ -42,30 +42,38 @@ Wall clock 6h52m (server load ~10 min, then 87m / 89m / 74m / 152m per suite;
 ### LIBERO-plus
 
 Zero-shot, 1 trial per task, one suite per A100-80GB on a 4-GPU k8s pod via
-`scripts/cluster_job.sh` (GPU EGL rendering, ~12-27 s/episode).
+`scripts/cluster_job.sh` (GPU EGL rendering; 10-27 s/episode normally, 5-20 min on
+a few pathologically slow LIBERO-10 base tasks).
 
 | suite | success rate | tasks |
 |---|---|---|
 | libero_spatial | **84.80%** | 2037/2402 |
 | libero_object | **78.12%** | 1967/2518 |
 | libero_goal | **70.90%** | 1837/2591 |
-| libero_10 | pending (re-run) | - |
-| **three completed suites** | **77.76%** | 5841/7511 |
+| libero_10 | **63.99%** | 1612/2519 |
+| **all four** | **74.31%** | 7453/10030 |
+| mean of suite rates | **74.45%** | - |
 
-Wall clock: suites ran concurrently and spanned 14.4 h / 19.3 h / 19.1 h
-(spatial / object / goal) after a ~7 min checkpoint load each.
+Wall clock: the three fast suites ran concurrently and spanned 14.4 / 19.3 / 19.1 h
+(spatial / object / goal) after a ~7 min checkpoint load. `libero_10` took 2.8 h for
+tasks 1-1820 on one GPU, then 8.8 h for tasks 1794-2519 sharded over 4 GPUs (see
+history below).
 
-By perturbation (three suites pooled):
+By perturbation (four suites pooled, 10030 tasks):
 
 | perturbation | success rate | tasks |
 |---|---|---|
-| Light Conditions | 99.4% | 863/868 |
-| Background Textures | 99.0% | 779/787 |
-| Language Instructions | 89.5% | 1033/1154 |
-| Sensor Noise | 82.6% | 952/1152 |
-| Objects Layout | 81.0% | 983/1213 |
-| Camera Viewpoints | 59.3% | 700/1180 |
-| Robot Initial States | 45.9% | 531/1157 |
+| Light Conditions | 96.6% | 1103/1142 |
+| Background Textures | 91.9% | 989/1076 |
+| Language Instructions | 91.7% | 1409/1537 |
+| Objects Layout | 80.7% | 1230/1525 |
+| Sensor Noise | 76.0% | 1216/1601 |
+| Camera Viewpoints | 50.3% | 805/1599 |
+| Robot Initial States | 45.2% | 701/1550 |
+
+Inside `libero_10` alone the collapse is sharper still: Camera Viewpoints 25.1%
+(105/419) and Robot Initial States 43.3% (170/393), against 98.2% for language
+perturbations (376/383).
 
 History of the LIBERO-plus runs:
 
@@ -80,8 +88,18 @@ History of the LIBERO-plus runs:
    that container; from then on it was one server per GPU.
 3. 12:34 cluster attempt (4x A100-80GB): three suites completed. `libero_10` died at
    400/2519 in `imageio.mimwrite` because its video directory was removed while the
-   worker was writing to it - an operator mistake during local cleanup, not a model
-   or harness fault. `libero_10` still needs a clean run.
+   worker was writing to it - an operator mistake during local cleanup.
+4. Restart of `libero_10` alone: fine at first (14-25 s/episode) until tasks ~1400,
+   then some base tasks started costing 5-20 min per episode ("pick up the book and
+   place it in the back compartment of the caddy"), pushing the single-GPU ETA to
+   ~100 h. Progress reached 1820/2519 before the run was stopped.
+5. Sharded resume: `--suite libero_10 --from 1794 --shard 4` (the client patch gained
+   `--args.task-start`, so ranges are addressable) finished tasks 1794-2519 in 8.8 h
+   across 4 GPUs. Tasks 1-1793 come from the interrupted run's log (one `Success:`
+   line per task, ids in order) and 1794-2519 from the four shard JSONs; the merged
+   counts are in `logs/libero_10_merged.json`. Shard rates: 65.4% / 76.9% / 83.0% /
+   86.7% for ranges starting at 1794 / 1976 / 2158 / 2340 - the slow range is also
+   the hardest one.
 
 ## Per-task detail
 
@@ -143,7 +161,7 @@ bash scripts/cluster_job.sh --suite libero_10 --from 1794 --shard 4
 | per-suite logs | `.../LIBERO_ecsd/results/logs/<suite>.log` |
 | videos | `.../LIBERO_ecsd/results/<suite>/LIBERO_ecsd_checkpoints_steps_50000_pytorch_model.pt/rollout_*.mp4` |
 | plus chain logs | `.../LIBERO_ecsd/results/libero_plus/logs/<suite>.log` |
-| plus per-perturbation JSON | `.../LIBERO_ecsd/results/libero_plus/logs/<suite>.json` |
+| plus per-perturbation JSON | `.../LIBERO_ecsd/results/libero_plus/logs/<suite>.json` (shards: `<suite>_from<id>.json`; merged: `libero_10_merged.json`) |
 | plus videos | `.../LIBERO_ecsd/results/libero_plus/<suite>/LIBERO_ecsd_checkpoints_steps_50000_pytorch_model.pt/` |
 | smoke artifacts | `.../LIBERO_ecsd/results/smoke_plus/` |
 | checkpoint | `.../LIBERO_ecsd/checkpoints/steps_50000_pytorch_model.pt` |
