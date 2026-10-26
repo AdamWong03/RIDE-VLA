@@ -57,12 +57,12 @@ FIRST_TASK=1
 MAX_TASKS=-1
 while [ "$#" -gt 0 ]; do
     case "$1" in
-        --suite) SUEFORE="${SUEFORE} $2"; shift 2 ;;
+        --suite) SUEFORE="${SUEFORE:+${SUEFORE} }$2"; shift 2 ;;
         --shard) SHARD=$2; shift 2 ;;
         --from) FIRST_TASK=$2; shift 2 ;;
         --max-tasks) MAX_TASKS=$2; shift 2 ;;
         --render) RENDER=$2; shift 2 ;;
-        *) SUEFORE="${SUEFORE} $1"; shift ;;
+        *) SUEFORE="${SUEFORE:+${SUEFORE} }$1"; shift ;;
     esac
 done
 SUITES=${SUEFORE:-"libero_spatial libero_object libero_goal libero_10"}
@@ -133,7 +133,7 @@ run_suite() {
 }
 
 if [ "${SHARD}" -gt 1 ]; then
-    suite=${SUITES}
+    suite=${SUITES%% *}
     total=$(python3 -c "import json;print(len(json.load(open('${LIBERO_HOME}/libero/libero/benchmark/task_classification.json'))['${suite}']))")
     remaining=$(( total - FIRST_TASK + 1 ))
     chunk=$(( (remaining + SHARD - 1) / SHARD ))
