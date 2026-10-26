@@ -1,0 +1,554 @@
+"""pi0.5 (PI05) instantiation of the RIDE-VLA / ECSD training recipe.
+
+Why this is a separate framework rather than a ``base_vlm`` swap
+---------------------------------------------------------------
+``IntentVLA`` assumes the GR00T decomposition: a Qwen VLM produces a *memory*
+tensor (latent ``<|action_i|>`` queries + visual tokens) that a DiT action head
+consumes through **cross attention**.  pi0.5 has no such decomposition -- the
+PaliGemma prefix and the Gemma action expert run one **shared, joint** attention
+stack layer by layer (``PI0.forward_shared_gemma_layer``), and there is no
+cross-attention module to attach ECSD's evidence recorder to.
+
+The port therefore keeps the recipe and moves only the evidence locus:
+
+    Qwen + GR00T (IntentVLA)      pi0.5 (this module)
+    --------------------------    ------------------------------------------
+    memory = action queries +     prefix = SigLIP image tokens + prompt
+      expanded visual tokens      suffix = state/action expert tokens
+    evidence = cross-attn output  evidence = action-expert (suffix) hidden
+      at action positions in        states *after attention* in the last N
+      the last N DiT blocks         shared Gemma layers
+
+Everything else is model agnostic and reused verbatim:
+
+* EMA teacher = frozen full-policy copy (PaliGemma + action expert).  A teacher
+  that is only a VLM copy cannot be distilled for a joint-attention policy,
+  because the student's action expert consumes VLM states *inside* the same
+  layers.
+* Pair-task-preserving perturbations (:mod:`ride_vla.frameworks.ride_perturbation`):
+  the teacher sees the clean pair, the student sees the perturbed pair.  Robot
+  state and action labels are never perturbed.
+* One shared flow sample (noise, time, action target) per step, so teacher and
+  student are compared at the *same* point of the probability-flow path.  pi0.5
+  uses the opposite time convention from GR00T (``x_t = t*noise + (1-t)*action``
+  vs. ``x_t = (1-t)*noise + t*action``); the shared sample is produced by the
+  upstream ``action_head.prepare_flow_targets`` sampler, never re-derived here.
+* Cosine evidence distillation with a warmup ramp, teacher detached.
+
+Deliberate deviations from upstream StarVLA PI05 are documented in
+``docs/PI05.md`` (discrete state input on, action horizon matched to the data
+chunk, teacher out of the optimizer via ``freeze_modules: ecsd_teacher``).
+"""
+
+from __future__ import annotations
+
+import contextlib
+import copy
+from typing import Dict, List, Sequence, Tuple
+
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+from PIL import Image
+
+from deployment.model_server.tools.image_tools import to_pil_preserve
+from starVLA.model.framework.VLM4A.PI0 import PI0, _norm
+from starVLA.model.framework.VLM4A.PI05 import PI05
+from starVLA.model.modules.action_model.OpenPI_ActionHead import make_att_2d_masks, make_att_4d_masks
+from starVLA.model.tools import FRAMEWORK_REGISTRY
+from starVLA.training.trainer_utils import initialize_overwatch
+
+from ride_vla.frameworks.ecsd_core import ema_update_modules, evidence_distillation_loss
+from ride_vla.frameworks.ride_perturbation import PairedPerturbationSampler
+
+logger = initialize_overwatch(__name__)
+
+TRAIN_VARIANTS = frozenset({"base", "aug_only", "output_consistency", "ecsd"})
+
+
+class _PolicyView:
+    """Run upstream PI0 helpers against an arbitrary ``(vlm, action_head)`` pair.
+
+    ``PI0.forward_shared_gemma_layer`` / ``PI0.embed_prefix`` only touch
+    ``self.vlm`` and ``self.action_head``, so an unbound call with this proxy as
+    ``self`` executes the *exact* upstream layer code for the frozen EMA teacher
+    as well as for the student.  Copying that code would let the teacher path
+    drift away from the student path -- the distiller would then be measuring a
+    layer mismatch instead of perturbation robustness.
+    """
+
+    __slots__ = ("vlm", "action_head")
+
+    def __init__(self, vlm: nn.Module, action_head: nn.Module):
+        self.vlm = vlm
+        self.action_head = action_head
+
+
+def _joint_forward_with_evidence(
+    view: _PolicyView,
+    *,
+    prefix_embs: torch.Tensor,
+    suffix_embs: torch.Tensor,
+    attention_mask: torch.Tensor,
+    position_ids: torch.LongTensor,
+    adarms_cond: torch.Tensor | None,
+    record_layers: frozenset[int] | set[int] = frozenset(),
+) -> Tuple[torch.Tensor, Tuple[torch.Tensor, ...]]:
+    """Upstream joint prefix+suffix stack, optionally returning per-layer suffix states.
+
+    Returns ``(suffix_out, evidence)`` where ``evidence`` holds the action-expert
+    hidden states *after* the attention + MLP residual of the requested layers,
+    i.e. the states that later become the flow-matching velocity.  This is the
+    pi0.5 analogue of "cross-attention response at action-token positions".
+    """
+    models = [view.vlm.language_model, view.action_head.model]
+    streams = [prefix_embs, suffix_embs]
+    conds = [None, adarms_cond]
+    num_layers = int(view.vlm.config.text_config.num_hidden_layers)
+
+    evidence: List[torch.Tensor] = []
+    for layer_idx in range(num_layers):
+        streams = PI0.forward_shared_gemma_layer(
+            view, layer_idx, models, streams, conds, attention_mask, position_ids
+        )
+        if layer_idx in record_layers:
+            evidence.append(streams[1])
+    suffix_out, _ = _norm(models[1].norm, streams[1], conds[1])
+    return suffix_out, tuple(evidence)
+
+
+@FRAMEWORK_REGISTRY.register("PI05Intent")
+@FRAMEWORK_REGISTRY.register("Pi05Intent")
+class PI05Intent(PI05):
+    """pi0.5 policy trained with the RIDE-VLA paired-perturbation self-distillation recipe.
+
+    ``train_variant``:
+        ``base``               – clean input, flow-matching action loss only.
+        ``aug_only``           – perturbed input, action loss only (same sampler).
+        ``output_consistency`` – clean + perturbed, velocity MSE between them
+                                 (no EMA teacher, no representation target).
+        ``ecsd``               – clean EMA full-policy teacher + perturbed student,
+                                 cosine evidence distillation on action-expert states.
+
+    Config keys (all optional, defaults below):
+        ``framework.train_variant``                  – see above, default ``ecsd``
+        ``framework.w_action_student``               – default 1.0
+        ``framework.w_action_teacher``               – default 0.3 (output_consistency only)
+        ``framework.w_distill``                      – default 0.5 (unused: ecsd distills at
+                                                       ``ecsd.distill_weight`` like ECSD)
+        ``framework.w_output_consistency``           – default 0.5
+        ``framework.ema_decay_init`` / ``_final``    – default 0.99 / 0.9995
+        ``framework.ema_rampup_steps``               – default 5000
+        ``framework.ecsd.evidence_layers``           – default 2 (last N shared layers)
+        ``framework.ecsd.distill_weight``            – default 0.5
+        ``framework.ecsd.distill_warmup_steps``      – default 1000
+        ``framework.perturbation``                   – see PairedPerturbationSampler
+        ``framework.paraphrase_bank``                – verified paraphrase bank path
+    """
+
+    def __init__(self, config=None, **kwargs):
+        super().__init__(config=config, **kwargs)
+        fw = self.config.framework
+
+        # Must run before the teacher copy so both policies share one dtype layout.
+        self._align_adarms_precision()
+
+        self.train_variant = str(fw.get("train_variant", "ecsd")).lower()
+        assert self.train_variant in TRAIN_VARIANTS, (
+            f"Unknown train_variant: {self.train_variant}. Expected one of: {sorted(TRAIN_VARIANTS)}"
+        )
+        logger.info(f"[PI05Intent] train_variant = {self.train_variant}")
+
+        # ----- loss weights -----
+        self.w_action_student = float(fw.get("w_action_student", 1.0))
+        self.w_action_teacher = float(fw.get("w_action_teacher", 0.3))
+        self.w_distill = float(fw.get("w_distill", 0.5))
+        self.w_output_consistency = float(fw.get("w_output_consistency", 0.5))
+
+        # ----- evidence locus: last N shared Gemma layers -----
+        ecsd_cfg = fw.get("ecsd", {}) or {}
+        self.evidence_layers = int(ecsd_cfg.get("evidence_layers", 2))
+        num_layers = int(self.vlm.config.text_config.num_hidden_layers)
+        if self.evidence_layers < 1 or self.evidence_layers > num_layers:
+            raise ValueError(
+                f"ecsd.evidence_layers must be in [1, {num_layers}], got {self.evidence_layers}"
+            )
+        self._record_layers = frozenset(range(num_layers - self.evidence_layers, num_layers))
+        self.distill_weight = float(ecsd_cfg.get("distill_weight", 0.5))
+        self.distill_warmup = int(ecsd_cfg.get("distill_warmup_steps", 1000))
+        logger.info(
+            f"[PI05Intent] evidence layers = {sorted(self._record_layers)} "
+            f"(action-expert states), distill_weight = {self.distill_weight}, "
+            f"warmup = {self.distill_warmup}"
+        )
+        # ECSD's visual-token memory budget has no pi0.5 counterpart: the prefix
+        # already runs joint attention with the action expert, so every visual
+        # token is reachable by every action token.
+        if ecsd_cfg.get("visual_budget") is not None:
+            logger.info("[PI05Intent] ecsd.visual_budget is ignored on pi0.5 (joint attention, no memory tensor).")
+
+        # ----- EMA teacher (only for distillation) -----
+        self.ema_decay_init = float(fw.get("ema_decay_init", 0.99))
+        self.ema_decay_final = float(fw.get("ema_decay_final", 0.9995))
+        self.ema_rampup_steps = int(fw.get("ema_rampup_steps", 5000))
+        # Registered so the ramp survives checkpointing and so the teacher is
+        # excluded from the optimizer through ``freeze_modules: ecsd_teacher``.
+        self.register_buffer("ecsd_ema_step", torch.zeros((), dtype=torch.long))
+        # The teacher is a copy of the *randomly initialised* student: the pi0.5
+        # weights are loaded later by the trainer (``trainer.pretrained_checkpoint``
+        # -> ``TrainerUtils.load_pretrained_backbones``), which only touches the
+        # student's keys. This flag drives a one-shot resync on the first forward so
+        # the student is never distilled towards a random-init teacher. It is a
+        # buffer, so a resumed run does not clobber the EMA-updated teacher.
+        self.register_buffer("teacher_ready", torch.zeros((), dtype=torch.long))
+
+        self.ecsd_teacher = None
+        if self.train_variant == "ecsd":
+            teacher = nn.ModuleDict(
+                {
+                    "vlm": copy.deepcopy(self.vlm),
+                    "action_head": copy.deepcopy(self.action_head),
+                }
+            )
+            teacher.requires_grad_(False)
+            teacher.eval()
+            self.ecsd_teacher = teacher
+            logger.info("[PI05Intent] EMA full-policy teacher initialized (PaliGemma + action expert).")
+
+        # ----- paired, task-preserving perturbations -----
+        self.perturb_sampler = PairedPerturbationSampler(
+            config=fw.get("perturbation", None),
+            paraphrase_bank=fw.get("paraphrase_bank", None),
+        )
+        self.latest_perturbation_meta: List[dict] = []
+        self._perturb_batches_seen = 0
+
+    # --------------------------------------------------------------- teacher
+    @torch.no_grad()
+    def _sync_teacher_from_student(self) -> None:
+        """One-shot: make the teacher a copy of the (now pretrained) student.
+
+        Loading order forces this: ``PI0.__init__`` builds the teacher as a copy of a
+        randomly initialised student, and the pi0.5 weights arrive afterwards via the
+        trainer's ``pretrained_checkpoint`` load, which only sees student keys.
+        Without the resync the distilled target would be random weights for the first
+        hundreds of steps (exactly while ``ecsd.distill_warmup_steps`` ramps in).
+        """
+        if self.ecsd_teacher is None or int(self.teacher_ready.item()) != 0:
+            return
+        self.ecsd_teacher["vlm"].load_state_dict(self.vlm.state_dict())
+        self.ecsd_teacher["action_head"].load_state_dict(self.action_head.state_dict())
+        self.ecsd_teacher.eval()
+        self.teacher_ready.fill_(1)
+        logger.info("[PI05Intent] EMA teacher initialised from the loaded student weights.")
+
+    def load_pretrained_checkpoint(self, checkpoint_path, reload_modules: str | None = None):
+        """Load pi0.5 weights, then resync the teacher (covers non-trainer callers)."""
+        model = super().load_pretrained_checkpoint(checkpoint_path, reload_modules=reload_modules)
+        self._sync_teacher_from_student()
+        return model
+
+    # ------------------------------------------------------------------ mode
+    def train(self, mode: bool = True):
+        # The frozen teacher must never inherit dropout/BN train mode from the
+        # student: teacher and student would then see different functions.
+        super().train(mode)
+        if self.ecsd_teacher is not None:
+            self.ecsd_teacher.eval()
+        return self
+
+    # --------------------------------------------------------------- helpers
+    @staticmethod
+    def _as_image_list(image) -> List[Image.Image]:
+        images = to_pil_preserve(image)
+        if isinstance(images, tuple):
+            images = list(images)
+        elif not isinstance(images, list):
+            images = [images]
+        return images
+
+    def _perturb_examples(self, examples: Sequence[dict]) -> List[dict]:
+        """Return examples with perturbed images/wording; labels and state untouched."""
+        batch_images = [self._as_image_list(ex["image"]) for ex in examples]
+        instructions = [str(ex.get("lang", ex.get("language", ""))) for ex in examples]
+        paired = self.perturb_sampler.sample_batch(batch_images, instructions)
+        self.latest_perturbation_meta = [p.metadata for p in paired]
+        self._perturb_batches_seen += 1
+        if self._perturb_batches_seen % 500 == 0:
+            logger.info(
+                "[RIDE perturbation] cumulative per-process stats: %s",
+                self.perturb_sampler.stats_dict(),
+            )
+        perturbed = []
+        for example, pair in zip(examples, paired):
+            item = dict(example)
+            item["image"] = pair.student_images
+            item["lang"] = pair.student_instruction
+            perturbed.append(item)
+        return perturbed
+
+    def _prepare_batch(self, examples: Sequence[dict]):
+        """Examples -> (Observation, action targets [B,H,A])."""
+        batch = self._prepare_examples(list(examples), include_actions=True)
+        observation = self._build_observation_from_batch(batch)
+        actions = batch["action"].to(
+            device=self.action_head.action_in_proj.weight.device, dtype=torch.float32
+        )
+        return observation, actions
+
+    def _sample_shared_flow(self, actions: torch.Tensor):
+        """One (noise, time) draw, shared by teacher and student in the same step."""
+        noise = self.action_head.sample_action_noise(actions.shape, actions.device)
+        time = self.action_head.sample_flow_time(actions.shape[0], actions.device)
+        return noise.to(torch.float32), time.to(torch.float32)
+
+    def _align_adarms_precision(self) -> None:
+        """Cast pi0.5's adaRMS modulation projections to the transformer precision.
+
+        ``PI0.to_precision("bfloat16")`` keeps every ``*layernorm*`` parameter in
+        fp32, and pi0.5's adaRMS ``dense`` projection is registered *inside* the
+        norm, so it stays fp32 too.  The conditioning vector it consumes comes from
+        ``time_mlp_*``, which does become bf16 -- upstream therefore evaluates
+        ``dense(cond)`` with mixed dtypes, which is a hard error (and, on old
+        libstdc++ builds, a bare SIGABRT).  openpi runs the whole pi0.5 stack in one
+        precision; matching that here fixes both training and ``predict_action``.
+        """
+        reference = self.action_head.action_in_proj.weight
+        if not reference.is_floating_point() or reference.dtype == torch.float32:
+            return
+        cast = 0
+        for root in (self.vlm, self.action_head):
+            for module in root.modules():
+                dense = getattr(module, "dense", None)
+                if isinstance(dense, nn.Linear) and dense.weight.dtype != reference.dtype:
+                    dense.to(dtype=reference.dtype)
+                    cast += 1
+        if cast:
+            logger.info(f"[PI05Intent] cast {cast} adaRMS modulation projections to {reference.dtype}")
+
+    @staticmethod
+    def _align_adarms_cond(action_head: nn.Module, cond: torch.Tensor | None):
+        """Match the adaRMS conditioning tensor to the modulation weight dtype.
+
+        ``PI0.to_precision("bfloat16")`` keeps every ``*layernorm*`` parameter in
+        fp32 (a deliberate precision choice for the norms) -- and that includes the
+        adaRMS ``dense`` projection that pi0.5 adds.  The conditioning vector, in
+        contrast, comes from ``time_mlp_*``, which does become bf16.  Upstream feeds
+        the two straight into ``GemmaRMSNorm``'s ``self.dense(cond)``, i.e. a bf16
+        matmul against an fp32 weight; on some torch/libstdc++ builds that surfaces
+        as a bare SIGABRT instead of a dtype error.  Casting here keeps the fp32
+        modulation math and makes the path well defined.
+        """
+        if cond is None:
+            return None
+        layers = getattr(getattr(action_head, "model", None), "layers", None)
+        if not layers:
+            return cond
+        dense = getattr(getattr(layers[0], "input_layernorm", None), "dense", None)
+        if dense is None:
+            return cond
+        weight_dtype = dense.weight.dtype
+        return cond if cond.dtype == weight_dtype else cond.to(weight_dtype)
+
+    def _policy_forward(
+        self,
+        vlm: nn.Module,
+        action_head: nn.Module,
+        observation,
+        actions: torch.Tensor,
+        noise: torch.Tensor | None,
+        time: torch.Tensor | None,
+        record_layers: frozenset[int] | set[int] = frozenset(),
+        no_grad: bool = False,
+    ):
+        """Mirror of ``PI0.forward_from_observation`` with explicit modules + evidence.
+
+        Keeping this as one function is what guarantees the teacher is evaluated
+        by exactly the same code path as the student.
+        """
+        ctx = torch.no_grad() if no_grad else contextlib.nullcontext()
+        with ctx:
+            view = _PolicyView(vlm, action_head)
+            images, img_masks, lang_tokens, lang_masks, state = self._preprocess_observation(observation)
+            prefix_embs, prefix_pad_masks, prefix_att_masks = PI0.embed_prefix(
+                view, images, img_masks, lang_tokens, lang_masks
+            )
+            x_t, u_t, _noise, _time = action_head.prepare_flow_targets(actions, noise=noise, time=time)
+            suffix_embs, suffix_pad_masks, suffix_att_masks, adarms_cond = action_head.embed_action_suffix(
+                state.squeeze(1), x_t, _time
+            )
+            adarms_cond = self._align_adarms_cond(action_head, adarms_cond)
+            if vlm.language_model.layers[0].self_attn.q_proj.weight.dtype == torch.bfloat16:
+                prefix_embs = prefix_embs.to(torch.bfloat16)
+                suffix_embs = suffix_embs.to(torch.bfloat16)
+
+            pad_masks = torch.cat([prefix_pad_masks, suffix_pad_masks], dim=1)
+            att_masks = torch.cat([prefix_att_masks, suffix_att_masks], dim=1)
+            attention_mask = make_att_4d_masks(make_att_2d_masks(pad_masks, att_masks))
+            position_ids = torch.cumsum(pad_masks, dim=1) - 1
+
+            suffix_out, evidence = _joint_forward_with_evidence(
+                view,
+                prefix_embs=prefix_embs,
+                suffix_embs=suffix_embs,
+                attention_mask=attention_mask,
+                position_ids=position_ids,
+                adarms_cond=adarms_cond,
+                record_layers=record_layers,
+            )
+            v_t = action_head.decode_action_velocity(suffix_out)
+            action_loss = F.mse_loss(u_t, v_t, reduction="none").mean()
+        return action_loss, v_t, evidence
+
+    # ---------------------------------------------------------------- variants
+    def _forward_single(self, examples, perturb: bool) -> Dict[str, torch.Tensor]:
+        """``base`` / ``aug_only``: one forward, action loss only."""
+        if perturb:
+            examples = self._perturb_examples(examples)
+        observation, actions = self._prepare_batch(examples)
+        noise, time = self._sample_shared_flow(actions)
+        action_loss, _, _ = self._policy_forward(
+            self.vlm, self.action_head, observation, actions, noise, time, frozenset()
+        )
+        zero = action_loss.detach().new_zeros(())
+        return {
+            "loss": action_loss,
+            "action_loss": action_loss.detach(),
+            "action_loss_teacher": zero,
+            "distill_loss": zero,
+            "output_consistency_loss": zero,
+        }
+
+    def _forward_output_consistency(self, examples) -> Dict[str, torch.Tensor]:
+        observation_clean, actions = self._prepare_batch(examples)
+        observation_pert, actions_pert = self._prepare_batch(self._perturb_examples(examples))
+        if not torch.equal(actions, actions_pert):
+            raise RuntimeError("Perturbation must never change action labels.")
+
+        noise, time = self._sample_shared_flow(actions)
+        loss_act_pert, v_pert, _ = self._policy_forward(
+            self.vlm, self.action_head, observation_pert, actions, noise, time, frozenset()
+        )
+        with torch.no_grad():
+            loss_act_clean, v_clean, _ = self._policy_forward(
+                self.vlm, self.action_head, observation_clean, actions, noise, time, frozenset()
+            )
+        # Both velocities come from the same flow state, so the only source of
+        # divergence is the perturbation; gradient flows through the perturbed
+        # branch only.
+        loss_out = F.mse_loss(v_pert.float(), v_clean.detach().float())
+        total = (
+            self.w_action_student * loss_act_pert
+            + self.w_action_teacher * loss_act_clean
+            + self.w_output_consistency * loss_out
+        )
+        zero = total.detach().new_zeros(())
+        return {
+            "loss": total,
+            "action_loss": loss_act_pert.detach(),
+            "action_loss_teacher": loss_act_clean.detach(),
+            "distill_loss": zero,
+            "output_consistency_loss": loss_out.detach(),
+        }
+
+    def _forward_ecsd(self, examples) -> Dict[str, torch.Tensor]:
+        """Evidence-coupled self-distillation on action-expert states."""
+        assert self.ecsd_teacher is not None, "ecsd variant requires the EMA teacher."
+        self._sync_teacher_from_student()
+
+        observation_clean, actions = self._prepare_batch(examples)
+        observation_pert, actions_pert = self._prepare_batch(self._perturb_examples(examples))
+        if not torch.equal(actions, actions_pert):
+            raise RuntimeError("Perturbation must never change action labels.")
+
+        # One flow sample for both policies: identical epsilon, timestep, state,
+        # and action chunk, so the only difference between the two branches is
+        # the perturbation.
+        noise, time = self._sample_shared_flow(actions)
+
+        with torch.no_grad():
+            loss_teacher, _, evidence_teacher = self._policy_forward(
+                self.ecsd_teacher["vlm"],
+                self.ecsd_teacher["action_head"],
+                observation_clean,
+                actions,
+                noise,
+                time,
+                self._record_layers,
+                no_grad=True,
+            )
+            evidence_teacher = tuple(e.detach() for e in evidence_teacher)
+
+        loss_student, _, evidence_student = self._policy_forward(
+            self.vlm,
+            self.action_head,
+            observation_pert,
+            actions,
+            noise,
+            time,
+            self._record_layers,
+        )
+        loss_distill = evidence_distillation_loss(evidence_student, evidence_teacher)
+
+        # A short ramp stops a randomly initialised teacher from dominating the
+        # action objective. The counter is a state_dict buffer, so a resumed run
+        # keeps the same ramp.
+        ramp = min((int(self.ecsd_ema_step.item()) + 1) / max(self.distill_warmup, 1), 1.0)
+        current_weight = self.distill_weight * ramp
+        total = self.w_action_student * loss_student + current_weight * loss_distill
+        zero = total.detach().new_zeros(())
+        return {
+            "loss": total,
+            "action_loss": loss_student.detach(),
+            "action_loss_teacher": loss_teacher.detach(),
+            "distill_loss": loss_distill.detach(),
+            "output_consistency_loss": zero,
+            "distill_gate_rate": total.detach().new_tensor(ramp),
+        }
+
+    # ----------------------------------------------------------------- forward
+    def forward(self, examples: List[dict] = None, **kwargs) -> Dict[str, torch.Tensor]:
+        """Training forward.
+
+        ``examples`` is the raw StarVLA batch: a list of dicts with ``image``
+        (list of PIL), ``lang``, ``action`` and, when ``include_state: true``,
+        ``state``.  It is *not* the collated tensor dict, which is why the
+        perturbation is applied per example before ``_prepare_examples``.
+        """
+        if isinstance(examples, dict):
+            examples = [examples]
+        if not examples:
+            raise ValueError("PI05Intent.forward requires a non-empty list of examples.")
+
+        if self.train_variant == "base":
+            return self._forward_single(examples, perturb=False)
+        if self.train_variant == "aug_only":
+            return self._forward_single(examples, perturb=True)
+        if self.train_variant == "output_consistency":
+            return self._forward_output_consistency(examples)
+        return self._forward_ecsd(examples)
+
+    # --------------------------------------------------------------------- EMA
+    def _current_ema_decay(self) -> float:
+        ratio = min(self._ema_step() / max(self.ema_rampup_steps, 1), 1.0)
+        return self.ema_decay_init + (self.ema_decay_final - self.ema_decay_init) * ratio
+
+    def _ema_step(self) -> int:
+        return int(self.ecsd_ema_step.item())
+
+    @torch.no_grad()
+    def update_ema(self):
+        """Call AFTER ``optimizer.step()``, once per optimizer step.
+
+        ``RideVLATrainer`` already guards this against gradient accumulation and
+        runs it on the unwrapped model.  ZeRO-2 keeps parameters unsharded, so
+        the local EMA in :func:`ema_update_modules` is safe; under ZeRO-3 it
+        fails closed instead of silently updating shards.
+        """
+        if self.ecsd_teacher is None:
+            return
+        decay = self._current_ema_decay()
+        ema_update_modules(self.ecsd_teacher["vlm"], self.vlm, decay)
+        ema_update_modules(self.ecsd_teacher["action_head"], self.action_head, decay)
+        self.ecsd_ema_step.add_(1)
+        self.ecsd_teacher.eval()

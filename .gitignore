@@ -15,6 +15,8 @@ id_ed25519*
 
 # Machine-local datasets, caches, checkpoints, logs
 checkpoints/
+# derived pi0.5 weights (see tools/convert_lerobot_pi05.py)
+openpi_converted_protocol/
 checkpoint/
 outputs/
 output/
@@ -43,6 +45,9 @@ cache/
 
 # Local perturbation candidate banks (commit only reviewed samples intentionally)
 RIDE_VLA/data/processed_instructions*.json
+
+# mise machine-local env (see mise.local.toml)
+mise.local.toml
 
 # Python/editor artifacts
 __pycache__/

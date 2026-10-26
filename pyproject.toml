@@ -13,6 +13,8 @@ dependencies = [
     "transformers==4.57.0",
     "accelerate==1.5.2",
     "tiktoken",
+    # pi0.5 prompt tokenizer (LazyPaliGemmaTokenizer) needs SentencePiece
+    "sentencepiece",
     "einops",
     "transformers_stream_generator==0.0.4",
     "scipy",

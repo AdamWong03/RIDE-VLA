@@ -31,17 +31,22 @@ third_party/starVLA/           # git submodule, pinned to upstream 985c223 (2026
 ride_vla/
     frameworks/intent_vla.py   # IntentVLA framework (ECSD training path)
     frameworks/ecsd_core.py    # memory construction, DiT evidence capture, shared-flow supervision
+    frameworks/pi05_intent.py  # the same recipe on pi0.5 (joint-attention evidence locus)
     frameworks/ride_perturbation.py  # task-preserving paired perturbation sampler
     trainer.py                 # backpropagates total loss, EMA once per optimizer step
     train.py                   # training entrypoint (python -m ride_vla.train)
     serve.py                   # policy server entrypoint for LIBERO evaluation
 configs/
     libero_ecsd.yaml           # complete LIBERO training config
+    libero_pi05_ecsd.yaml      # the same recipe on pi0.5
     deepspeed_zero2.yaml       # accelerate + DeepSpeed config
     ds_config.yaml             # DeepSpeed options (copied from the pinned submodule)
 scripts/
     train_libero.sh            # 8-GPU training; `smoke` argument for a 1-GPU check
+    train_pi05_ecsd.sh         # 8-GPU pi0.5 training; `smoke` argument as well
     eval_libero.sh             # policy server + LIBERO client
+tools/
+    convert_lerobot_pi05.py    # LeRobot pi0.5 -> StarVLA key layout (813/813 verified)
 RIDE_VLA/
     config/                    # merge-only config snippets
     data/                      # paraphrase preparation tool
@@ -148,6 +153,25 @@ The script always runs `train_variant: ecsd`; it freezes the VLM in `smoke` mode
 | steps | 50000 |
 | save / eval / log interval | 10000 / 100 / 100 |
 | frozen modules | `ecsd_teacher` (smoke: + `qwen_vl_interface`) |
+
+### pi0.5 (`PI05Intent`)
+
+`ride_vla/frameworks/pi05_intent.py` runs the same recipe on pi0.5. It is a
+separate framework rather than a `base_vlm` swap: pi0.5 has no VLM memory /
+cross-attending DiT split, so the evidence locus moves to the action-expert states
+of the last N shared Gemma layers. See `docs/PI05.md` for the full mapping and the
+two upstream issues the port works around.
+
+```bash
+# one-time: LeRobot pi0.5 release -> StarVLA key layout
+python tools/convert_lerobot_pi05.py --config configs/libero_pi05_ecsd.yaml \
+    --checkpoint playground/Pretrained_Models/pi05_libero_base \
+    --output openpi_converted_protocol/pi05_libero_starvla/model.safetensors
+
+python RIDE_VLA/tests/check_pi05_intent.py --batch 1   # wiring check
+bash scripts/train_pi05_ecsd.sh smoke                  # 1 GPU, 20 steps
+NUM_GPUS=2 bash scripts/train_pi05_ecsd.sh             # full run
+```
 
 ## Evaluation
 

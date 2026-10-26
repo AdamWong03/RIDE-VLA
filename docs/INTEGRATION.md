@@ -19,3 +19,25 @@ bash scripts/train_libero.sh smoke
 ```
 
 Observed: training completed, `ecsd_ema_step == 20`, final checkpoint reloaded with 0 missing / 0 unexpected keys, and `predict_action` returned `(1, 8, 7)` finite actions. 8-GPU distributed training and closed-loop LIBERO rollouts are still pending.
+
+## pi0.5 variant (`PI05Intent`)
+
+The same recipe is implemented on pi0.5 in `ride_vla/frameworks/pi05_intent.py`;
+see `docs/PI05.md` for the concept mapping (evidence locus moves from DiT
+cross-attention to action-expert states of the last N shared Gemma layers), the two
+upstream pitfalls it works around (adaRMS dtype, raw-key checkpoint loading), and
+the verified smoke results. Config `configs/libero_pi05_ecsd.yaml`, launcher
+`scripts/train_pi05_ecsd.sh`, converter `tools/convert_lerobot_pi05.py`,
+wiring check `RIDE_VLA/tests/check_pi05_intent.py`.
+
+Items from the checklist above that change on pi0.5:
+
+- There are no `<|action_i|>` query tokens and no `IMAGE_TOKEN_INDEX` expansion, so
+  the token-layout and visual-memory checks do not apply.
+- The teacher is a full-policy copy (PaliGemma + action expert), not a VLM copy:
+  joint attention means a VLM-only teacher has no action-side interface.
+- `freeze_modules: ecsd_teacher` is load-bearing on pi0.5 as well
+  (`build_param_lr_groups` filters the optimizer by that string only).
+- Teacher initialisation order differs: pi0.5 weights are loaded by the trainer
+  *after* construction, so `PI05Intent` resyncs the teacher once on the first
+  forward (`teacher_ready` buffer).
