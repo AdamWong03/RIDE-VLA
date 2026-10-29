@@ -117,6 +117,52 @@ def _joint_forward_with_evidence(
     return suffix_out, tuple(evidence)
 
 
+def _mixture_action_dim(data_mix: str | None) -> int | None:
+    """Width of the action vector the registered dataset mixture emits, if known.
+
+    The registered ``DataConfig.action_keys`` *are* the action space: they decide
+    which channels the normalization transform writes, and therefore what
+    ``policy_norm_processor.unapply_actions`` expects back.  Reading the width
+    from there keeps this correct for whichever embodiment the mixture names
+    (7 for LIBERO's x/y/z/roll/pitch/yaw/gripper) instead of hard-coding it.
+    """
+    if not data_mix:
+        return None
+    try:
+        from starVLA.dataloader.gr00t_lerobot.registry import (
+            DATASET_NAMED_MIXTURES,
+            ROBOT_TYPE_CONFIG_MAP,
+        )
+    except Exception as exc:  # pragma: no cover - environment/import failures
+        logger.warning(
+            f"[PI05Intent] could not import the data registry ({exc}); "
+            "predict_action will keep pi0.5's padded action width."
+        )
+        return None
+
+    mixture = DATASET_NAMED_MIXTURES.get(str(data_mix))
+    if not mixture:
+        logger.warning(
+            f"[PI05Intent] data mix {data_mix!r} is not registered; "
+            "predict_action will keep pi0.5's padded action width."
+        )
+        return None
+
+    widths = set()
+    for _dataset, _weight, robot_type in mixture:
+        keys = getattr(ROBOT_TYPE_CONFIG_MAP.get(robot_type), "action_keys", None)
+        if keys:
+            widths.add(len(keys))
+    if len(widths) > 1:
+        # Slicing one width would corrupt the others, so refuse to guess.
+        logger.warning(
+            f"[PI05Intent] data mix {data_mix!r} mixes action widths {sorted(widths)}; "
+            "set framework.action_dim_output explicitly."
+        )
+        return None
+    return widths.pop() if widths else None
+
+
 @FRAMEWORK_REGISTRY.register("PI05Intent")
 @FRAMEWORK_REGISTRY.register("Pi05Intent")
 class PI05Intent(PI05):
@@ -144,6 +190,9 @@ class PI05Intent(PI05):
         ``framework.ecsd.distill_warmup_steps``      – default 1000
         ``framework.perturbation``                   – see PairedPerturbationSampler
         ``framework.paraphrase_bank``                – verified paraphrase bank path
+        ``framework.action_dim_output``              – unpadded action width returned by
+                                                       ``predict_action``; default: derived from
+                                                       the registered ``data_mix``
     """
 
     def __init__(self, config=None, **kwargs):
@@ -552,3 +601,76 @@ class PI05Intent(PI05):
         ema_update_modules(self.ecsd_teacher["action_head"], self.action_head, decay)
         self.ecsd_ema_step.add_(1)
         self.ecsd_teacher.eval()
+
+    # --------------------------------------------------------------- inference
+    def output_action_dim(self) -> int | None:
+        """Number of action dims that are actually part of the dataset's action space.
+
+        ``framework.action_dim`` is the *head* width (32), because the released
+        pi0.5 ``action_in_proj``/``action_out_proj`` are 32-wide and every action
+        vector is zero-padded to fit.  The padding is not a robot action: the
+        training targets are zero there, the dataset's ground-truth chunks stop
+        at 7, and the q99 un-normalization only has statistics for the real
+        channels.  So predictions have to be sliced back before they leave the
+        framework -- openpi does the same (``actions[..., : action_dim]``).
+
+        Resolution order: ``framework.action_dim_output`` if set, else the
+        ``action_keys`` of the registered ``data_mix``, else ``None`` (keep the
+        padded width; eval will then compare 32 dims against 7 and fail loudly).
+        """
+        if hasattr(self, "_output_action_dim_cache"):
+            return self._output_action_dim_cache
+
+        fw = self.config.framework
+        declared = fw.get("action_dim_output", None)
+        dim = None if declared is None else int(declared)
+        source = "framework.action_dim_output"
+        if dim is None:
+            vla_data = self.config.get("datasets", None)
+            vla_data = vla_data.get("vla_data", None) if vla_data is not None else None
+            data_mix = vla_data.get("data_mix", None) if vla_data is not None else None
+            dim = _mixture_action_dim(data_mix)
+            source = f"data_mix={data_mix!r} action_keys"
+
+        if dim is not None and not 1 <= dim <= int(self.action_dim):
+            raise ValueError(
+                f"output action width {dim} (from {source}) is outside [1, {self.action_dim}]; "
+                "framework.action_dim must stay at the pi0.5 head width (32)."
+            )
+        if dim is None:
+            logger.warning(
+                "[PI05Intent] could not resolve the unpadded action width; "
+                f"predict_action will return all {self.action_dim} dims (set "
+                "framework.action_dim_output to fix)."
+            )
+        elif dim != int(self.action_dim):
+            logger.info(
+                f"[PI05Intent] predict_action returns {dim} of {self.action_dim} action dims "
+                f"(from {source})."
+            )
+
+        self._output_action_dim_cache = dim
+        return dim
+
+    @torch.inference_mode()
+    def predict_action(self, examples: list[dict] | dict = None, **kwargs):
+        """Sampled actions in the dataset's action space (padded dims sliced off).
+
+        Upstream ``PI0.predict_action`` returns the full head width, which breaks
+        two consumers that speak the *dataset* action space: the trainer's
+        ``mse_score`` (compares against raw 8x7 chunks) and
+        ``policy_norm_processor.unapply_actions`` (asserts the width matches its
+        q99 statistics).
+        """
+        out = super().predict_action(examples=examples, **kwargs)
+        actions = out["normalized_actions"]
+        dim = self.output_action_dim()
+        if dim is None or actions.shape[-1] == dim:
+            return out
+        if actions.shape[-1] < dim:
+            raise ValueError(
+                f"predict_action produced {actions.shape[-1]} action dims but the dataset needs "
+                f"{dim}; framework.action_dim is too small for this data mix."
+            )
+        out["normalized_actions"] = actions[..., :dim]
+        return out

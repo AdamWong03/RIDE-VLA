@@ -23,7 +23,12 @@ framework:
   precision: bfloat16
 
   # ---- pi0.5 topology ----
-  action_dim: 32          # pi0.5 pads 7-dim LIBERO actions into a 32-dim vector
+  # Head width, fixed by the released action_in_proj/action_out_proj. LIBERO's
+  # 7-dim actions are zero-padded into it for training (`_pad_array_2d`), and
+  # `predict_action` truncates back to the dataset width (7 for openpi_libero_all,
+  # derived from the registered action_keys) so eval/un-normalization get the real
+  # action space. Set `action_dim_output` only to override that derivation.
+  action_dim: 32
   action_horizon: 8       # LIBERO loader yields 8-step chunks (matches ECSD's horizon)
   max_state_dim: 32
   # pi0.5 encodes proprioception as discrete tokens inside the prompt

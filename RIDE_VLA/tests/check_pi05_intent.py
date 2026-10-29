@@ -17,6 +17,7 @@ the check fits on a single 48 GB card even though it builds several 3.3B models.
 Usage:
     LD_LIBRARY_PATH=$LIBC_ENV/lib python RIDE_VLA/tests/check_pi05_intent.py
     python RIDE_VLA/tests/check_pi05_intent.py --variants base ecsd --batch 1
+    python RIDE_VLA/tests/check_pi05_intent.py --tokenizer "$PI05_TOKENIZER"
     python RIDE_VLA/tests/check_pi05_intent.py --cpu      # wiring only, very slow
 """
 
@@ -68,7 +69,11 @@ def check_variant(base_cfg, variant: str, device: torch.device, batch: int) -> l
 
     model = PI05Intent(cfg).to(device).train()
     horizon = int(cfg.framework.action_horizon)
-    action_dim = int(cfg.framework.action_dim)
+    # The head is 32-wide (pi0.5 pads LIBERO's 7 actions), but the dataset -- and
+    # therefore the ground-truth chunks and the un-normalizer -- speaks the
+    # unpadded width. Build examples at the unpadded width so the check also
+    # exercises ``_pad_array_2d`` on the way in.
+    action_dim = model.output_action_dim() or int(cfg.framework.action_dim)
     examples = make_examples(batch, horizon, action_dim)
 
     out = model(examples)
@@ -142,9 +147,17 @@ def main() -> int:
     parser.add_argument("--device", default="cuda")
     parser.add_argument("--cpu", action="store_const", dest="device", const="cpu")
     parser.add_argument("--batch", type=int, default=1)
+    parser.add_argument(
+        "--tokenizer",
+        default=None,
+        help="Paligemma sentencepiece model; overrides framework.tokenizer.model_path "
+        "(the yaml path is relative to the repo, the trainer passes $PI05_TOKENIZER).",
+    )
     args = parser.parse_args()
 
     base_cfg = OmegaConf.load(args.config)
+    if args.tokenizer:
+        base_cfg.framework.tokenizer.model_path = args.tokenizer
     device = torch.device(args.device)
 
     failures: list[str] = []
