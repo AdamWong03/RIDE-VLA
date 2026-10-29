@@ -35,7 +35,7 @@ DATA_ROOT=${DATA_ROOT:-playground/Datasets/LEROBOT_LIBERO_DATA}
 # every sample opens an AV1 decoder, and libdav1d leaks ~25 threads + ~10 MB per
 # fetch (see docs/PI05.md), which is what made the loader print "[Errno 12] Cannot
 # allocate memory". Leave unset to train straight from the mp4s.
-FRAME_ROOT=${FRAME_ROOT:-}
+export FRAME_ROOT=${FRAME_ROOT:-}
 PARAPHRASE_BANK=${PARAPHRASE_BANK:-RIDE_VLA/data/processed_instructions.json}
 RUN_ROOT_DIR=${RUN_ROOT_DIR:-playground/Checkpoints}
 
