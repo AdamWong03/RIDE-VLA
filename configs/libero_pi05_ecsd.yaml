@@ -122,10 +122,37 @@ datasets:
     # (~28 GiB of activations) still fits at ~50 GiB if a longer budget is wanted.
     # Batch/step arithmetic and the throughput model: docs/PI05.md "Step budget".
     per_device_batch_size: 4
-    # 4 per rank, not 2: at batch 4 the step is ~0.3-0.6 s on H800, which needs
-    # ~7-13 samples/s/rank and each sample is a seek+decode of a video frame.
-    num_workers: 4
+    # Node budget is 8 GPUs / 144 CPUs / 1408 GB, i.e. 18 CPU and 176 GB per rank.
+    # At batch 4 and ~1.1 s/step a rank needs 4 x 2 = ~7 frame fetches/s. One worker
+    # does ~44/s from the frame store (and ~44/s from mp4), so 2 per rank is ~12x
+    # headroom; it also caps the per-rank footprint at 2 worker processes
+    # (~1-2 GB each) instead of 4.
+    num_workers: 2
     load_all_data_for_training: true
+    # LIBERO's LeRobot mp4s are AV1 (`libdav1d`), 256x256, 20 fps, ~143 frames per
+    # episode, and every sample used to open a decoder for 1 frame per camera.
+    # libdav1d spawns a thread pool per avcodec context that is *never joined on
+    # close*: measured ~25 leaked `dav1d-worker` threads and ~10 MB RSS per fetched
+    # sample, in both torchvision_av and pyav and regardless of `threads`/`num_threads`
+    # (those options are ignored for dav1d). A worker therefore walks into the
+    # thread/pids limit of the pod, and the loader starts printing
+    # `[Errno 12] Cannot allocate memory` and retries -- the 30k-step run dies there.
+    # Capping `threads`/`num_threads` does not help (dav1d ignores it), and an H.264
+    # re-encode is only a partial answer (6.8-9.5 ms/fetch, ~1.3x the bytes, threads
+    # no longer grow but a decoder is still opened per sample). The fix is to stop
+    # opening decoders at all: pre-decode the four suites once
+    #
+    #   FRAME_ROOT=/path/to/libero_frames \
+    #   python tools/convert_videos_to_frames.py --data_root "$DATA_ROOT" \
+    #       --frame_root "$FRAME_ROOT" --workers 24
+    #
+    # 546k frames (2 cameras x 4 suites) -> ~101 GiB of uint8, a few minutes on 24
+    # cores. Point `frame_store_root` at it (scripts/train_pi05_ecsd.sh forwards
+    # $FRAME_ROOT). Measured on one loader worker: frames bit-identical to the
+    # torchvision_av path, 0 `dav1d-worker` threads instead of ~1900 after 400
+    # samples, flat RSS (~2.0 GiB) instead of +1 GiB, and 34.8 vs 25.6 samples/s.
+    # Leave it null (or leave $FRAME_ROOT empty) to train straight from the mp4s.
+    frame_store_root: null
     video_backend: torchvision_av
 
 trainer:

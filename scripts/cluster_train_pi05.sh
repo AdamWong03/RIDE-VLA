@@ -75,6 +75,10 @@ done
 export NUM_GPUS=${NUM_GPUS:-8} BATCH=${BATCH:-4} \
        MAX_STEPS=${MAX_STEPS:-30000} SAVE_INTERVAL=${SAVE_INTERVAL:-10000}
 if [ -n "${RUN_ID:-}" ]; then export RUN_ID; fi
+# Pre-decoded frame store (tools/convert_videos_to_frames.py). Strongly recommended:
+# without it every sample opens an AV1 decoder and libdav1d leaks threads until the
+# loader dies with "[Errno 12] Cannot allocate memory".
+if [ -n "${FRAME_ROOT:-}" ]; then export FRAME_ROOT; fi
 
 export HOME="${HOME:-/tmp}"
 export LD_LIBRARY_PATH="${LIBC_ENV}/lib:${LD_LIBRARY_PATH:-}"

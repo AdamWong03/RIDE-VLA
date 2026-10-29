@@ -31,6 +31,11 @@ CONFIG=${REPO_ROOT}/configs/libero_pi05_ecsd.yaml
 PI05_CKPT=${PI05_CKPT:-${REPO_ROOT}/openpi_converted_protocol/pi05_libero_starvla/model.safetensors}
 PI05_TOKENIZER=${PI05_TOKENIZER:-playground/Pretrained_Models/paligemma-3b-pt-224-tokenizer/tokenizer.model}
 DATA_ROOT=${DATA_ROOT:-playground/Datasets/LEROBOT_LIBERO_DATA}
+# Optional pre-decoded frame store (tools/convert_videos_to_frames.py). Without it
+# every sample opens an AV1 decoder, and libdav1d leaks ~25 threads + ~10 MB per
+# fetch (see docs/PI05.md), which is what made the loader print "[Errno 12] Cannot
+# allocate memory". Leave unset to train straight from the mp4s.
+FRAME_ROOT=${FRAME_ROOT:-}
 PARAPHRASE_BANK=${PARAPHRASE_BANK:-RIDE_VLA/data/processed_instructions.json}
 RUN_ROOT_DIR=${RUN_ROOT_DIR:-playground/Checkpoints}
 
@@ -54,7 +59,7 @@ BATCH=${BATCH:-4}
 GRAD_ACCUM=${GRAD_ACCUM:-1}
 MAX_STEPS=${MAX_STEPS:-30000}
 SAVE_INTERVAL=${SAVE_INTERVAL:-10000}
-EVAL_INTERVAL=100
+EVAL_INTERVAL=${EVAL_INTERVAL:-500}
 LOGGING_FREQUENCY=100
 FREEZE_MODULES=ecsd_teacher
 
@@ -120,8 +125,15 @@ fi
 
 export NCCL_IB_DISABLE=1
 export NCCL_SHM_DISABLE=1
-export CUDA_LAUNCH_BLOCKING=1
-export NCCL_BLOCKING_WAIT=1
+# CUDA_LAUNCH_BLOCKING serialises every kernel launch, which also defeats NCCL's
+# compute/communication overlap: ~4000-5000 launches per step at 1.1 s/step means
+# 10-30 % of wall clock for a debugging aid. Keep it for `smoke`, where a bare
+# SIGABRT without a traceback is otherwise unattributable.
+if [ "${MODE}" = "smoke" ]; then
+    export CUDA_LAUNCH_BLOCKING=1
+fi
+# NCCL_BLOCKING_WAIT and NCCL_ASYNC_ERROR_HANDLING are mutually exclusive (NCCL
+# warns and falls back to a spin-wait); error handling is the one worth keeping.
 export NCCL_ASYNC_ERROR_HANDLING=1
 export NCCL_TIMEOUT=10000
 export NCCL_SOCKET_TIMEOUT_MS=360000
@@ -159,6 +171,7 @@ fi
     --framework.tokenizer.model_path "${PI05_TOKENIZER}" \
     --framework.paraphrase_bank "${PARAPHRASE_BANK}" \
     --datasets.vla_data.data_root_dir "${DATA_ROOT}" \
+    --datasets.vla_data.frame_store_root "${FRAME_ROOT}" \
     --datasets.vla_data.per_device_batch_size "${BATCH}" \
     --trainer.pretrained_checkpoint "${PI05_CKPT}" \
     --trainer.freeze_modules "${FREEZE_MODULES}" \
