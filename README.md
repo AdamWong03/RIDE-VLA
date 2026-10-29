@@ -171,6 +171,9 @@ python tools/convert_lerobot_pi05.py --config configs/libero_pi05_ecsd.yaml \
 python RIDE_VLA/tests/check_pi05_intent.py --batch 1   # wiring check
 bash scripts/train_pi05_ecsd.sh smoke                  # 1 GPU, 20 steps
 NUM_GPUS=2 bash scripts/train_pi05_ecsd.sh             # full run
+
+# k8s pod entry (mounts + venv + library paths); --batch/--steps set the sample budget
+bash scripts/cluster_train_pi05.sh --batch 8 --steps 100000 --save-interval 20000
 ```
 
 ## Evaluation

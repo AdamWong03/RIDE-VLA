@@ -34,20 +34,59 @@ DATA_ROOT=${DATA_ROOT:-playground/Datasets/LEROBOT_LIBERO_DATA}
 PARAPHRASE_BANK=${PARAPHRASE_BANK:-RIDE_VLA/data/processed_instructions.json}
 RUN_ROOT_DIR=${RUN_ROOT_DIR:-playground/Checkpoints}
 
-RUN_ID=LIBERO_pi05_ecsd
+# Effective global batch is NUM_GPUS * BATCH. Both the step count and the batch size
+# have to be chosen together: 30000 is openpi's number *for a global batch of 256*
+# (see docs/PI05.md "Step budget"). The LIBERO mixture is 273,465 frames, so the
+# shipped 8 x 4 = 32 gives 8546 steps/epoch and 30000 steps = 3.5 epochs = 0.96M
+# samples; 8 x 2 = 16 would only reach 1.75 epochs in the same steps. Raising BATCH
+# instead of MAX_STEPS is the only way to raise the sample budget -- GRAD_ACCUM
+# cannot be used here, see the guard below.
+RUN_ID=${RUN_ID:-LIBERO_pi05_ecsd}
 NUM_GPUS=${NUM_GPUS:-8}
-# Measured: a full fine-tune (student + frozen teacher + DeepSpeed's fp32 master
-# copy and ZeRO-2 optimizer state) does not fit in 45 GiB per GPU at batch 1 with
-# only two processes. 8x80 GiB is the intended target; on 48 GiB cards keep this at
-# 2 or lower and raise gradient accumulation instead.
-BATCH=${BATCH:-2}
+# 8 x 4 = global batch 32. Per-GPU budget at batch 4 (measured with the real
+# student+teacher on one A6000, then ZeRO-2's share of fp32 master + Adam state
+# added): ~36 of 80 GiB, so this is the largest batch that still leaves room for
+# allocator fragmentation on H800/H100. Batch 8 also fits (~50 GiB) if a longer
+# sample budget is wanted, but then 30k steps is 7 epochs instead of 3.5 -- see
+# docs/PI05.md "Step budget" before changing it.
+# On 48 GiB cards this must stay at 2 or lower.
+BATCH=${BATCH:-4}
 GRAD_ACCUM=${GRAD_ACCUM:-1}
-MAX_STEPS=30000
-SAVE_INTERVAL=10000
+MAX_STEPS=${MAX_STEPS:-30000}
+SAVE_INTERVAL=${SAVE_INTERVAL:-10000}
 EVAL_INTERVAL=100
 LOGGING_FREQUENCY=100
 FREEZE_MODULES=ecsd_teacher
-MAIN_PROCESS_PORT=29502
+
+# Gradient accumulation is a hard no on this stack, and it fails ~10 minutes in, after
+# the model is built, so the check is here rather than in the trainer. With
+# accelerator.gradient_accumulation_steps > 1, ride_vla/trainer.py's
+# `accelerator.accumulate(model)` enters DeepSpeedEngine.no_sync() on every
+# micro-batch that is not a step boundary, and ZeRO-2 asserts:
+#   AssertionError: no_sync context manager is incompatible with gradient
+#   partitioning logic of ZeRO stage 2
+# Driving the micro-batches by hand instead would not be equivalent either: DeepSpeed
+# scales the loss by its *own* gradient_accumulation_steps (configs/ds_config.yaml),
+# and accelerate only skips optimizer.step() at non-boundary micro-batches, so the
+# accumulated gradient would be a sum, not a mean -- an effective LR change.
+# Raise the global batch with BATCH, or the sample budget with MAX_STEPS.
+if [ "${GRAD_ACCUM}" != "1" ]; then
+    echo "GRAD_ACCUM=${GRAD_ACCUM} is not supported with DeepSpeed ZeRO-2 (no_sync assertion)." >&2
+    echo "Use BATCH (per-device) or MAX_STEPS to set the sample budget instead; see docs/PI05.md." >&2
+    exit 2
+fi
+
+# Every run of this script used to hardcode 29502, so a second job landing on the same
+# node -- or a rendezvous left behind by a killed one -- died before the model was
+# even built with `TCPStore ... EADDRINUSE, port: 29502`. Ranks are all on one node,
+# so probing a free port here is enough; set MAIN_PROCESS_PORT to pin a specific one.
+if [ -z "${MAIN_PROCESS_PORT:-}" ]; then
+    MAIN_PROCESS_PORT=$("${PY}" -c 'import socket
+s = socket.socket()
+s.bind(("", 0))
+print(s.getsockname()[1])
+s.close()')
+fi
 
 if [ "${MODE}" = "smoke" ]; then
     RUN_ROOT_DIR=${REPO_ROOT}/playground/Checkpoints

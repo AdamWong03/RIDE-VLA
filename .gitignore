@@ -15,6 +15,10 @@ id_ed25519*
 
 # Machine-local datasets, caches, checkpoints, logs
 checkpoints/
+Checkpoints/
+Pretrained_Models/
+# machine-local artifacts referenced by docs/PI05.md and the train scripts
+/playground/
 # derived pi0.5 weights (see tools/convert_lerobot_pi05.py)
 openpi_converted_protocol/
 checkpoint/
