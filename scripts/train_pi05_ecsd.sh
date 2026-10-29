@@ -123,6 +123,13 @@ if [ ! -f "${PI05_TOKENIZER}" ]; then
     exit 1
 fi
 
+# Semantics-preserving step speedups (see docs/PI05.md "Step speed"): the joint
+# 18-layer stack is compiled with torch.compile, and attention/rope stay numerically
+# equivalent. A/B with PI05_JOINT_COMPILE=0 or PI05_COMPILE_MODE=reduce-overhead.
+export PI05_JOINT_COMPILE=${PI05_JOINT_COMPILE:-1}
+export PI05_COMPILE_MODE=${PI05_COMPILE_MODE:-default}
+export PI05_JOINT_ATTN=${PI05_JOINT_ATTN:-eager}
+
 export NCCL_IB_DISABLE=1
 export NCCL_SHM_DISABLE=1
 # CUDA_LAUNCH_BLOCKING serialises every kernel launch, which also defeats NCCL's

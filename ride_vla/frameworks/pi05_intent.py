@@ -52,9 +52,9 @@ import torch.nn.functional as F
 from PIL import Image
 
 from deployment.model_server.tools.image_tools import to_pil_preserve
-from starVLA.model.framework.VLM4A.PI0 import PI0, _norm
+from starVLA.model.framework.VLM4A.PI0 import PI0, _norm, joint_layers_impl, joint_rope, make_joint_mask
 from starVLA.model.framework.VLM4A.PI05 import PI05
-from starVLA.model.modules.action_model.OpenPI_ActionHead import make_att_2d_masks, make_att_4d_masks
+
 from starVLA.model.tools import FRAMEWORK_REGISTRY
 from starVLA.training.trainer_utils import initialize_overwatch
 
@@ -106,13 +106,11 @@ def _joint_forward_with_evidence(
     conds = [None, adarms_cond]
     num_layers = int(view.vlm.config.text_config.num_hidden_layers)
 
-    evidence: List[torch.Tensor] = []
-    for layer_idx in range(num_layers):
-        streams = PI0.forward_shared_gemma_layer(
-            view, layer_idx, models, streams, conds, attention_mask, position_ids
-        )
-        if layer_idx in record_layers:
-            evidence.append(streams[1])
+    # cos/sin depend only on position_ids: hoist them out of the 18-layer loop.
+    rope = joint_rope(view.vlm.language_model.rotary_emb, prefix_embs, position_ids)
+    streams, evidence = joint_layers_impl()(
+        view, models, streams, conds, attention_mask, position_ids, rope, record_layers
+    )
     suffix_out, _ = _norm(models[1].norm, streams[1], conds[1])
     return suffix_out, tuple(evidence)
 
@@ -433,7 +431,7 @@ class PI05Intent(PI05):
 
             pad_masks = torch.cat([prefix_pad_masks, suffix_pad_masks], dim=1)
             att_masks = torch.cat([prefix_att_masks, suffix_att_masks], dim=1)
-            attention_mask = make_att_4d_masks(make_att_2d_masks(pad_masks, att_masks))
+            attention_mask = make_joint_mask(pad_masks, att_masks)
             position_ids = torch.cumsum(pad_masks, dim=1) - 1
 
             suffix_out, evidence = _joint_forward_with_evidence(
@@ -526,7 +524,11 @@ class PI05Intent(PI05):
                 self._record_layers,
                 no_grad=True,
             )
-            evidence_teacher = tuple(e.detach() for e in evidence_teacher)
+            # Clone: with PI05_COMPILE_MODE=reduce-overhead the compiled layer stack
+            # runs under CUDA graphs, whose output buffers are reused by the next
+            # invocation (the student) -- holding the teacher's views would silently
+            # distil from overwritten memory. 2 x (4, 8, 1024) bf16 = 64 KiB, free.
+            evidence_teacher = tuple(e.detach().clone() for e in evidence_teacher)
 
         loss_student, _, evidence_student = self._policy_forward(
             self.vlm,

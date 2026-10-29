@@ -1,0 +1,331 @@
+diff --git a/starVLA/dataloader/gr00t_lerobot/datasets.py b/starVLA/dataloader/gr00t_lerobot/datasets.py
+index 848b0e6..d097702 100644
+--- a/starVLA/dataloader/gr00t_lerobot/datasets.py
++++ b/starVLA/dataloader/gr00t_lerobot/datasets.py
+@@ -607,6 +607,15 @@ class LeRobotSingleDataset(Dataset):
+         self.modality_configs = modality_configs
+         self.video_backend = video_backend
+         self.video_backend_kwargs = video_backend_kwargs if video_backend_kwargs is not None else {}
++        # Optional pre-decoded frame store (see tools/convert_videos_to_frames.py).
++        # LIBERO's mp4s are AV1 and libdav1d spawns a fresh thread pool per open that
++        # is never joined: ~25 leaked threads and ~10 MB RSS per fetched sample, i.e.
++        # the loader's "[Errno 12] Cannot allocate memory" retries after a few hundred
++        # steps. With a frame store, a sample is one mmap read and no decoder at all.
++        self.frame_store_root = None
++        if data_cfg is not None:
++            configured = data_cfg.get("frame_store_root", None)
++            self.frame_store_root = Path(configured) if configured else None
+         self.transforms = (
+             transforms if transforms is not None else ComposedModalityTransform(transforms=[])
+         )
+@@ -1646,6 +1655,25 @@ class LeRobotSingleDataset(Dataset):
+         # Get the sub-key
+         key = key.replace("video.", "")
+ 
++        # Pre-decoded frame store: one .npy per episode, indexed by frame position.
++        # Skips the mp4 entirely (no decoder, no AV1 thread churn) and is ~100x
++        # cheaper per sample. Built by tools/convert_videos_to_frames.py, which
++        # mirrors the videos/ tree under ``frame_store_root``.
++        if self.frame_store_root is not None:
++            # frame_store_root mirrors the *data root* (one directory per suite), not
++            # the suite itself, because tools/convert_videos_to_frames.py converts a
++            # whole DATA_ROOT in one pass.
++            frames_npy = (
++                self.frame_store_root
++                / self.dataset_path.name
++                / self.get_video_path(trajectory_id, key).relative_to(self.dataset_path).with_suffix(".npy")
++            )
++            # A partially converted store is fine: undecodable / not-yet-converted
++            # episodes simply fall back to the mp4 path below.
++            if frames_npy.exists():
++                frames = np.load(frames_npy, mmap_mode="r")
++                return np.asarray(frames[np.clip(step_indices, 0, len(frames) - 1)])
++
+         # Image-only LeRobot datasets (e.g. VLA-Arena) may store frames directly
+         # in parquet columns and have total_videos == 0 (no mp4 files). In this
+         # case, load frames from the original image column and pad by step indices.
+diff --git a/starVLA/dataloader/gr00t_lerobot/video.py b/starVLA/dataloader/gr00t_lerobot/video.py
+index 6d61e1c..b60d60c 100644
+--- a/starVLA/dataloader/gr00t_lerobot/video.py
++++ b/starVLA/dataloader/gr00t_lerobot/video.py
+@@ -37,6 +37,35 @@ except (ImportError, RuntimeError):
+     TORCHCODEC_AVAILABLE = False
+ 
+ 
++def _pyav_options(video_backend_kwargs: dict | None) -> dict:
++    """Translate ``video_backend_kwargs`` into ffmpeg options for ``av.open``.
++
++    Only ``threads`` is meaningful here, and it matters: libdav1d (the AV1 decoder
++    these LeRobot LIBERO mp4s use) defaults to ``thread_count=0``, i.e. one thread
++    per core.  A DataLoader worker opens a decoder *per sample*, so on a 128-core
++    node a single worker was observed reaching ~3000 threads and growing RSS by
++    ~1.2 MB per fetched sample -- which is what produced the loader's
++    ``[Errno 12] Cannot allocate memory`` retries.  ``{"threads": 1}`` decodes a
++    256x256 AV1 frame in the same ~23 ms, because the cost is decoder init, not
++    parallelism.
++    """
++    if not video_backend_kwargs:
++        return {}
++    opts = {}
++    threads = video_backend_kwargs.get("threads", video_backend_kwargs.get("thread_count"))
++    if threads is not None:
++        opts["threads"] = str(threads)
++    return opts
++
++
++def _reader_kwargs(video_backend_kwargs: dict | None) -> dict:
++    """``video_backend_kwargs`` restricted to what ``torchvision.io.VideoReader`` accepts."""
++    if not video_backend_kwargs:
++        return {}
++    keep = ("num_threads",)
++    return {k: v for k, v in video_backend_kwargs.items() if k in keep}
++
++
+ def get_frames_by_indices(
+     video_path: str,
+     indices: list[int] | np.ndarray,
+@@ -72,7 +101,7 @@ def get_frames_by_indices(
+         # Use PyAV directly without torchvision wrapper
+         container = None
+         try:
+-            container = av.open(video_path)
++            container = av.open(video_path, options=_pyav_options(video_backend_kwargs))
+             stream = container.streams.video[0]
+             time_base = float(stream.time_base)
+             fps = float(stream.average_rate) if stream.average_rate else float(stream.guessed_rate)
+@@ -184,7 +213,7 @@ def get_frames_by_timestamps(
+         # Use PyAV directly without torchvision wrapper
+         container = None
+         try:
+-            container = av.open(video_path)
++            container = av.open(video_path, options=_pyav_options(video_backend_kwargs))
+             stream = container.streams.video[0]
+             
+             # Get video properties
+@@ -245,7 +274,7 @@ def get_frames_by_timestamps(
+         
+         reader = None
+         try:
+-            reader = torchvision.io.VideoReader(video_path, "video")
++            reader = torchvision.io.VideoReader(video_path, "video", **_reader_kwargs(video_backend_kwargs))
+             
+             for target_ts in timestamps:
+                 # Reset reader state
+@@ -323,7 +352,7 @@ def get_all_frames(
+         frames = decoder.get_frames_at(indices=range(len(decoder)))
+         return frames.data.numpy(), frames.pts_seconds.numpy()
+     elif video_backend == "pyav":
+-        container = av.open(video_path)
++        container = av.open(video_path, options=_pyav_options(video_backend_kwargs))
+         frames = []
+         for frame in container.decode(video=0):
+             frame = frame.to_ndarray(format="rgb24")
+@@ -332,7 +361,7 @@ def get_all_frames(
+     elif video_backend == "torchvision_av":
+         # set backend and reader
+         torchvision.set_video_backend("pyav")
+-        reader = torchvision.io.VideoReader(video_path, "video")
++        reader = torchvision.io.VideoReader(video_path, "video", **_reader_kwargs(video_backend_kwargs))
+         frames = []
+         for frame in reader:
+             frames.append(frame["data"].numpy())
+diff --git a/starVLA/dataloader/lerobot_datasets.py b/starVLA/dataloader/lerobot_datasets.py
+index 9257717..232b55d 100644
+--- a/starVLA/dataloader/lerobot_datasets.py
++++ b/starVLA/dataloader/lerobot_datasets.py
+@@ -48,6 +48,9 @@ def make_LeRobotSingleDataset(
+         embodiment_tag = EmbodimentTag.NEW_EMBODIMENT
+     
+     video_backend = data_cfg.get("video_backend", "decord") if data_cfg else "torchvision_av"
++    # Backend tuning, e.g. {"num_threads": 1} for AV1: libdav1d defaults to one
++    # thread per core, and a DataLoader worker opens one decoder per sample.
++    video_backend_kwargs = dict((data_cfg or {}).get("video_backend_kwargs") or {})
+ 
+     # Opt-in factory hook: a DataConfig may define ``make_dataset(dataset_name=..., **ds_kwargs)``
+     # to swap in a custom dataset class (e.g. with per-task filtering / chunk stride).
+@@ -70,6 +73,7 @@ def make_LeRobotSingleDataset(
+         transforms=transforms,
+         embodiment_tag=embodiment_tag,
+         video_backend=video_backend, # decord is more efficiency | torchvision_av for video.av1
++        video_backend_kwargs=video_backend_kwargs,
+         delete_pause_frame=delete_pause_frame,
+         data_cfg=data_cfg,
+     )
+diff --git a/starVLA/model/framework/VLM4A/PI0.py b/starVLA/model/framework/VLM4A/PI0.py
+index f7cb432..1aebc20 100644
+--- a/starVLA/model/framework/VLM4A/PI0.py
++++ b/starVLA/model/framework/VLM4A/PI0.py
+@@ -2,6 +2,7 @@ from __future__ import annotations
+ 
+ from dataclasses import dataclass, field
+ import math
++import os
+ from pathlib import Path
+ from typing import Literal
+ 
+@@ -159,6 +160,100 @@ def _norm(layernorm, hidden_states: torch.Tensor, cond: torch.Tensor | None):
+     return out, None
+ 
+ 
++# ---------------------------------------------------------------------------
++# Joint-stack attention / rope switches
++# ---------------------------------------------------------------------------
++# Semantics-preserving speed switches for ``forward_shared_gemma_layer``:
++#   PI05_JOINT_ATTN=eager|sdpa  (default eager = upstream, bit-for-bit the old path)
++#   PI05_JOINT_COMPILE=1        wrap the 18-layer loop in torch.compile
++# `sdpa` keeps the same masked softmax but lets PyTorch pick a fused kernel, skips
++# ``repeat_kv`` (enable_gqa) and avoids materialising the (B, heads, S, S) fp32
++# additive mask: 122 MB per layer at S=976, rebuilt for the student *and* the teacher,
++# forward *and* backward.
++JOINT_ATTN = os.environ.get("PI05_JOINT_ATTN", "eager").strip().lower()
++JOINT_COMPILE = os.environ.get("PI05_JOINT_COMPILE", "0").strip().lower() in {"1", "true", "yes"}
++
++
++def joint_attention(q, k, v, mask, scaling, num_kv_groups):
++    """Masked attention over the joint (prefix+suffix) sequence.
++
++    ``mask`` is either the upstream additive float mask (eager) or the boolean
++    (B, 1, S, S) "attend" mask (sdpa).  Returns (B, S, heads * head_dim).
++    """
++    if JOINT_ATTN == "sdpa" and mask is not None and mask.dtype is torch.bool:
++        if num_kv_groups > 1:
++            # Broadcast the 1 KV head instead of enable_gqa=True: with head_dim=256
++            # (Gemma-2) enable_gqa makes PyTorch fall back to the math backend
++            # (3.3 ms vs 2.1 ms eager here), while an expanded KV takes 0.95 ms.
++            k = k.expand(q.shape[0], q.shape[1], k.shape[2], k.shape[3])
++            v = v.expand(q.shape[0], q.shape[1], v.shape[2], v.shape[3])
++        out = F.scaled_dot_product_attention(q, k, v, attn_mask=mask, scale=scaling)
++        return out.transpose(1, 2).reshape(q.shape[0], q.shape[2], -1)
++    # upstream eager path, unchanged
++    attn_weights = torch.matmul(q, k.transpose(2, 3)) * scaling
++    if mask is not None:
++        attn_weights = attn_weights + mask[:, :, :, : k.shape[-2]]
++    attn_weights = F.softmax(attn_weights, dim=-1, dtype=torch.float32).to(q.dtype)
++    return attn_weights.matmul(v).transpose(1, 2).reshape(q.shape[0], q.shape[2], -1)
++
++
++def run_joint_layers(view, models, streams, conds, mask, position_ids, rope, record_layers=frozenset()):
++    """The 18-layer joint prefix+suffix stack, with optional evidence recording.
++
++    Kept as a module-level function so it can be handed to ``torch.compile``: the
++    step issues ~13.7k kernel launches and ~1.8k ``empty_like`` allocations for ~28
++    TFLOP of work, so it is launch/allocation-bound on a fast GPU, which is exactly
++    what compile removes (fusion + CUDA graphs with ``mode="reduce-overhead"``).
++    """
++    evidence = []
++    for layer_idx in range(int(view.vlm.config.text_config.num_hidden_layers)):
++        streams = PI0.forward_shared_gemma_layer(
++            view, layer_idx, models, streams, conds, mask, position_ids, rope=rope
++        )
++        if layer_idx in record_layers:
++            evidence.append(streams[1])
++    return streams, tuple(evidence)
++
++
++_JOINT_LAYERS_IMPL = None
++
++
++def joint_layers_impl():
++    """``run_joint_layers``, compiled on first use when PI05_JOINT_COMPILE is set."""
++    global _JOINT_LAYERS_IMPL
++    if _JOINT_LAYERS_IMPL is None:
++        if os.environ.get("PI05_JOINT_COMPILE", "0").strip().lower() in {"1", "true", "yes"}:
++            mode = os.environ.get("PI05_COMPILE_MODE", "default")
++            try:
++                _JOINT_LAYERS_IMPL = torch.compile(run_joint_layers, mode=mode)
++            except Exception as exc:  # pragma: no cover - compile is optional
++                logger.warning(f"[PI0] torch.compile unavailable ({exc}); running eager")
++                _JOINT_LAYERS_IMPL = run_joint_layers
++        else:
++            _JOINT_LAYERS_IMPL = run_joint_layers
++    return _JOINT_LAYERS_IMPL
++
++
++def make_joint_mask(pad_masks, att_masks):
++    """Attention mask for the joint stack in the format the active attention path wants."""
++    att_2d = make_att_2d_masks(pad_masks, att_masks)
++    if JOINT_ATTN == "sdpa":
++        return att_2d[:, None, :, :]  # bool: True = attend
++    return make_att_4d_masks(att_2d)  # upstream additive float mask
++
++
++def joint_rope(rotary_emb, query_states, position_ids):
++    """cos/sin for the joint stack; depends only on position_ids, not on the layer."""
++    dummy = torch.zeros(
++        query_states.shape[0],
++        query_states.shape[2],
++        query_states.shape[-1],
++        device=query_states.device,
++        dtype=query_states.dtype,
++    )
++    return rotary_emb(dummy, position_ids)
++
++
+ @FRAMEWORK_REGISTRY.register("PI0")
+ @FRAMEWORK_REGISTRY.register("Pi0")
+ class PI0(baseframework):
+@@ -353,12 +448,16 @@ class PI0(baseframework):
+         streams = [prefix_embs, suffix_embs]
+         conds = [None, adarms_cond]
+         models = [self.vlm.language_model, self.action_head.model]
+-        for layer_idx in range(self.vlm.config.text_config.num_hidden_layers):
+-            streams = self.forward_shared_gemma_layer(layer_idx, models, streams, conds, attention_mask, position_ids)
++        # cos/sin depend only on position_ids, so compute them once per forward rather
++        # than allocating an (B, S, head_dim) zeros tensor + rotary op per layer.
++        rope = joint_rope(self.vlm.language_model.rotary_emb, prefix_embs, position_ids) if len(position_ids) else None
++        streams, _decoy = joint_layers_impl()(
++            self, models, streams, conds, attention_mask, position_ids, rope, frozenset()
++        )
+         suffix_out, _ = _norm(models[1].norm, streams[1], conds[1])
+         return suffix_out
+ 
+-    def forward_shared_gemma_layer(self, layer_idx, models, streams, conds, attention_mask, position_ids):
++    def forward_shared_gemma_layer(self, layer_idx, models, streams, conds, attention_mask, position_ids, rope=None):
+         query_states, key_states, value_states, gates = [], [], [], []
+         for idx, hidden_states in enumerate(streams):
+             layer = models[idx].layers[layer_idx]
+@@ -373,28 +472,20 @@ class PI0(baseframework):
+         query_states = torch.cat(query_states, dim=2)
+         key_states = torch.cat(key_states, dim=2)
+         value_states = torch.cat(value_states, dim=2)
+-        dummy = torch.zeros(
+-            query_states.shape[0],
+-            query_states.shape[2],
+-            query_states.shape[-1],
+-            device=query_states.device,
+-            dtype=query_states.dtype,
+-        )
+-        cos, sin = self.vlm.language_model.rotary_emb(dummy, position_ids)
++        if rope is None:
++            rope = joint_rope(self.vlm.language_model.rotary_emb, query_states, position_ids)
+         query_states, key_states = modeling_gemma.apply_rotary_pos_emb(
+-            query_states, key_states, cos, sin, unsqueeze_dim=1
++            query_states, key_states, rope[0], rope[1], unsqueeze_dim=1
+         )
+-        att_output, _ = modeling_gemma.eager_attention_forward(
+-            self.vlm.language_model.layers[layer_idx].self_attn,
++        attn_module = self.vlm.language_model.layers[layer_idx].self_attn
++        att_output = joint_attention(
+             query_states,
+             key_states,
+             value_states,
+             attention_mask,
+-            self.vlm.language_model.layers[layer_idx].self_attn.scaling,
++            attn_module.scaling,
++            getattr(attn_module, "num_key_value_groups", 1),
+         )
+-        head_dim = self.vlm.language_model.layers[layer_idx].self_attn.head_dim
+-        num_heads = self.vlm.language_model.config.num_attention_heads
+-        att_output = att_output.reshape(query_states.shape[0], -1, num_heads * head_dim)
+ 
+         next_streams = []
+         start = 0
+@@ -425,7 +516,7 @@ class PI0(baseframework):
+             suffix_embs = suffix_embs.to(torch.bfloat16)
+         pad_masks = torch.cat([prefix_pad_masks, suffix_pad_masks], dim=1)
+         att_masks = torch.cat([prefix_att_masks, suffix_att_masks], dim=1)
+-        attention_mask = make_att_4d_masks(make_att_2d_masks(pad_masks, att_masks))
++        attention_mask = make_joint_mask(pad_masks, att_masks)
+         position_ids = torch.cumsum(pad_masks, dim=1) - 1
+         suffix_out = self.forward_with_action_expert(
+             prefix_embs=prefix_embs,
