@@ -36,10 +36,24 @@ framework:
   # trained that way, so this must stay true; upstream StarVLA's libero yaml sets
   # it to false, which would mismatch the pretrained prompt format.
   discrete_state_input: true
-  max_token_len: 200
+  # Prompt width. The tokenizer always pads to this, and every padded position is
+  # inert (pad_mask=0, so no query attends to it and position_ids do not advance).
+  # The 200 verified paraphrases tokenize to 87..133 tokens including "Task: ...,
+  # State: <32 slots>;\nAction: ", so 150 is the smallest round number that cannot
+  # truncate any of them. Measured on 1x A6000 (ecsd, batch 2): 200 -> 150 is
+  # ~4% of the step for free; anything below 133 starts dropping instruction text.
+  max_token_len: 150
   num_inference_steps: 10
   image_resolution: [224, 224]
-  image_keys: [base_0_rgb, left_wrist_0_rgb, right_wrist_0_rgb]
+  # LIBERO ships exactly two camera views (agentview + wrist). The third slot used to
+  # be filled with a black image and image_mask=False, i.e. 256 SigLIP tokens (patch
+  # 14 on 224px) that no query could ever attend to and that no downstream position
+  # depended on -- 256 of the 976-token joint sequence, plus a wasted vision-tower
+  # pass and a wasted PIL resize per sample. Dropping the slot is bit-exact in fp32
+  # (max|d velocity| = 0 on the real checkpoint, same loss) and worth ~1.4x step
+  # time together with max_token_len. Add `right_wrist_0_rgb` back only for a dataset
+  # that actually has a third camera.
+  image_keys: [base_0_rgb, left_wrist_0_rgb]
 
   tokenizer:
     model_path: playground/Pretrained_Models/paligemma-3b-pt-224-tokenizer/tokenizer.model

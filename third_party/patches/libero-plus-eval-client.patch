@@ -1,5 +1,5 @@
 diff --git a/examples/simBenchmarks/LIBERO-plus/eval_files/eval_libero.py b/examples/simBenchmarks/LIBERO-plus/eval_files/eval_libero.py
-index ed72217..21e2983 100644
+index ed72217..c0a5e7a 100644
 --- a/examples/simBenchmarks/LIBERO-plus/eval_files/eval_libero.py
 +++ b/examples/simBenchmarks/LIBERO-plus/eval_files/eval_libero.py
 @@ -41,6 +41,11 @@ class Args:
@@ -55,7 +55,43 @@ index ed72217..21e2983 100644
  
          # Get task
          task = task_suite.get_task(task_id)
-@@ -249,7 +266,16 @@ def eval_libero(args: Args) -> None:
+@@ -120,9 +137,21 @@ def eval_libero(args: Args) -> None:
+         # Initialize LIBERO environment and task description
+         env, task_description = _get_libero_env(task, LIBERO_ENV_RESOLUTION, args.seed)
+ 
+-        # Start episodes
++        # Start episodes.
++        # LIBERO-plus ships a *single* initial state for every task (1 rollout per
++        # task is the benchmark protocol), so `initial_states[episode_idx]` raised
++        # `IndexError: index 1 is out of bounds for axis 0 with size 1` as soon as
++        # --num-trials-per-task > 1, killing the shard mid-suite (4 of 40 shards died
++        # that way on a --trials 50 run). Clamp instead of crashing, and say so once.
++        n_episodes = min(int(args.num_trials_per_task), int(len(initial_states)))
++        if n_episodes < int(args.num_trials_per_task):
++            logging.warning(
++                "num_trials_per_task=%d > %d initial state(s) for task %d; running %d rollout(s) "
++                "(LIBERO-plus is 1 trial per task)",
++                args.num_trials_per_task, len(initial_states), task_id, n_episodes,
++            )
+         task_episodes, task_successes = 0, 0
+-        for episode_idx in tqdm.tqdm(range(args.num_trials_per_task)):
++        for episode_idx in tqdm.tqdm(range(n_episodes)):
+ 
+             logging.info(f"\nTask: {task_description}")
+ 
+@@ -179,6 +208,11 @@ def eval_libero(args: Args) -> None:
+                 example_dict = {
+                     "image": [observation["observation.primary"][0], observation["observation.wrist_image"][0]],
+                     "lang": observation["instruction"][0],
++                    # Proprioception, in env coordinates: pi0.5 tokenizes it into the prompt
++                    # ("Task: ..., State: ...;\nAction: "), so omitting it conditions the
++                    # policy on the -2.0 pad value without raising. The policy server
++                    # normalizes it with the training transform (apply_state).
++                    "state": observation["observation.state"],
+                 }
+ 
+                 start_time = time.time()
+@@ -249,7 +283,16 @@ def eval_libero(args: Args) -> None:
          # Log final results
          logging.info(f"Current task success rate: {float(task_successes) / float(task_episodes)}")
          logging.info(f"Current total success rate: {float(total_successes) / float(total_episodes)}")

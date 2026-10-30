@@ -1,0 +1,211 @@
+diff --git a/deployment/model_server/policy_norm_processor.py b/deployment/model_server/policy_norm_processor.py
+index e150b39..dfb98fe 100644
+--- a/deployment/model_server/policy_norm_processor.py
++++ b/deployment/model_server/policy_norm_processor.py
+@@ -355,7 +355,45 @@ class PolicyNormProcessor:
+         return self._transform
+ 
+     # ------------------------------------------------------------------
+-    # Inverse path (model output → env action)
++    # Forward path (env observation -> model input)
++    # ------------------------------------------------------------------
++    def apply_state(self, state: np.ndarray) -> np.ndarray:
++        """Normalize a raw env-coordinate state with the training-time pipeline.
++
++        Mirror image of :meth:`unapply_actions`: same transform object, same stats,
++        no reimplementation of the normalization math. A policy that consumes
++        proprioception (pi0.5 tokenizes the state into the prompt) is conditioned on
++        garbage if the eval client feeds raw coordinates here.
++
++        Args:
++            state: ``(D,)`` flat env state, ``D == sum(state_key_dims.values())``.
++
++        Returns:
++            ``(D,)`` state in training coordinates.
++        """
++        state = np.asarray(state, dtype=np.float32).reshape(-1)
++        data: Dict[str, np.ndarray] = {}
++        cursor = 0
++        for full_key in self._state_keys:
++            dim_k = self._state_key_dims.get(full_key, 1)
++            data[full_key] = state[cursor : cursor + dim_k][None, :]  # (1, dim_k)
++            cursor += dim_k
++        if cursor != state.shape[0]:
++            raise ValueError(
++                f"Sum of per-key state dims ({cursor}) != state width ({state.shape[0]}). "
++                f"state_keys={self._state_keys}, state_key_dims={self._state_key_dims}"
++            )
++        out = self._transform.apply(data)
++        parts: List[np.ndarray] = []
++        for full_key in self._state_keys:
++            v = out[full_key]
++            if isinstance(v, torch.Tensor):
++                v = v.detach().cpu().numpy()
++            parts.append(np.asarray(v).reshape(-1))
++        return np.concatenate(parts, axis=-1)
++
++    # ------------------------------------------------------------------
++    # Inverse path (model output -> env action)
+     # ------------------------------------------------------------------
+     def unapply_actions(self, normalized_actions: np.ndarray) -> np.ndarray:
+         """Invert action normalization using the training-time pipeline.
+diff --git a/deployment/model_server/policy_wrapper.py b/deployment/model_server/policy_wrapper.py
+index 9ea419c..e048970 100644
+--- a/deployment/model_server/policy_wrapper.py
++++ b/deployment/model_server/policy_wrapper.py
+@@ -60,11 +60,25 @@ class PolicyServerWrapper:
+         use_bf16: bool = False,
+         unnorm_key: Optional[str] = None,
+         config_overrides: Sequence[str] | None = None,
++        normalize_state: bool = True,
++        framework: Any = None,
+     ) -> None:
+         self._ckpt_path = str(ckpt_path)
+-
+-        logging.info("PolicyServerWrapper: loading framework from %s", self._ckpt_path)
+-        framework = baseframework.from_pretrained(self._ckpt_path, config_overrides=config_overrides)
++        # Client contract: `state` arrives in env coordinates and is normalized here
++        # with the training transform (see predict_action). Disable only for a client
++        # that already sends training-normalized proprioception.
++        self._normalize_state = bool(normalize_state)
++
++        if framework is None:
++            logging.info("PolicyServerWrapper: loading framework from %s", self._ckpt_path)
++            framework = baseframework.from_pretrained(self._ckpt_path, config_overrides=config_overrides)
++        else:
++            # Caller already built and loaded the framework. Required for RIDE-VLA
++            # checkpoints: `from_pretrained` rebuilds from the checkpoint's config.yaml
++            # and strict-loads, but a training run rewrites `framework.name` to the
++            # upstream class (PI05) in `PI0._init_runtime_config`, so it would build a
++            # class without the EMA teacher and reject the `ecsd_teacher.*` entries.
++            logging.info("PolicyServerWrapper: using caller-provided framework %s", type(framework).__name__)
+         if use_bf16:
+             framework = framework.to(torch.bfloat16)
+         framework = framework.to(device).eval()
+@@ -76,7 +90,13 @@ class PolicyServerWrapper:
+         self._model_cfg = model_cfg
+ 
+         # action_chunk_size = future_action_window_size + 1 (matches old client).
+-        action_model_cfg = model_cfg["framework"]["action_model"]
++        # GR00T-family configs keep it under `framework.action_model`; pi0.5 (PI05Intent)
++        # stores the same field flat as `framework.action_horizon`, so without the
++        # fallback every pi0.5 checkpoint dies here with `KeyError: 'action_model'`
++        # *after* loading 16 GiB of weights (and the eval script then sits in its
++        # 30-minute server wait loop instead of reporting it).
++        framework_cfg = model_cfg["framework"]
++        action_model_cfg = framework_cfg.get("action_model", framework_cfg)
+ 
+         if "action_horizon" in action_model_cfg:
+             self._action_chunk_size = int(action_model_cfg["action_horizon"])
+@@ -187,6 +207,15 @@ class PolicyServerWrapper:
+                 )
+         proc = self._get_processor(effective_key)
+ 
++        # State normalization is the mirror of the action un-normalization below and is
++        # not optional for policies that consume proprioception (pi0.5 tokenizes the
++        # state into the prompt and discretizes it against linspace(-1, 1, 257)), so a
++        # raw env-coordinate state lands in the wrong bins and the policy degrades
++        # silently. Eval clients therefore send env coordinates and the server applies
++        # the *training* transform -- there is no second copy of the normalization math.
++        if self._normalize_state:
++            examples = self._normalize_example_state(proc, examples)
++
+         out = self._framework.predict_action(examples=examples, **kwargs)
+         normalized = np.asarray(out["normalized_actions"])  # (B, T, D)
+ 
+@@ -195,3 +224,18 @@ class PolicyServerWrapper:
+             axis=0,
+         )
+         return {"actions": unnorm}
++
++    def _normalize_example_state(self, proc, examples: List[dict]) -> List[dict]:
++        """Return copies of ``examples`` whose ``state`` is in training coordinates."""
++        if not any(isinstance(ex, dict) and ex.get("state") is not None for ex in examples):
++            return examples
++        normalized = []
++        for ex in examples:
++            ex = dict(ex)
++            state = ex.get("state")
++            if state is not None:
++                arr = np.asarray(state, dtype=np.float32)
++                flat = proc.apply_state(arr.reshape(-1))
++                ex["state"] = flat.reshape(arr.shape) if arr.ndim > 1 else flat
++            normalized.append(ex)
++        return normalized
+diff --git a/examples/simBenchmarks/LIBERO/eval_files/eval_libero.py b/examples/simBenchmarks/LIBERO/eval_files/eval_libero.py
+index 6194d2e..8ff9888 100644
+--- a/examples/simBenchmarks/LIBERO/eval_files/eval_libero.py
++++ b/examples/simBenchmarks/LIBERO/eval_files/eval_libero.py
+@@ -41,6 +41,10 @@ class Args:
+     num_steps_wait: int = 10  # Number of steps to wait for objects to stabilize i n sim
+     num_trials_per_task: int = 50  # Number of rollouts per task
+     max_tasks: int = -1  # If > 0, limit the number of tasks evaluated (smoke / quick check). -1 = run all.
++    # First task id of the range (1-based, same convention as the LIBERO-plus client).
++    # Lets several client processes split one suite across GPUs *or* run several
++    # shards per GPU against one batched policy server.
++    task_start: int = 1
+ 
+     #################################################################################################################
+     # Utils
+@@ -98,9 +102,16 @@ def eval_libero(args: Args) -> None:
+     n_eval_tasks = num_tasks_in_suite if args.max_tasks <= 0 else min(args.max_tasks, num_tasks_in_suite)
+     logging.info(f"Evaluating {n_eval_tasks} of {num_tasks_in_suite} tasks (max_tasks={args.max_tasks})")
+ 
++    # Task range: [task_start-1, task_start-1 + n_eval_tasks), 1-based like the
++    # LIBERO-plus client. task_start=1 (default) reproduces the old behaviour.
++    first_task = max(int(args.task_start), 1) - 1
++    task_ids = list(range(first_task, min(first_task + n_eval_tasks, num_tasks_in_suite)))
++    if args.task_start > 1 or args.max_tasks > 0:
++        logging.info(f"Task ids: {task_ids[0]}..{task_ids[-1]} ({len(task_ids)} tasks)")
++
+     # Start evaluation
+     total_episodes, total_successes = 0, 0
+-    for task_id in tqdm.tqdm(range(n_eval_tasks)):
++    for task_id in tqdm.tqdm(task_ids):
+         # Get task
+         task = task_suite.get_task(task_id)
+ 
+@@ -110,9 +121,17 @@ def eval_libero(args: Args) -> None:
+         # Initialize LIBERO environment and task description
+         env, task_description = _get_libero_env(task, LIBERO_ENV_RESOLUTION, args.seed)
+ 
+-        # Start episodes
++        # Start episodes. Clamp to the available initial states: LIBERO ships 50 per
++        # task, so this is a no-op here, but a task with fewer states must not kill a
++        # shard that has already evaluated hundreds of episodes.
++        n_episodes = min(int(args.num_trials_per_task), int(len(initial_states)))
++        if n_episodes < int(args.num_trials_per_task):
++            logging.warning(
++                "num_trials_per_task=%d > %d initial state(s) for task %d; running %d rollout(s)",
++                args.num_trials_per_task, len(initial_states), task_id, n_episodes,
++            )
+         task_episodes, task_successes = 0, 0
+-        for episode_idx in tqdm.tqdm(range(args.num_trials_per_task)):
++        for episode_idx in tqdm.tqdm(range(n_episodes)):
+             logging.info(f"\nTask: {task_description}")
+ 
+             # Reset environment
+@@ -167,6 +186,12 @@ def eval_libero(args: Args) -> None:
+                 example_dict = {
+                     "image": [observation["observation.primary"][0], observation["observation.wrist_image"][0]],
+                     "lang": observation["instruction"][0],
++                    # Proprioception. pi0.5 tokenizes it into the prompt
++                    # ("Task: ..., State: ...;\nAction: "), so omitting it conditions the
++                    # policy on the -2.0 pad value with no error raised. Sent in env
++                    # coordinates; the policy server normalizes it with the training
++                    # transform (PolicyNormProcessor.apply_state).
++                    "state": observation["observation.state"],
+                 }
+ 
+                 start_time = time.time()
+@@ -235,6 +260,10 @@ def eval_libero(args: Args) -> None:
+         logging.info(f"Current total success rate: {float(total_successes) / float(total_episodes)}")
+ 
+     logging.info(f"Total success rate: {float(total_successes) / float(total_episodes)}")
++    # Integer counts, so a harness that aggregates several shards does not have to
++    # re-derive them from a rounded rate (successes can be a fraction when trials are
++    # aggregated per task).
++    logging.info(f"Total successes: {total_successes}")
+     logging.info(f"Total episodes: {total_episodes}")
+ 
+ 

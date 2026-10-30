@@ -193,6 +193,13 @@ class PI05Intent(PI05):
                                                        the registered ``data_mix``
     """
 
+    # ``PI0._init_runtime_config`` writes this into ``config.framework.name`` and the
+    # trainer saves that config next to every checkpoint. Inheriting "PI05" from the
+    # upstream class would make a saved run rebuild as plain PI05 on reload -- a class
+    # with no EMA teacher -- and then reject its own checkpoint's `ecsd_teacher.*`
+    # entries. Keeping the registry name makes checkpoints self-describing.
+    model_name = "PI05Intent"
+
     def __init__(self, config=None, **kwargs):
         super().__init__(config=config, **kwargs)
         fw = self.config.framework
@@ -288,6 +295,28 @@ class PI05Intent(PI05):
         self.ecsd_teacher.eval()
         self.teacher_ready.fill_(1)
         logger.info("[PI05Intent] EMA teacher initialised from the loaded student weights.")
+
+    @classmethod
+    def _load_checkpoint_state_dict(cls, checkpoint_path):
+        """Load with ``mmap`` so untouched tensors are never read off disk.
+
+        An ECSD checkpoint stores the student *and* the frozen EMA teacher (16.5 GiB at
+        bf16). Evaluation only ever needs the student, and ``ride_vla.serve`` builds with
+        ``train_variant=base``, so the teacher's ~8 GiB are pure load latency on a
+        network filesystem: mmap turns that into pages nobody faults in.
+        """
+        from pathlib import Path
+
+        path = cls._resolve_checkpoint_path(checkpoint_path)
+        if str(path).endswith(".safetensors"):
+            return super()._load_checkpoint_state_dict(checkpoint_path)
+        state_dict = torch.load(Path(path), map_location="cpu", mmap=True)
+        if isinstance(state_dict, dict):
+            for key in ("state_dict", "model_state_dict", "module", "model"):
+                if key in state_dict and isinstance(state_dict[key], dict):
+                    state_dict = state_dict[key]
+                    break
+        return state_dict
 
     def load_pretrained_checkpoint(self, checkpoint_path, reload_modules: str | None = None):
         """Load pi0.5 weights, then resync the teacher (covers non-trainer callers)."""
