@@ -1,5 +1,5 @@
 diff --git a/examples/simBenchmarks/LIBERO-plus/eval_files/eval_libero.py b/examples/simBenchmarks/LIBERO-plus/eval_files/eval_libero.py
-index ed72217..c0a5e7a 100644
+index ed72217..c7ffffe 100644
 --- a/examples/simBenchmarks/LIBERO-plus/eval_files/eval_libero.py
 +++ b/examples/simBenchmarks/LIBERO-plus/eval_files/eval_libero.py
 @@ -41,6 +41,11 @@ class Args:
@@ -91,21 +91,20 @@ index ed72217..c0a5e7a 100644
                  }
  
                  start_time = time.time()
-@@ -249,7 +283,16 @@ def eval_libero(args: Args) -> None:
+@@ -249,7 +283,15 @@ def eval_libero(args: Args) -> None:
          # Log final results
          logging.info(f"Current task success rate: {float(task_successes) / float(task_episodes)}")
          logging.info(f"Current total success rate: {float(total_successes) / float(total_episodes)}")
 -    with open(os.path.join(args.log_path, f"{args.task_suite_name}.json"), "w", encoding="utf-8") as f:
-+    with open(
-+        os.path.join(
-+            args.log_path,
-+            f"{args.task_suite_name}.json"
-+            if args.task_start == 1
-+            else f"{args.task_suite_name}_from{args.task_start}.json",
-+        ),
-+        "w",
-+        encoding="utf-8",
-+    ) as f:
++    # Only a full, uncapped run may claim the whole-suite name. A `--task-start 1
++    # --max-tasks N` shard used to write `<suite>.json` too, i.e. a 200-task slice
++    # silently overwrote the 2400-task result (it did, for every suite, on the first
++    # sharded run). Shards are named by the range they covered instead.
++    if args.task_start == 1 and args.max_tasks <= 0:
++        result_name = f"{args.task_suite_name}.json"
++    else:
++        result_name = f"{args.task_suite_name}_from{args.task_start}.json"
++    with open(os.path.join(args.log_path, result_name), "w", encoding="utf-8") as f:
          json.dump(disturb_res, f)
      logging.info(f"Total success rate: {float(total_successes) / float(total_episodes)}")
      logging.info(f"Total episodes: {total_episodes}")
