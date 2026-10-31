@@ -47,3 +47,4 @@ stay on the shared filesystems and are referenced by path.
 | 2026-10-23 | `LIBERO_ecsd` | 50000 | LIBERO | 96.75% average (4 suites) | [2026-10-23-libero-ecsd-steps50000.md](experiments/2026-10-23-libero-ecsd-steps50000.md) |
 | 2026-10-24 | `LIBERO_ecsd` | 50000 | LIBERO-plus | 74.31% pooled over 4 suites (10030 tasks) | same record |
 | 2026-10-30 | `LIBERO_pi05_ecsd` | 30000 | LIBERO | 98.20% average (4 suites) | [2026-10-30-libero-pi05-ecsd-steps30000.md](experiments/2026-10-30-libero-pi05-ecsd-steps30000.md) |
+| 2026-10-30 | `LIBERO_pi05_ecsd` | 30000 | LIBERO-plus | 86.84% pooled over 4 suites (10030 tasks) | [2026-10-30-libero-plus-pi05-ecsd-steps30000.md](experiments/2026-10-30-libero-plus-pi05-ecsd-steps30000.md) |
