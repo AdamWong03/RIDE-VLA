@@ -76,6 +76,9 @@ def check_variant(base_cfg, variant: str, device: torch.device, batch: int) -> l
     action_dim = model.output_action_dim() or int(cfg.framework.action_dim)
     examples = make_examples(batch, horizon, action_dim)
 
+    # Flushed progress line: on CPU the build + forward above is 5+ minutes of silence,
+    # which a job watchdog reads as a stalled run.
+    print(f"[{variant:20s}] forward ...", flush=True)
     out = model(examples)
     loss = out["loss"]
     loss.backward()
