@@ -34,7 +34,16 @@ class RideVLATrainer(VLATrainer):
                     model.update_ema()
 
         metrics = {"action_dit_loss": float(output_dict["action_loss"])}
-        for key in ("loss", "distill_loss", "action_loss_teacher", "output_consistency_loss", "distill_gate_rate", "goal_loss", "goal_consistency_loss", "grfd_ema_step"):
+        # `distill_ramp` is the warmup coefficient (it used to be mislabelled
+        # `distill_gate_rate`, which read as a per-sample gate rate and was never one);
+        # `visual_mass_*` / `evidence_norm_*` only exist for the visual-attention locus,
+        # where they are the only way to see the student stop using the images.
+        for key in (
+            "loss", "distill_loss", "action_loss_teacher", "output_consistency_loss",
+            "distill_ramp", "visual_mass_student", "visual_mass_teacher", "visual_mass_ratio",
+            "evidence_norm_student", "evidence_norm_teacher",
+            "goal_loss", "goal_consistency_loss", "grfd_ema_step",
+        ):
             if key in output_dict:
                 metrics[key] = float(output_dict[key])
         return metrics

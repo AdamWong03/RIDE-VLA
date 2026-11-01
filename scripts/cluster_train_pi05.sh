@@ -10,7 +10,11 @@
 #
 # Options (all forwarded as environment overrides to scripts/train_pi05_ecsd.sh,
 # which owns every training parameter; machine paths come from `.env`):
-#   --gpus N  --batch N  --steps N  --save-interval N  --run-id ID
+#   --gpus N  --batch N  --steps N  --save-interval N  --run-id ID  --config PATH
+#
+# `--config` picks the recipe (default configs/libero_pi05_ecsd.yaml); the ECSD-v2 (A)
+# run is `--config configs/libero_pi05_ecsd_v2_visual.yaml`, whose yaml `run_id` becomes
+# the run directory unless --run-id overrides it.
 # Anything else (`smoke`) is passed through as a positional argument.
 #
 # Why the step budget needs choosing rather than inheriting: openpi's `pi05_libero`
@@ -59,12 +63,13 @@ DRYRUN=0
 FORWARD=()
 while [ "$#" -gt 0 ]; do
     case "$1" in
-        --gpus|--batch|--steps|--save-interval|--run-id)
+        --gpus|--batch|--steps|--save-interval|--run-id|--config)
             [ "$#" -ge 2 ] || { echo "$1 needs a value" >&2; exit 2; }
             case "$1" in
                 --gpus) NUM_GPUS=$2 ;; --batch) BATCH=$2 ;;
                 --steps) MAX_STEPS=$2 ;;
                 --save-interval) SAVE_INTERVAL=$2 ;; --run-id) RUN_ID=$2 ;;
+                --config) CONFIG=$2 ;;
             esac
             shift 2 ;;
         --dry-run) DRYRUN=1; shift ;;
@@ -75,6 +80,7 @@ done
 export NUM_GPUS=${NUM_GPUS:-8} BATCH=${BATCH:-4} \
        MAX_STEPS=${MAX_STEPS:-30000} SAVE_INTERVAL=${SAVE_INTERVAL:-10000}
 if [ -n "${RUN_ID:-}" ]; then export RUN_ID; fi
+if [ -n "${CONFIG:-}" ]; then export CONFIG; fi
 # Pre-decoded frame store (tools/convert_videos_to_frames.py). Strongly recommended:
 # without it every sample opens an AV1 decoder and libdav1d leaks threads until the
 # loader dies with "[Errno 12] Cannot allocate memory".
@@ -105,7 +111,7 @@ print(f"torch {torch.__version__}  cuda {torch.version.cuda}  "
 EOF
 echo
 
-echo "train: ${NUM_GPUS} gpus x batch ${BATCH} = $((NUM_GPUS * BATCH)) global, ${MAX_STEPS} steps (${SAVE_INTERVAL}/save), run_id ${RUN_ID:-LIBERO_pi05_ecsd}" >&2
+echo "train: ${NUM_GPUS} gpus x batch ${BATCH} = $((NUM_GPUS * BATCH)) global, ${MAX_STEPS} steps (${SAVE_INTERVAL}/save), run_id ${RUN_ID:-<from config>}, config ${CONFIG:-configs/libero_pi05_ecsd.yaml}" >&2
 echo >&2
 
 if [ "${DRYRUN}" = "1" ]; then

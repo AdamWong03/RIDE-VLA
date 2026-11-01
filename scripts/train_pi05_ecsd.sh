@@ -27,7 +27,13 @@ LIBC_ENV=${LIBC_ENV:-}
 PY="${ENV_PATH}/bin/python"
 ACCELERATE="${ENV_PATH}/bin/accelerate"
 
-CONFIG=${REPO_ROOT}/configs/libero_pi05_ecsd.yaml
+# CONFIG selects the recipe; everything else in this script is shared. The ECSD-v2 (A)
+# run is `CONFIG=configs/libero_pi05_ecsd_v2_visual.yaml bash scripts/train_pi05_ecsd.sh`.
+CONFIG=${CONFIG:-${REPO_ROOT}/configs/libero_pi05_ecsd.yaml}
+if [ ! -f "${CONFIG}" ]; then
+    echo "Missing config: ${CONFIG}" >&2
+    exit 1
+fi
 PI05_CKPT=${PI05_CKPT:-${REPO_ROOT}/openpi_converted_protocol/pi05_libero_starvla/model.safetensors}
 PI05_TOKENIZER=${PI05_TOKENIZER:-playground/Pretrained_Models/paligemma-3b-pt-224-tokenizer/tokenizer.model}
 DATA_ROOT=${DATA_ROOT:-playground/Datasets/LEROBOT_LIBERO_DATA}
@@ -46,7 +52,10 @@ RUN_ROOT_DIR=${RUN_ROOT_DIR:-playground/Checkpoints}
 # samples; 8 x 2 = 16 would only reach 1.75 epochs in the same steps. Raising BATCH
 # instead of MAX_STEPS is the only way to raise the sample budget -- GRAD_ACCUM
 # cannot be used here, see the guard below.
-RUN_ID=${RUN_ID:-LIBERO_pi05_ecsd}
+# Default run id comes from the config it will train, so `--run_id` can never disagree
+# with the yaml that the trainer copies into the run directory.
+YAML_RUN_ID=$(sed -n 's/^run_id:[[:space:]]*//p' "${CONFIG}" | head -1)
+RUN_ID=${RUN_ID:-${YAML_RUN_ID:-LIBERO_pi05_ecsd}}
 NUM_GPUS=${NUM_GPUS:-8}
 # 8 x 4 = global batch 32. Per-GPU budget at batch 4 (measured with the real
 # student+teacher on one A6000, then ZeRO-2's share of fp32 master + Adam state

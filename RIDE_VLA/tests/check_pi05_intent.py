@@ -83,7 +83,11 @@ def check_variant(base_cfg, variant: str, device: torch.device, batch: int) -> l
         f"[{variant:20s}] loss={loss.item():.4f} action={float(out['action_loss']):.4f} "
         f"teacher={float(out['action_loss_teacher']):.4f} "
         f"distill={float(out['distill_loss']):.4f} "
-        f"gate={float(out.get('distill_gate_rate', torch.zeros(()))):.3f}"
+        f"ramp={float(out.get('distill_ramp', torch.zeros(()))):.3f}"
+        + (
+            f" mass_s/t={float(out['visual_mass_student']):.4f}/{float(out['visual_mass_teacher']):.4f}"
+            if "visual_mass_student" in out else ""
+        )
     )
 
     if not torch.isfinite(loss):

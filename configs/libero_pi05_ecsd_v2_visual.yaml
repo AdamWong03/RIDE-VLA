@@ -1,0 +1,257 @@
+# ECSD-v2 (A): the same recipe as configs/libero_pi05_ecsd.yaml with ONE change --
+#   framework.ecsd.evidence_source: visual_attention
+# i.e. the distilled quantity moves from "the action expert's hidden state after the
+# last two shared Gemma layers" to "what the 512 visual token columns alone contribute
+# to the 8 action rows, after that stream's o_proj":
+#
+#     E^l = W_o^{suffix}( A^l[..., -H:, :V] @ V^l[..., :V, :] )
+#
+# Everything else is deliberately frozen to the 30k run that produced 98.20% LIBERO /
+# 86.84% LIBERO-plus, so a delta is attributable to the locus and nothing else:
+#   distill_weight 0.5 (cosine, unchanged)  |  warmup 1000  |  EMA 0.99 -> 0.9995
+#   same perturbations, same paraphrase bank, same data mix, same schedule.
+#
+# Why the locus: measured on the real checkpoint (RIDE_VLA/tests/check_pi05_visual_evidence.py,
+# batch 4, real frames, mild appearance pair) with *identical* weights, the perturbation
+# moves the visual contribution by 1-cos = 2.13e-4 / 7.06e-5 (layers 16/17), while it
+# moves the full hidden state by only 1.81e-5 / 6.08e-6 -- ~12x less. The 6.4e-4 the old
+# loss reported at the end of the 30k run was therefore ~35x larger than the same-weight
+# hidden-state sensitivity, i.e. dominated by the EMA teacher/student weight gap rather
+# than by the perturbation. The gradient calibration on that batch put distill_weight=0.5
+# at ~21% of the flow-matching gradient on the last two layers' attention.
+#
+# Watch: visual_mass_ratio (student/teacher visual attention mass) and evidence_norm_*
+# in the training log. Flat = the locus change is inert in this perturbation regime;
+# a sustained fall = the student is buying the cosine loss by looking at the images less,
+# which is what the relative-magnitude loss (ECSD-v2 B) exists to prevent.
+#
+# Originating ECSD config follows unchanged, except `run_id`.
+# pi0.5 (PI05) + ECSD evidence self-distillation on LIBERO.
+#
+# Reference stack (Qwen3-VL-4B + GR00T DiT): configs/libero_ecsd.yaml
+# Port notes and deviations:                docs/PI05.md
+#
+# Base weights: LeRobot-format pi0.5 (local mirror), NOT a HF `base_vlm`.
+#   playground/Pretrained_Models/pi05_libero_base
+# The loader (PI0.load_pretrained_checkpoint) already understands LeRobot key
+# names (paligemma_with_expert.* -> vlm./action_head.*), so no conversion pass is
+# needed; the safetensors are read directly from the checkpoint dir.
+run_id: LIBERO_pi05_ecsd_v2_visual
+run_root_dir: playground/Checkpoints
+seed: 42
+trackers: [jsonl]
+wandb_entity: null
+wandb_project: ride_vla
+is_debug: false
+version_id: "0.23"
+
+framework:
+  name: PI05Intent
+  train_variant: ecsd
+  precision: bfloat16
+
+  # ---- pi0.5 topology ----
+  # Head width, fixed by the released action_in_proj/action_out_proj. LIBERO's
+  # 7-dim actions are zero-padded into it for training (`_pad_array_2d`), and
+  # `predict_action` truncates back to the dataset width (7 for openpi_libero_all,
+  # derived from the registered action_keys) so eval/un-normalization get the real
+  # action space. Set `action_dim_output` only to override that derivation.
+  action_dim: 32
+  action_horizon: 8       # LIBERO loader yields 8-step chunks (matches ECSD's horizon)
+  max_state_dim: 32
+  # pi0.5 encodes proprioception as discrete tokens inside the prompt
+  # ("Task: ..., State: ...;\nAction: "). The released pi05_libero checkpoint was
+  # trained that way, so this must stay true; upstream StarVLA's libero yaml sets
+  # it to false, which would mismatch the pretrained prompt format.
+  discrete_state_input: true
+  # Prompt width. The tokenizer always pads to this, and every padded position is
+  # inert (pad_mask=0, so no query attends to it and position_ids do not advance).
+  # The 200 verified paraphrases tokenize to 87..133 tokens including "Task: ...,
+  # State: <32 slots>;\nAction: ", so 150 is the smallest round number that cannot
+  # truncate any of them. Measured on 1x A6000 (ecsd, batch 2): 200 -> 150 is
+  # ~4% of the step for free; anything below 133 starts dropping instruction text.
+  max_token_len: 150
+  num_inference_steps: 10
+  image_resolution: [224, 224]
+  # LIBERO ships exactly two camera views (agentview + wrist). The third slot used to
+  # be filled with a black image and image_mask=False, i.e. 256 SigLIP tokens (patch
+  # 14 on 224px) that no query could ever attend to and that no downstream position
+  # depended on -- 256 of the 976-token joint sequence, plus a wasted vision-tower
+  # pass and a wasted PIL resize per sample. Dropping the slot is bit-exact in fp32
+  # (max|d velocity| = 0 on the real checkpoint, same loss) and worth ~1.4x step
+  # time together with max_token_len. Add `right_wrist_0_rgb` back only for a dataset
+  # that actually has a third camera.
+  image_keys: [base_0_rgb, left_wrist_0_rgb]
+
+  tokenizer:
+    model_path: playground/Pretrained_Models/paligemma-3b-pt-224-tokenizer/tokenizer.model
+    pad_state_value: -2.0
+
+  paligemma:
+    model_name_or_path: ""   # weights come from trainer.pretrained_checkpoint
+  paligemma_config:          # gemma_2b
+    width: 2048
+    depth: 18
+    mlp_dim: 16384
+    num_heads: 8
+    num_kv_heads: 1
+    head_dim: 256
+  action_expert_config:      # gemma_300m
+    width: 1024
+    depth: 18
+    mlp_dim: 4096
+    num_heads: 8
+    num_kv_heads: 1
+    head_dim: 256
+
+  # Shared RIDE-VLA training knobs (same names as configs/libero_ecsd.yaml)
+  paraphrase_bank: RIDE_VLA/data/processed_instructions.json
+  p_visual_aug: 1.0
+  p_paraphrase: 1.0
+  w_action_student: 1.0
+  w_action_teacher: 0.3
+  w_distill: 0.5
+  distill_type: cosine
+  ema_decay_init: 0.99
+  ema_decay_final: 0.9995
+  ema_rampup_steps: 5000
+
+  # ECSD knobs. On pi0.5 the evidence locus is the action-expert (suffix) state
+  # after the last N shared Gemma layers, not DiT cross-attention; the
+  # visual-token memory budget is therefore ignored.
+  ecsd:
+    evidence_layers: 2
+    # ---- the single change against configs/libero_pi05_ecsd.yaml ----
+    # `hidden` (default) distils the full suffix hidden state; `visual_attention` distils
+    # only the visual columns' contribution to the action rows (see the file header).
+    # The record layers fall back to the eager attention kernel because SDPA exposes no
+    # weights, so PI05_JOINT_ATTN=sdpa would silently produce a different target.
+    evidence_source: visual_attention
+    distill_weight: 0.5
+    distill_warmup_steps: 1000
+
+  perturbation:
+    seed: null
+    category_probs:
+      clean: 0.15
+      appearance: 0.25
+      sensor: 0.15
+      language: 0.20
+      combined: 0.25
+    severity_probs:
+      mild: 0.70
+      moderate: 0.30
+    appearance:
+      max_ops: 2
+      protect_color_grounding: true
+    combined:
+      appearance_prob: 0.60
+      sensor_prob: 0.40
+    language:
+      verified_only: true
+      allow_legacy_unverified: false
+
+datasets:
+  vla_data:
+    dataset_py: lerobot_datasets
+    data_root_dir: playground/Datasets/LEROBOT_LIBERO_DATA
+    # openpi_libero_all = same four LIBERO suites, but with the openpi transform
+    # (q99 state/action normalization, state included). Registered by
+    # third_party/starVLA/examples/simBenchmarks/LIBERO/train_files/data_registry.
+    data_mix: openpi_libero_all
+    action_mode: abs        # pi0.5 needs absolute actions; do not delta-transform
+    include_state: true    # pi0.5 tokenizes state into the prompt
+    image_size: 224
+    # 8 GPUs x 4 = global batch 32, i.e. 8546 steps per epoch of the 273,465-frame
+    # LIBERO mixture, so 30k steps = 3.5 epochs = 0.96M samples. Measured cost on
+    # one A6000 (46 GiB, bf16, ecsd, student+teacher, no optimizer): 1.90 s/step and
+    # 34.4 GiB peak at batch 4 -> ~36 GiB per GPU once ZeRO-2 adds its share of the
+    # fp32 master copy + Adam state. That leaves headroom on 80 GiB, and batch 8
+    # (~28 GiB of activations) still fits at ~50 GiB if a longer budget is wanted.
+    # Batch/step arithmetic and the throughput model: docs/PI05.md "Step budget".
+    per_device_batch_size: 4
+    # Node budget is 8 GPUs / 144 CPUs / 1408 GB, i.e. 18 CPU and 176 GB per rank.
+    # At batch 4 and ~1.1 s/step a rank needs 4 x 2 = ~7 frame fetches/s. One worker
+    # does ~44/s from the frame store (and ~44/s from mp4), so 2 per rank is ~12x
+    # headroom; it also caps the per-rank footprint at 2 worker processes
+    # (~1-2 GB each) instead of 4.
+    num_workers: 2
+    load_all_data_for_training: true
+    # LIBERO's LeRobot mp4s are AV1 (`libdav1d`), 256x256, 20 fps, ~143 frames per
+    # episode, and every sample used to open a decoder for 1 frame per camera.
+    # libdav1d spawns a thread pool per avcodec context that is *never joined on
+    # close*: measured ~25 leaked `dav1d-worker` threads and ~10 MB RSS per fetched
+    # sample, in both torchvision_av and pyav and regardless of `threads`/`num_threads`
+    # (those options are ignored for dav1d). A worker therefore walks into the
+    # thread/pids limit of the pod, and the loader starts printing
+    # `[Errno 12] Cannot allocate memory` and retries -- the 30k-step run dies there.
+    # Capping `threads`/`num_threads` does not help (dav1d ignores it), and an H.264
+    # re-encode is only a partial answer (6.8-9.5 ms/fetch, ~1.3x the bytes, threads
+    # no longer grow but a decoder is still opened per sample). The fix is to stop
+    # opening decoders at all: pre-decode the four suites once
+    #
+    #   FRAME_ROOT=/path/to/libero_frames \
+    #   python tools/convert_videos_to_frames.py --data_root "$DATA_ROOT" \
+    #       --frame_root "$FRAME_ROOT" --workers 24
+    #
+    # 546k frames (2 cameras x 4 suites) -> ~101 GiB of uint8, a few minutes on 24
+    # cores. Point `frame_store_root` at it (scripts/train_pi05_ecsd.sh forwards
+    # $FRAME_ROOT). Measured on one loader worker: frames bit-identical to the
+    # torchvision_av path, 0 `dav1d-worker` threads instead of ~1900 after 400
+    # samples, flat RSS (~2.0 GiB) instead of +1 GiB, and 34.8 vs 25.6 samples/s.
+    # Leave it null (or leave $FRAME_ROOT empty) to train straight from the mp4s.
+    frame_store_root: null
+    video_backend: torchvision_av
+
+trainer:
+  # StarVLA-keyed pi0.5 weights, NOT the LeRobot release: the trainer loads this file
+  # with `model.load_state_dict(ckpt, strict=False)` and does *not* go through
+  # PI0._normalize_state_dict, so a LeRobot checkpoint (paligemma_with_expert.* keys)
+  # would match nothing and silently train from random init. Produce this file with:
+  #   python tools/convert_lerobot_pi05.py --config configs/libero_pi05_ecsd.yaml \
+  #       --checkpoint playground/Pretrained_Models/pi05_libero_base \
+  #       --output openpi_converted_protocol/pi05_libero_starvla/model.safetensors
+  pretrained_checkpoint: openpi_converted_protocol/pi05_libero_starvla/model.safetensors
+  max_train_steps: 30000
+  num_warmup_steps: 1000
+  save_interval: 10000
+  eval_interval: 100
+  logging_frequency: 100
+  # Global batch is set by per_device_batch_size x num_processes only: accelerate's
+  # gradient_accumulation_steps > 1 dies on ZeRO-2 (`no_sync` assertion), which is
+  # why scripts/train_pi05_ecsd.sh refuses it up front.
+  gradient_accumulation_steps: 1
+  # No-op on this framework: the joint prefix+suffix stack is driven layer by layer
+  # through PI0.forward_shared_gemma_layer, so HF's gradient-checkpointing wrapper
+  # (which lives inside Gemma2DecoderLayer.forward) is never reached. It is also not
+  # needed: batch 4 needs ~36 of 80 GiB per GPU. Turning it on for real would mean
+  # wrapping the per-layer call in _joint_forward_with_evidence.
+  gradient_checkpointing: false
+  gradient_clipping: 1.0
+  # The frozen EMA teacher is excluded from the optimizer; the student
+  # (PaliGemma + action expert) is fully fine-tuned, matching pi0.5's recipe.
+  freeze_modules: "ecsd_teacher"
+  # Post-training on a pi0.5 that is *already* LIBERO-fine-tuned, so this is not
+  # openpi's from-base SFT recipe (5e-5 flat, global batch 256). The action expert
+  # keeps SnapFlow's 2.5e-5; the VLM is 5x slower so the pretrained visual-language
+  # features do not drift while the perturbation-contrastive signal is learned.
+  learning_rate:
+    base: 5.0e-06          # PaliGemma (SigLIP + Gemma-2B), the "base" group
+    action_head: 2.5e-05   # action expert + time/action projections
+  lr_scheduler_type: cosine_with_min_lr
+  scheduler_specific_kwargs:
+    # Relative floor, applied per group (verified with transformers 4.57): a scalar
+    # `min_lr: 1e-6` is converted to min_lr/base, i.e. a 0.2 floor on *every* group,
+    # which would end the action expert at 5e-6 instead of 2.5e-6.
+    min_lr_rate: 0.1
+  loss_scale:
+    vla: 1.0
+  max_grad_norm: 1.0
+  weight_decay: 0.0
+  optimizer:
+    name: AdamW
+    betas: [0.9, 0.95]
+    eps: 1.0e-08
+    weight_decay: 1.0e-10
+  save_format: pt
+  is_resume: true

@@ -152,7 +152,7 @@ index 9257717..232b55d 100644
          data_cfg=data_cfg,
      )
 diff --git a/starVLA/model/framework/VLM4A/PI0.py b/starVLA/model/framework/VLM4A/PI0.py
-index f7cb432..2a818a5 100644
+index f7cb432..a162ee6 100644
 --- a/starVLA/model/framework/VLM4A/PI0.py
 +++ b/starVLA/model/framework/VLM4A/PI0.py
 @@ -2,6 +2,7 @@ from __future__ import annotations
@@ -163,7 +163,7 @@ index f7cb432..2a818a5 100644
  from pathlib import Path
  from typing import Literal
  
-@@ -159,6 +160,212 @@ def _norm(layernorm, hidden_states: torch.Tensor, cond: torch.Tensor | None):
+@@ -159,6 +160,216 @@ def _norm(layernorm, hidden_states: torch.Tensor, cond: torch.Tensor | None):
      return out, None
  
  
@@ -313,7 +313,7 @@ index f7cb432..2a818a5 100644
 +    forward.
 +    """
 +    visual_mode = str(evidence_mode).lower() == "visual_attention"
-+    evidence = []
++    evidence, masses = [], []
 +    for layer_idx in range(int(view.vlm.config.text_config.num_hidden_layers)):
 +        record = layer_idx in record_layers
 +        streams, bundle = PI0.forward_shared_gemma_layer(
@@ -330,8 +330,12 @@ index f7cb432..2a818a5 100644
 +            group_bounds=group_bounds,
 +        )
 +        if record:
-+            evidence.append(bundle["visual"] if (visual_mode and bundle is not None) else streams[1])
-+    return streams, tuple(evidence)
++            if visual_mode and bundle is not None:
++                evidence.append(bundle["visual"])
++                masses.append(bundle["mass"])  # [B, heads, horizon], for collapse monitoring
++            else:
++                evidence.append(streams[1])
++    return streams, tuple(evidence), tuple(masses)
 +
 +
 +_JOINT_LAYERS_IMPL = None
@@ -376,7 +380,7 @@ index f7cb432..2a818a5 100644
  @FRAMEWORK_REGISTRY.register("PI0")
  @FRAMEWORK_REGISTRY.register("Pi0")
  class PI0(baseframework):
-@@ -353,12 +560,37 @@ class PI0(baseframework):
+@@ -353,12 +564,37 @@ class PI0(baseframework):
          streams = [prefix_embs, suffix_embs]
          conds = [None, adarms_cond]
          models = [self.vlm.language_model, self.action_head.model]
@@ -385,7 +389,7 @@ index f7cb432..2a818a5 100644
 +        # cos/sin depend only on position_ids, so compute them once per forward rather
 +        # than allocating an (B, S, head_dim) zeros tensor + rotary op per layer.
 +        rope = joint_rope(self.vlm.language_model.rotary_emb, prefix_embs, position_ids) if len(position_ids) else None
-+        streams, _decoy = joint_layers_impl()(
++        streams, _decoy, _masses = joint_layers_impl()(
 +            self, models, streams, conds, attention_mask, position_ids, rope, frozenset()
 +        )
          suffix_out, _ = _norm(models[1].norm, streams[1], conds[1])
@@ -417,7 +421,7 @@ index f7cb432..2a818a5 100644
          query_states, key_states, value_states, gates = [], [], [], []
          for idx, hidden_states in enumerate(streams):
              layer = models[idx].layers[layer_idx]
-@@ -373,28 +605,23 @@ class PI0(baseframework):
+@@ -373,28 +609,23 @@ class PI0(baseframework):
          query_states = torch.cat(query_states, dim=2)
          key_states = torch.cat(key_states, dim=2)
          value_states = torch.cat(value_states, dim=2)
@@ -456,7 +460,7 @@ index f7cb432..2a818a5 100644
  
          next_streams = []
          start = 0
-@@ -413,6 +640,25 @@ class PI0(baseframework):
+@@ -413,6 +644,25 @@ class PI0(baseframework):
              out = layer.mlp(out)
              next_streams.append(_gated_residual(residual, out, gate))
              start = end
@@ -482,7 +486,7 @@ index f7cb432..2a818a5 100644
          return next_streams
  
      def forward_from_observation(self, observation: Observation, actions: torch.Tensor, noise=None, time=None, return_debug=False):
-@@ -425,7 +671,7 @@ class PI0(baseframework):
+@@ -425,7 +675,7 @@ class PI0(baseframework):
              suffix_embs = suffix_embs.to(torch.bfloat16)
          pad_masks = torch.cat([prefix_pad_masks, suffix_pad_masks], dim=1)
          att_masks = torch.cat([prefix_att_masks, suffix_att_masks], dim=1)

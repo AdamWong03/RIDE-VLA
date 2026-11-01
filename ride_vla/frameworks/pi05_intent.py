@@ -110,7 +110,7 @@ def _joint_forward_with_evidence(
     visual_tokens: int = 0,
     action_horizon: int = 0,
     group_bounds: tuple[int, ...] | None = None,
-) -> Tuple[torch.Tensor, Tuple[torch.Tensor, ...]]:
+) -> Tuple[torch.Tensor, Tuple[torch.Tensor, ...], Tuple[torch.Tensor, ...]]:
     """Upstream joint prefix+suffix stack, optionally returning per-layer suffix states.
 
     Returns ``(suffix_out, evidence)``. With ``evidence_mode="hidden"`` (the original
@@ -128,7 +128,7 @@ def _joint_forward_with_evidence(
 
     # cos/sin depend only on position_ids: hoist them out of the 18-layer loop.
     rope = joint_rope(view.vlm.language_model.rotary_emb, prefix_embs, position_ids)
-    streams, evidence = joint_layers_impl()(
+    streams, evidence, masses = joint_layers_impl()(
         view,
         models,
         streams,
@@ -143,7 +143,7 @@ def _joint_forward_with_evidence(
         group_bounds,
     )
     suffix_out, _ = _norm(models[1].norm, streams[1], conds[1])
-    return suffix_out, tuple(evidence)
+    return suffix_out, tuple(evidence), tuple(masses)
 
 
 def _mixture_action_dim(data_mix: str | None) -> int | None:
@@ -487,6 +487,7 @@ class PI05Intent(PI05):
         time: torch.Tensor | None,
         record_layers: frozenset[int] | set[int] = frozenset(),
         no_grad: bool = False,
+        return_mass: bool = False,
     ):
         """Mirror of ``PI0.forward_from_observation`` with explicit modules + evidence.
 
@@ -534,7 +535,7 @@ class PI05Intent(PI05):
                 ends = [num_visual, num_visual + num_lang, num_visual + num_lang + (num_suffix - horizon_rows), num_prefix + num_suffix]
                 group_bounds = tuple(b for i, b in enumerate(ends) if b > (ends[i - 1] if i else 0))
 
-            suffix_out, evidence = _joint_forward_with_evidence(
+            suffix_out, evidence, masses = _joint_forward_with_evidence(
                 view,
                 prefix_embs=prefix_embs,
                 suffix_embs=suffix_embs,
@@ -549,6 +550,8 @@ class PI05Intent(PI05):
             )
             v_t = action_head.decode_action_velocity(suffix_out)
             action_loss = F.mse_loss(u_t, v_t, reduction="none").mean()
+        if return_mass:
+            return action_loss, v_t, evidence, masses
         return action_loss, v_t, evidence
 
     # ---------------------------------------------------------------- variants
@@ -617,8 +620,12 @@ class PI05Intent(PI05):
         # the perturbation.
         noise, time = self._sample_shared_flow(actions)
 
+        # The visual-attention locus is the only one whose magnitude can collapse
+        # (cosine is scale invariant), so its mass and norm have to be logged or the
+        # run cannot tell "the student ignores the images" from "nothing happened".
+        watch_mass = self.evidence_mode == "visual_attention"
         with torch.no_grad():
-            loss_teacher, _, evidence_teacher = self._policy_forward(
+            teacher_out = self._policy_forward(
                 self.ecsd_teacher["vlm"],
                 self.ecsd_teacher["action_head"],
                 observation_clean,
@@ -627,14 +634,17 @@ class PI05Intent(PI05):
                 time,
                 self._record_layers,
                 no_grad=True,
+                return_mass=watch_mass,
             )
+            loss_teacher, _, evidence_teacher = teacher_out[:3]
+            mass_teacher = teacher_out[3] if watch_mass else ()
             # Clone: with PI05_COMPILE_MODE=reduce-overhead the compiled layer stack
             # runs under CUDA graphs, whose output buffers are reused by the next
             # invocation (the student) -- holding the teacher's views would silently
             # distil from overwritten memory. 2 x (4, 8, 1024) bf16 = 64 KiB, free.
             evidence_teacher = tuple(e.detach().clone() for e in evidence_teacher)
 
-        loss_student, _, evidence_student = self._policy_forward(
+        student_out = self._policy_forward(
             self.vlm,
             self.action_head,
             observation_pert,
@@ -642,7 +652,10 @@ class PI05Intent(PI05):
             noise,
             time,
             self._record_layers,
+            return_mass=watch_mass,
         )
+        loss_student, _, evidence_student = student_out[:3]
+        mass_student = student_out[3] if watch_mass else ()
         loss_distill = evidence_distillation_loss(evidence_student, evidence_teacher)
 
         # A short ramp stops a randomly initialised teacher from dominating the
@@ -652,14 +665,29 @@ class PI05Intent(PI05):
         current_weight = self.distill_weight * ramp
         total = self.w_action_student * loss_student + current_weight * loss_distill
         zero = total.detach().new_zeros(())
-        return {
+        metrics = {
             "loss": total,
             "action_loss": loss_student.detach(),
             "action_loss_teacher": loss_teacher.detach(),
             "distill_loss": loss_distill.detach(),
             "output_consistency_loss": zero,
-            "distill_gate_rate": total.detach().new_tensor(ramp),
+            "distill_ramp": total.detach().new_tensor(ramp),
         }
+        if watch_mass and mass_student and mass_teacher:
+            def _scalar(values) -> torch.Tensor:
+                return torch.stack([v.detach().float().mean() for v in values]).mean()
+
+            student_mass, teacher_mass = _scalar(mass_student), _scalar(mass_teacher)
+            metrics["visual_mass_student"] = student_mass
+            metrics["visual_mass_teacher"] = teacher_mass
+            metrics["visual_mass_ratio"] = student_mass / teacher_mass.clamp_min(1e-9)
+            metrics["evidence_norm_student"] = _scalar(
+                [e.detach().float().norm(dim=-1).mean() for e in evidence_student]
+            )
+            metrics["evidence_norm_teacher"] = _scalar(
+                [e.detach().float().norm(dim=-1).mean() for e in evidence_teacher]
+            )
+        return metrics
 
     # ----------------------------------------------------------------- forward
     def forward(self, examples: List[dict] = None, **kwargs) -> Dict[str, torch.Tensor]:
