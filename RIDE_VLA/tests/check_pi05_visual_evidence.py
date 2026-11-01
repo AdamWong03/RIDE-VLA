@@ -242,6 +242,11 @@ def main() -> int:
     parser.add_argument("--precision", default=None, choices=["bfloat16", "float32"])
     parser.add_argument("--single-model", action="store_true",
                         help="no EMA teacher: run both branches with the student (step-0 equivalent)")
+    parser.add_argument("--perturb", default="appearance",
+                        choices=["appearance", "sensor", "combined", "mixed"],
+                        help="which perturbation family the paired view uses (mixed = the shipped "
+                             "training mix; the rest pin one family so the numbers are attributable)")
+    parser.add_argument("--severity", default="mild", choices=["mild", "moderate"])
     parser.add_argument("--tolerance", type=float, default=None,
                         help="identity rel-err limit (default: dtype based)")
     parser.add_argument("--skip-hidden-reference", action="store_true",
@@ -280,11 +285,21 @@ def main() -> int:
     cfg.framework.train_variant = "base" if args.single_model else "ecsd"
     cfg.framework.ecsd.evidence_source = "visual_attention"
     cfg.framework.paraphrase_bank = None
-    cfg.framework.perturbation = {
-        "seed": 0,
-        "category_probs": {"clean": 0.0, "appearance": 1.0, "sensor": 0.0, "language": 0.0, "combined": 0.0},
-        "severity_probs": {"mild": 1.0, "moderate": 0.0},
-    }
+    if args.perturb == "mixed":
+        perturbation = {
+            "seed": 0,
+            "category_probs": {"clean": 0.15, "appearance": 0.25, "sensor": 0.15, "language": 0.0, "combined": 0.45},
+            "severity_probs": {"mild": 0.70, "moderate": 0.30},
+        }
+    else:
+        perturbation = {
+            "seed": 0,
+            "category_probs": {"clean": 0.0, args.perturb: 1.0,
+                               **{k: 0.0 for k in ("appearance", "sensor", "combined") if k != args.perturb}},
+            "severity_probs": {"mild": 1.0, "moderate": 0.0} if args.severity == "mild"
+            else {"mild": 0.0, "moderate": 1.0},
+        }
+    cfg.framework.perturbation = perturbation
     tolerance = args.tolerance if args.tolerance is not None else (5e-2 if precision == "bfloat16" else 1e-4)
     device = torch.device(args.device)
 

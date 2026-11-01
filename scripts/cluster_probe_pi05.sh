@@ -4,6 +4,8 @@
 #   bash scripts/cluster_probe_pi05.sh                # 1 GPU, real init + real data, batch 4
 #   bash scripts/cluster_probe_pi05.sh --batch 2      # if the card is shared / small
 #   bash scripts/cluster_probe_pi05.sh --synthetic    # no dataset, no checkpoint (plumbing only)
+#   bash scripts/cluster_probe_pi05.sh --perturb sensor --severity moderate   # strongest photometric
+#   bash scripts/cluster_probe_pi05.sh --perturb mixed                        # the shipped mix
 #   bash scripts/cluster_probe_pi05.sh --dry-run      # print the resolved command, run nothing
 #
 # What it answers, without training anything:
@@ -32,11 +34,15 @@ LIBC_ENV=/nfs/ofs-llm-ssd/user/shengrenren_i/envs/bin
 BATCH=4
 SYNTHETIC=0
 PRECISION=""
+PERTURB=""
+SEVERITY=""
 DRYRUN=0
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --batch) [ "$#" -ge 2 ] || { echo "--batch needs a value" >&2; exit 2; }; BATCH=$2; shift 2 ;;
         --precision) [ "$#" -ge 2 ] || { echo "--precision needs a value" >&2; exit 2; }; PRECISION=$2; shift 2 ;;
+        --perturb) [ "$#" -ge 2 ] || { echo "--perturb needs a value" >&2; exit 2; }; PERTURB=$2; shift 2 ;;
+        --severity) [ "$#" -ge 2 ] || { echo "--severity needs a value" >&2; exit 2; }; SEVERITY=$2; shift 2 ;;
         --synthetic) SYNTHETIC=1; shift ;;
         --dry-run) DRYRUN=1; shift ;;
         -*) echo "unknown option: $1 (see the header of this script)" >&2; exit 2 ;;
@@ -73,6 +79,8 @@ export PI05_JOINT_ATTN=eager
 
 ARGS=(--single-model --batch "${BATCH}" --tokenizer "${TOKENIZER}")
 if [ -n "${PRECISION}" ]; then ARGS+=(--precision "${PRECISION}"); fi
+if [ -n "${PERTURB}" ]; then ARGS+=(--perturb "${PERTURB}"); fi
+if [ -n "${SEVERITY}" ]; then ARGS+=(--severity "${SEVERITY}"); fi
 if [ "${SYNTHETIC}" = "1" ]; then
     ARGS+=(--no-pretrained)
 else
