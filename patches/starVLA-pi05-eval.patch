@@ -132,6 +132,116 @@ index 9ea419c..e048970 100644
 +                ex["state"] = flat.reshape(arr.shape) if arr.ndim > 1 else flat
 +            normalized.append(ex)
 +        return normalized
+diff --git a/examples/simBenchmarks/LIBERO-plus/eval_files/eval_libero.py b/examples/simBenchmarks/LIBERO-plus/eval_files/eval_libero.py
+index ed72217..c7ffffe 100644
+--- a/examples/simBenchmarks/LIBERO-plus/eval_files/eval_libero.py
++++ b/examples/simBenchmarks/LIBERO-plus/eval_files/eval_libero.py
+@@ -41,6 +41,11 @@ class Args:
+     )
+     num_steps_wait: int = 10  # Number of steps to wait for objects to stabilize i n sim
+     num_trials_per_task: int = 50  # Number of rollouts per task
++    max_tasks: int = -1  # If > 0, limit the number of tasks evaluated (smoke / quick check). -1 = run all.
++    task_start: int = 1  # First task id (1-based) to evaluate, so a suite can be sharded across GPUs.
++
++    # Dataset key for un-normalization. None = auto (only if model trained on a single dataset).
++    unnorm_key: str | None = None
+ 
+     #################################################################################################################
+     # Utils
+@@ -86,11 +91,21 @@ def eval_libero(args: Args) -> None:
+     else:
+         raise ValueError(f"Unknown task suite: {args.task_suite_name}")
+ 
++    # The policy server returns already-unnormalized actions, so the client no
++    # longer loads dataset statistics (see LIBERO/eval_files/model2libero_interface.py).
+     client_model = ModelClient(
+-        policy_ckpt_path=args.pretrained_path,  # to get unnormalization stats
+         host=args.host,
+         port=args.port,
+         image_size=args.resize_size,
++        unnorm_key=args.unnorm_key,
++    )
++
++    first_task = max(args.task_start - 1, 0)
++    n_remaining = num_tasks_in_suite - first_task
++    n_eval_tasks = n_remaining if args.max_tasks <= 0 else min(args.max_tasks, n_remaining)
++    logging.info(
++        f"Evaluating tasks {first_task + 1}-{first_task + n_eval_tasks} of {num_tasks_in_suite} "
++        f"(task_start={args.task_start}, max_tasks={args.max_tasks})"
+     )
+ 
+     disturb_res = {}
+@@ -102,6 +117,8 @@ def eval_libero(args: Args) -> None:
+         category = item["category"]
+         item_name = item["name"]
+         ID2CATEGORY[item["id"]] = (category, item_name)
++        if item["id"] < first_task + 1 or item["id"] > first_task + n_eval_tasks:
++            continue
+         if category not in disturb_res:
+             disturb_res[category] = {"total_count": 0, "success_count": 0}
+         disturb_res[category]["total_count"] += 1
+@@ -109,7 +126,7 @@ def eval_libero(args: Args) -> None:
+     # Start evaluation
+ 
+     total_episodes, total_successes = 0, 0
+-    for task_id in tqdm.tqdm(range(num_tasks_in_suite)):
++    for task_id in tqdm.tqdm(range(first_task, first_task + n_eval_tasks)):
+ 
+         # Get task
+         task = task_suite.get_task(task_id)
+@@ -120,9 +137,21 @@ def eval_libero(args: Args) -> None:
+         # Initialize LIBERO environment and task description
+         env, task_description = _get_libero_env(task, LIBERO_ENV_RESOLUTION, args.seed)
+ 
+-        # Start episodes
++        # Start episodes.
++        # LIBERO-plus ships a *single* initial state for every task (1 rollout per
++        # task is the benchmark protocol), so `initial_states[episode_idx]` raised
++        # `IndexError: index 1 is out of bounds for axis 0 with size 1` as soon as
++        # --num-trials-per-task > 1, killing the shard mid-suite (4 of 40 shards died
++        # that way on a --trials 50 run). Clamp instead of crashing, and say so once.
++        n_episodes = min(int(args.num_trials_per_task), int(len(initial_states)))
++        if n_episodes < int(args.num_trials_per_task):
++            logging.warning(
++                "num_trials_per_task=%d > %d initial state(s) for task %d; running %d rollout(s) "
++                "(LIBERO-plus is 1 trial per task)",
++                args.num_trials_per_task, len(initial_states), task_id, n_episodes,
++            )
+         task_episodes, task_successes = 0, 0
+-        for episode_idx in tqdm.tqdm(range(args.num_trials_per_task)):
++        for episode_idx in tqdm.tqdm(range(n_episodes)):
+ 
+             logging.info(f"\nTask: {task_description}")
+ 
+@@ -179,6 +208,11 @@ def eval_libero(args: Args) -> None:
+                 example_dict = {
+                     "image": [observation["observation.primary"][0], observation["observation.wrist_image"][0]],
+                     "lang": observation["instruction"][0],
++                    # Proprioception, in env coordinates: pi0.5 tokenizes it into the prompt
++                    # ("Task: ..., State: ...;\nAction: "), so omitting it conditions the
++                    # policy on the -2.0 pad value without raising. The policy server
++                    # normalizes it with the training transform (apply_state).
++                    "state": observation["observation.state"],
+                 }
+ 
+                 start_time = time.time()
+@@ -249,7 +283,15 @@ def eval_libero(args: Args) -> None:
+         # Log final results
+         logging.info(f"Current task success rate: {float(task_successes) / float(task_episodes)}")
+         logging.info(f"Current total success rate: {float(total_successes) / float(total_episodes)}")
+-    with open(os.path.join(args.log_path, f"{args.task_suite_name}.json"), "w", encoding="utf-8") as f:
++    # Only a full, uncapped run may claim the whole-suite name. A `--task-start 1
++    # --max-tasks N` shard used to write `<suite>.json` too, i.e. a 200-task slice
++    # silently overwrote the 2400-task result (it did, for every suite, on the first
++    # sharded run). Shards are named by the range they covered instead.
++    if args.task_start == 1 and args.max_tasks <= 0:
++        result_name = f"{args.task_suite_name}.json"
++    else:
++        result_name = f"{args.task_suite_name}_from{args.task_start}.json"
++    with open(os.path.join(args.log_path, result_name), "w", encoding="utf-8") as f:
+         json.dump(disturb_res, f)
+     logging.info(f"Total success rate: {float(total_successes) / float(total_episodes)}")
+     logging.info(f"Total episodes: {total_episodes}")
 diff --git a/examples/simBenchmarks/LIBERO/eval_files/eval_libero.py b/examples/simBenchmarks/LIBERO/eval_files/eval_libero.py
 index 6194d2e..8ff9888 100644
 --- a/examples/simBenchmarks/LIBERO/eval_files/eval_libero.py

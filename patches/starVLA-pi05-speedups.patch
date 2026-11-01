@@ -152,7 +152,7 @@ index 9257717..232b55d 100644
          data_cfg=data_cfg,
      )
 diff --git a/starVLA/model/framework/VLM4A/PI0.py b/starVLA/model/framework/VLM4A/PI0.py
-index f7cb432..1aebc20 100644
+index f7cb432..2a818a5 100644
 --- a/starVLA/model/framework/VLM4A/PI0.py
 +++ b/starVLA/model/framework/VLM4A/PI0.py
 @@ -2,6 +2,7 @@ from __future__ import annotations
@@ -163,7 +163,7 @@ index f7cb432..1aebc20 100644
  from pathlib import Path
  from typing import Literal
  
-@@ -159,6 +160,100 @@ def _norm(layernorm, hidden_states: torch.Tensor, cond: torch.Tensor | None):
+@@ -159,6 +160,212 @@ def _norm(layernorm, hidden_states: torch.Tensor, cond: torch.Tensor | None):
      return out, None
  
  
@@ -181,44 +181,156 @@ index f7cb432..1aebc20 100644
 +JOINT_COMPILE = os.environ.get("PI05_JOINT_COMPILE", "0").strip().lower() in {"1", "true", "yes"}
 +
 +
-+def joint_attention(q, k, v, mask, scaling, num_kv_groups):
++def joint_attention(
++    q,
++    k,
++    v,
++    mask,
++    scaling,
++    num_kv_groups,
++    visual_rows: int = 0,
++    visual_tokens: int = 0,
++    group_bounds=None,
++):
 +    """Masked attention over the joint (prefix+suffix) sequence.
 +
 +    ``mask`` is either the upstream additive float mask (eager) or the boolean
-+    (B, 1, S, S) "attend" mask (sdpa).  Returns (B, S, heads * head_dim).
++    (B, 1, S, S) "attend" mask (sdpa).  Returns ``(out, bundle)`` where ``out`` is
++    (B, S, heads * head_dim), the attention output the layer needs, and ``bundle``
++    is ``None`` unless ``visual_rows>0``.
++
++    With ``visual_rows = R`` (the action-token rows at the end of the joint
++    sequence) the bundle reports what the visual columns actually contribute to
++    those rows, all in the *pre-``o_proj``* space and all read from the real joint
++    softmax:
++
++    * ``visual`` – ``A[..., -R:, :V] @ V[..., :V, :]``, i.e. the additive visual
++      part of the attention output (``V = visual_tokens``).
++    * ``mass``   – ``A[..., -R:, :V].sum(-1)``, the visual attention mass per head.
++      A distillation target that ignores it can be satisfied by attending to the
++      images less instead of by conditioning on them more consistently.
++    * ``parts``  – the same column sum split by ``group_bounds`` (cumulative column
++      ends, e.g. ``(visual, language, state, action)``), so ``sum(parts) == full``
++      is an assertable identity that catches a misaligned slice.
++    * ``full``   – ``A[..., -R:, :] @ V`` over *every* column, computed with the same
++      weights rather than reused from ``out``, so the caller compares two
++      independent reductions.
++
++    Extraction is only meaningful from the actual joint softmax, so it forces the
++    eager path (the upstream one) even when ``PI05_JOINT_ATTN=sdpa``: re-normalising
++    a visual-only sub-softmax would report a contribution the model never computes.
 +    """
-+    if JOINT_ATTN == "sdpa" and mask is not None and mask.dtype is torch.bool:
-+        if num_kv_groups > 1:
-+            # Broadcast the 1 KV head instead of enable_gqa=True: with head_dim=256
-+            # (Gemma-2) enable_gqa makes PyTorch fall back to the math backend
-+            # (3.3 ms vs 2.1 ms eager here), while an expanded KV takes 0.95 ms.
-+            k = k.expand(q.shape[0], q.shape[1], k.shape[2], k.shape[3])
-+            v = v.expand(q.shape[0], q.shape[1], v.shape[2], v.shape[3])
-+        out = F.scaled_dot_product_attention(q, k, v, attn_mask=mask, scale=scaling)
-+        return out.transpose(1, 2).reshape(q.shape[0], q.shape[2], -1)
-+    # upstream eager path, unchanged
++    if visual_rows <= 0:
++        if JOINT_ATTN == "sdpa" and mask is not None and mask.dtype is torch.bool:
++            if num_kv_groups > 1:
++                # Broadcast the 1 KV head instead of enable_gqa=True: with head_dim=256
++                # (Gemma-2) enable_gqa makes PyTorch fall back to the math backend
++                # (3.3 ms vs 2.1 ms eager here), while an expanded KV takes 0.95 ms.
++                k = k.expand(q.shape[0], q.shape[1], k.shape[2], k.shape[3])
++                v = v.expand(q.shape[0], q.shape[1], v.shape[2], v.shape[3])
++            out = F.scaled_dot_product_attention(q, k, v, attn_mask=mask, scale=scaling)
++            return out.transpose(1, 2).reshape(q.shape[0], q.shape[2], -1), None
++        # upstream eager path, unchanged
++        attn_weights = torch.matmul(q, k.transpose(2, 3)) * scaling
++        if mask is not None:
++            attn_weights = attn_weights + mask[:, :, :, : k.shape[-2]]
++        attn_weights = F.softmax(attn_weights, dim=-1, dtype=torch.float32).to(q.dtype)
++        return attn_weights.matmul(v).transpose(1, 2).reshape(q.shape[0], q.shape[2], -1), None
++
++    # ---- evidence-recording path: always the eager (upstream) softmax ----
++    batch = q.shape[0]
 +    attn_weights = torch.matmul(q, k.transpose(2, 3)) * scaling
 +    if mask is not None:
-+        attn_weights = attn_weights + mask[:, :, :, : k.shape[-2]]
++        if mask.dtype is torch.bool:
++            attn_weights = attn_weights.masked_fill(
++                ~mask[:, :, :, : k.shape[-2]], torch.finfo(attn_weights.dtype).min
++            )
++        else:
++            attn_weights = attn_weights + mask[:, :, :, : k.shape[-2]]
 +    attn_weights = F.softmax(attn_weights, dim=-1, dtype=torch.float32).to(q.dtype)
-+    return attn_weights.matmul(v).transpose(1, 2).reshape(q.shape[0], q.shape[2], -1)
++    out = attn_weights.matmul(v).transpose(1, 2).reshape(batch, q.shape[2], -1)
++
++    seq_len = attn_weights.shape[-1]
++    if not 0 < visual_tokens <= seq_len:
++        raise ValueError(f"visual_tokens={visual_tokens} must be in [1, {seq_len}]")
++    if not 0 < visual_rows <= q.shape[2]:
++        raise ValueError(f"visual_rows={visual_rows} must be in [1, {q.shape[2]}]")
++
++    rows = slice(-int(visual_rows), None)
++    action_weights = attn_weights[:, :, rows, :]  # [B, heads, R, S]
++    w_vis = action_weights[..., :visual_tokens]
++    mass = w_vis.sum(-1)
++    visual = (w_vis @ v[:, :, :visual_tokens, :]).transpose(1, 2).reshape(batch, int(visual_rows), -1)
++
++    ends = None if not group_bounds else tuple(int(b) for b in group_bounds)
++    parts, full = (), None
++    if ends is not None:
++        if ends[-1] != seq_len or any(b <= 0 for b in ends) or any(
++            later <= earlier for earlier, later in zip(ends, ends[1:])
++        ):
++            raise ValueError(f"group_bounds must be strictly increasing and end at {seq_len}, got {ends}")
++        starts = (0,) + ends[:-1]
++        parts = tuple(
++            (action_weights[..., a:b] @ v[:, :, a:b, :]).transpose(1, 2).reshape(batch, int(visual_rows), -1)
++            for a, b in zip(starts, ends)
++        )
++        full = (action_weights @ v).transpose(1, 2).reshape(batch, int(visual_rows), -1)
++    bundle = {"visual": visual, "mass": mass, "parts": parts, "full": full}
++    return out, bundle
 +
 +
-+def run_joint_layers(view, models, streams, conds, mask, position_ids, rope, record_layers=frozenset()):
++def run_joint_layers(
++    view,
++    models,
++    streams,
++    conds,
++    mask,
++    position_ids,
++    rope,
++    record_layers=frozenset(),
++    evidence_mode: str = "hidden",
++    visual_tokens: int = 0,
++    action_horizon: int = 0,
++    group_bounds=None,
++):
 +    """The 18-layer joint prefix+suffix stack, with optional evidence recording.
 +
 +    Kept as a module-level function so it can be handed to ``torch.compile``: the
 +    step issues ~13.7k kernel launches and ~1.8k ``empty_like`` allocations for ~28
 +    TFLOP of work, so it is launch/allocation-bound on a fast GPU, which is exactly
 +    what compile removes (fusion + CUDA graphs with ``mode="reduce-overhead"``).
++
++    ``evidence_mode`` selects what a ``record_layers`` entry collects:
++
++    * ``hidden`` (default) – the action-expert hidden state after the layer's
++      attention + MLP residual, exactly as before this option existed.
++    * ``visual_attention`` – the last ``action_horizon`` rows of the action expert's
++      ``o_proj`` applied to the *visual columns only* of the joint attention output
++      (see :func:`joint_attention`), plus its attention mass. Recorded layers are
++      then forced onto the eager attention path even under ``PI05_JOINT_ATTN=sdpa``.
++
++    Only ``record_layers`` pay the extra cost; every other layer runs the plain
++    forward.
 +    """
++    visual_mode = str(evidence_mode).lower() == "visual_attention"
 +    evidence = []
 +    for layer_idx in range(int(view.vlm.config.text_config.num_hidden_layers)):
-+        streams = PI0.forward_shared_gemma_layer(
-+            view, layer_idx, models, streams, conds, mask, position_ids, rope=rope
++        record = layer_idx in record_layers
++        streams, bundle = PI0.forward_shared_gemma_layer(
++            view,
++            layer_idx,
++            models,
++            streams,
++            conds,
++            mask,
++            position_ids,
++            rope=rope,
++            visual_rows=int(action_horizon) if (record and visual_mode) else 0,
++            visual_tokens=int(visual_tokens),
++            group_bounds=group_bounds,
 +        )
-+        if layer_idx in record_layers:
-+            evidence.append(streams[1])
++        if record:
++            evidence.append(bundle["visual"] if (visual_mode and bundle is not None) else streams[1])
 +    return streams, tuple(evidence)
 +
 +
@@ -264,7 +376,7 @@ index f7cb432..1aebc20 100644
  @FRAMEWORK_REGISTRY.register("PI0")
  @FRAMEWORK_REGISTRY.register("Pi0")
  class PI0(baseframework):
-@@ -353,12 +448,16 @@ class PI0(baseframework):
+@@ -353,12 +560,37 @@ class PI0(baseframework):
          streams = [prefix_embs, suffix_embs]
          conds = [None, adarms_cond]
          models = [self.vlm.language_model, self.action_head.model]
@@ -280,11 +392,32 @@ index f7cb432..1aebc20 100644
          return suffix_out
  
 -    def forward_shared_gemma_layer(self, layer_idx, models, streams, conds, attention_mask, position_ids):
-+    def forward_shared_gemma_layer(self, layer_idx, models, streams, conds, attention_mask, position_ids, rope=None):
++    def forward_shared_gemma_layer(
++        self,
++        layer_idx,
++        models,
++        streams,
++        conds,
++        attention_mask,
++        position_ids,
++        rope=None,
++        visual_rows: int = 0,
++        visual_tokens: int = 0,
++        group_bounds=None,
++    ):
++        """One layer of the joint stack. Returns ``(next_streams, bundle)``.
++
++        ``bundle`` is ``None`` unless ``visual_rows > 0``; otherwise it holds the
++        *visual* part of the suffix stream's attention output after that stream's
++        ``o_proj`` (``visual``, ``parts``, ``full``) plus the pre-projection visual
++        attention mass (``mass``). Projecting here is what makes the exported tensor
++        the actual additive contribution to the action expert's residual stream, not
++        an intermediate that no layer ever uses.
++        """
          query_states, key_states, value_states, gates = [], [], [], []
          for idx, hidden_states in enumerate(streams):
              layer = models[idx].layers[layer_idx]
-@@ -373,28 +472,20 @@ class PI0(baseframework):
+@@ -373,28 +605,23 @@ class PI0(baseframework):
          query_states = torch.cat(query_states, dim=2)
          key_states = torch.cat(key_states, dim=2)
          value_states = torch.cat(value_states, dim=2)
@@ -305,7 +438,7 @@ index f7cb432..1aebc20 100644
 -        att_output, _ = modeling_gemma.eager_attention_forward(
 -            self.vlm.language_model.layers[layer_idx].self_attn,
 +        attn_module = self.vlm.language_model.layers[layer_idx].self_attn
-+        att_output = joint_attention(
++        att_output, att_aux = joint_attention(
              query_states,
              key_states,
              value_states,
@@ -313,6 +446,9 @@ index f7cb432..1aebc20 100644
 -            self.vlm.language_model.layers[layer_idx].self_attn.scaling,
 +            attn_module.scaling,
 +            getattr(attn_module, "num_key_value_groups", 1),
++            visual_rows=visual_rows,
++            visual_tokens=visual_tokens,
++            group_bounds=group_bounds,
          )
 -        head_dim = self.vlm.language_model.layers[layer_idx].self_attn.head_dim
 -        num_heads = self.vlm.language_model.config.num_attention_heads
@@ -320,7 +456,33 @@ index f7cb432..1aebc20 100644
  
          next_streams = []
          start = 0
-@@ -425,7 +516,7 @@ class PI0(baseframework):
+@@ -413,6 +640,25 @@ class PI0(baseframework):
+             out = layer.mlp(out)
+             next_streams.append(_gated_residual(residual, out, gate))
+             start = end
++
++        bundle = None
++        if att_aux is not None:
++            # The suffix stream (index 1) is the action expert by construction; project
++            # through *its* o_proj so the exported tensors are exactly the additive
++            # visual contribution that enters its residual stream this layer.
++            suffix_o_proj = models[1].layers[layer_idx].self_attn.o_proj
++            proj_dtype = suffix_o_proj.weight.dtype
++
++            def _project(t):
++                return suffix_o_proj(t if t.dtype == proj_dtype else t.to(proj_dtype))
++
++            bundle = {
++                "visual": _project(att_aux["visual"]),
++                "parts": tuple(_project(p) for p in att_aux["parts"]),
++                "full": None if att_aux["full"] is None else _project(att_aux["full"]),
++                "mass": att_aux["mass"].float(),
++            }
++        return next_streams, bundle
+         return next_streams
+ 
+     def forward_from_observation(self, observation: Observation, actions: torch.Tensor, noise=None, time=None, return_debug=False):
+@@ -425,7 +671,7 @@ class PI0(baseframework):
              suffix_embs = suffix_embs.to(torch.bfloat16)
          pad_masks = torch.cat([prefix_pad_masks, suffix_pad_masks], dim=1)
          att_masks = torch.cat([prefix_att_masks, suffix_att_masks], dim=1)

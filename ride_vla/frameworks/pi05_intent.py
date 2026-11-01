@@ -52,7 +52,14 @@ import torch.nn.functional as F
 from PIL import Image
 
 from deployment.model_server.tools.image_tools import to_pil_preserve
-from starVLA.model.framework.VLM4A.PI0 import PI0, _norm, joint_layers_impl, joint_rope, make_joint_mask
+from starVLA.model.framework.VLM4A.PI0 import (
+    JOINT_ATTN,
+    PI0,
+    _norm,
+    joint_layers_impl,
+    joint_rope,
+    make_joint_mask,
+)
 from starVLA.model.framework.VLM4A.PI05 import PI05
 
 from starVLA.model.tools import FRAMEWORK_REGISTRY
@@ -64,6 +71,12 @@ from ride_vla.frameworks.ride_perturbation import PairedPerturbationSampler
 logger = initialize_overwatch(__name__)
 
 TRAIN_VARIANTS = frozenset({"base", "aug_only", "output_consistency", "ecsd"})
+
+#: Where the distilled "evidence" is read from inside the shared joint stack.
+#: ``hidden``            – the action-expert hidden state after the layer (original ECSD).
+#: ``visual_attention``  – the visual columns' contribution to the action rows after
+#:                         that stream's ``o_proj`` (see ``PI0.joint_attention``).
+EVIDENCE_SOURCES = frozenset({"hidden", "visual_attention"})
 
 
 class _PolicyView:
@@ -93,13 +106,20 @@ def _joint_forward_with_evidence(
     position_ids: torch.LongTensor,
     adarms_cond: torch.Tensor | None,
     record_layers: frozenset[int] | set[int] = frozenset(),
+    evidence_mode: str = "hidden",
+    visual_tokens: int = 0,
+    action_horizon: int = 0,
+    group_bounds: tuple[int, ...] | None = None,
 ) -> Tuple[torch.Tensor, Tuple[torch.Tensor, ...]]:
     """Upstream joint prefix+suffix stack, optionally returning per-layer suffix states.
 
-    Returns ``(suffix_out, evidence)`` where ``evidence`` holds the action-expert
-    hidden states *after* the attention + MLP residual of the requested layers,
-    i.e. the states that later become the flow-matching velocity.  This is the
-    pi0.5 analogue of "cross-attention response at action-token positions".
+    Returns ``(suffix_out, evidence)``. With ``evidence_mode="hidden"`` (the original
+    ECSD locus) each evidence tensor is the action-expert hidden state *after* the
+    attention + MLP residual of the requested layers, i.e. the states that later
+    become the flow-matching velocity. With ``evidence_mode="visual_attention"`` each
+    tensor is instead what the *visual columns alone* of the same joint attention
+    contribute to the action rows, after that stream's ``o_proj`` — the pi0.5 analogue
+    of "vision reaching the action expert" rather than the full hidden state.
     """
     models = [view.vlm.language_model, view.action_head.model]
     streams = [prefix_embs, suffix_embs]
@@ -109,7 +129,18 @@ def _joint_forward_with_evidence(
     # cos/sin depend only on position_ids: hoist them out of the 18-layer loop.
     rope = joint_rope(view.vlm.language_model.rotary_emb, prefix_embs, position_ids)
     streams, evidence = joint_layers_impl()(
-        view, models, streams, conds, attention_mask, position_ids, rope, record_layers
+        view,
+        models,
+        streams,
+        conds,
+        attention_mask,
+        position_ids,
+        rope,
+        record_layers,
+        evidence_mode,
+        visual_tokens,
+        action_horizon,
+        group_bounds,
     )
     suffix_out, _ = _norm(models[1].norm, streams[1], conds[1])
     return suffix_out, tuple(evidence)
@@ -184,6 +215,10 @@ class PI05Intent(PI05):
         ``framework.ema_decay_init`` / ``_final``    – default 0.99 / 0.9995
         ``framework.ema_rampup_steps``               – default 5000
         ``framework.ecsd.evidence_layers``           – default 2 (last N shared layers)
+        ``framework.ecsd.evidence_source``           – ``hidden`` (default, action-expert
+                                                       hidden states) or ``visual_attention``
+                                                       (visual columns' contribution to the
+                                                       action rows, after ``o_proj``)
         ``framework.ecsd.distill_weight``            – default 0.5
         ``framework.ecsd.distill_warmup_steps``      – default 1000
         ``framework.perturbation``                   – see PairedPerturbationSampler
@@ -230,9 +265,25 @@ class PI05Intent(PI05):
         self._record_layers = frozenset(range(num_layers - self.evidence_layers, num_layers))
         self.distill_weight = float(ecsd_cfg.get("distill_weight", 0.5))
         self.distill_warmup = int(ecsd_cfg.get("distill_warmup_steps", 1000))
+
+        # ----- what exactly is distilled at the evidence locus -----
+        self.evidence_mode = str(ecsd_cfg.get("evidence_source", "hidden")).lower()
+        if self.evidence_mode not in EVIDENCE_SOURCES:
+            raise ValueError(
+                f"ecsd.evidence_source must be one of {sorted(EVIDENCE_SOURCES)}, got {self.evidence_mode!r}"
+            )
+        if self.evidence_mode == "visual_attention" and JOINT_ATTN != "eager":
+            # Slicing a visual-only re-normalised softmax would report a contribution
+            # the model never computes, so the recording layers always run the eager
+            # (upstream) softmax. Say so, because that makes those two layers take a
+            # different attention kernel than the other sixteen.
+            logger.warning(
+                f"[PI05Intent] ecsd.evidence_source=visual_attention forces the eager attention path "
+                f"on evidence layers {sorted(self._record_layers)} even though PI05_JOINT_ATTN={JOINT_ATTN}."
+            )
         logger.info(
             f"[PI05Intent] evidence layers = {sorted(self._record_layers)} "
-            f"(action-expert states), distill_weight = {self.distill_weight}, "
+            f"(={self.evidence_mode}), distill_weight = {self.distill_weight}, "
             f"warmup = {self.distill_warmup}"
         )
         # ECSD's visual-token memory budget has no pi0.5 counterpart: the prefix
@@ -463,6 +514,26 @@ class PI05Intent(PI05):
             attention_mask = make_joint_mask(pad_masks, att_masks)
             position_ids = torch.cumsum(pad_masks, dim=1) - 1
 
+            # Joint layout, derived from the tensors rather than hard-coded: the
+            # prefix is [view0 tokens, view1 tokens, ...] followed by the prompt, the
+            # suffix is [state tokens] followed by the action tokens. Only the visual
+            # columns and the last `action_horizon` rows are needed for evidence.
+            num_prefix = int(prefix_embs.shape[1])
+            num_lang = int(lang_tokens.shape[1])
+            num_visual = num_prefix - num_lang
+            num_suffix = int(suffix_embs.shape[1])
+            horizon_rows = min(self.action_horizon, num_suffix)
+            group_bounds = None
+            if self.evidence_mode == "visual_attention":
+                if num_visual <= 0:
+                    raise RuntimeError(
+                        f"visual evidence needs visual tokens in the joint prefix, got "
+                        f"prefix={num_prefix} lang={num_lang}"
+                    )
+                # column groups: visual | language | state | action (drop empty ones)
+                ends = [num_visual, num_visual + num_lang, num_visual + num_lang + (num_suffix - horizon_rows), num_prefix + num_suffix]
+                group_bounds = tuple(b for i, b in enumerate(ends) if b > (ends[i - 1] if i else 0))
+
             suffix_out, evidence = _joint_forward_with_evidence(
                 view,
                 prefix_embs=prefix_embs,
@@ -471,6 +542,10 @@ class PI05Intent(PI05):
                 position_ids=position_ids,
                 adarms_cond=adarms_cond,
                 record_layers=record_layers,
+                evidence_mode=self.evidence_mode,
+                visual_tokens=num_visual if self.evidence_mode == "visual_attention" else 0,
+                action_horizon=horizon_rows if self.evidence_mode == "visual_attention" else 0,
+                group_bounds=group_bounds,
             )
             v_t = action_head.decode_action_velocity(suffix_out)
             action_loss = F.mse_loss(u_t, v_t, reduction="none").mean()

@@ -201,9 +201,11 @@ Both scripts start `ride_vla.serve` (which registers `IntentVLA`) and then run t
 ## Tests
 
 ```bash
-python -m pytest -q RIDE_VLA/tests/test_ecsd_core.py RIDE_VLA/tests/test_ride_perturbation.py
+python -m pytest -q RIDE_VLA/tests/test_ecsd_core.py RIDE_VLA/tests/test_ride_perturbation.py \
+    RIDE_VLA/tests/test_visual_evidence.py
 python -m compileall -q ride_vla
 python RIDE_VLA/tests/check_ecsd_trainer.py
+python RIDE_VLA/tests/check_pi05_visual_evidence.py --batch 1   # visual_attention evidence
 
 # tokenizer assumptions (CPU, needs the -Action checkpoint)
 python RIDE_VLA/tests/check_token_layout.py \
