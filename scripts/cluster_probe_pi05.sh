@@ -71,7 +71,7 @@ export PYTORCH_CUDA_ALLOC_CONF=${PYTORCH_CUDA_ALLOC_CONF:-expandable_segments:Tr
 export PI05_JOINT_COMPILE=0
 export PI05_JOINT_ATTN=eager
 
-ARGS=(--single-model --batch "${BATCH}")
+ARGS=(--single-model --batch "${BATCH}" --tokenizer "${TOKENIZER}")
 if [ -n "${PRECISION}" ]; then ARGS+=(--precision "${PRECISION}"); fi
 if [ "${SYNTHETIC}" = "1" ]; then
     ARGS+=(--no-pretrained)
@@ -86,6 +86,11 @@ echo
 
 if [ ! -x "${PY}" ]; then
     echo "Missing venv: ${PY} -- is /nfs/ofs-llm-ssd mounted?" >&2
+    exit 1
+fi
+if [ ! -f "${TOKENIZER}" ]; then
+    echo "Missing paligemma tokenizer.model: ${TOKENIZER}" >&2
+    echo "Set PI05_TOKENIZER in .env (the yaml default is repo-relative and only exists on a workstation)." >&2
     exit 1
 fi
 if [ "${SYNTHETIC}" = "0" ] && [ ! -f "${CKPT}" ]; then

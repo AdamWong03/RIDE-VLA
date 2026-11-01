@@ -253,10 +253,28 @@ def main() -> int:
     from starVLA.model.framework.VLM4A.PI0 import PI0  # noqa: F401
 
     cfg = OmegaConf.load(args.config)
-    if args.tokenizer:
-        cfg.framework.tokenizer.model_path = args.tokenizer
     if args.data_root:
         cfg.datasets.vla_data.data_root_dir = args.data_root
+    # Tokenizer first, and before the 3.3B build: the yaml path is repo-relative and only
+    # exists on a workstation, so a pod that forgets `--tokenizer` used to die minutes
+    # later inside the first `tokenize()` call with a FileNotFoundError.
+    tokenizer = args.tokenizer or os.environ.get("PI05_TOKENIZER") or ""
+    if tokenizer:
+        if not Path(tokenizer).is_file():
+            print(f"ERROR: --tokenizer {tokenizer} is not a file", flush=True)
+            return 2
+        cfg.framework.tokenizer.model_path = tokenizer
+    else:
+        resolved = Path(str(cfg.framework.tokenizer.model_path))
+        if not resolved.is_file():
+            print(
+                "ERROR: no Paligemma tokenizer: pass --tokenizer /path/tokenizer.model, set "
+                f"$PI05_TOKENIZER, or fix framework.tokenizer.model_path (currently {resolved}, "
+                "a repo-relative default that only exists on a workstation)",
+                flush=True,
+            )
+            return 2
+    print(f"tokenizer: {cfg.framework.tokenizer.model_path}", flush=True)
     precision = args.precision or ("float32" if args.device == "cpu" else "bfloat16")
     cfg.framework.precision = precision
     cfg.framework.train_variant = "base" if args.single_model else "ecsd"
