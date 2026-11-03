@@ -48,3 +48,4 @@ stay on the shared filesystems and are referenced by path.
 | 2026-10-24 | `LIBERO_ecsd` | 50000 | LIBERO-plus | 74.31% pooled over 4 suites (10030 tasks) | same record |
 | 2026-10-30 | `LIBERO_pi05_ecsd` | 30000 | LIBERO | 98.20% average (4 suites) | [2026-10-30-libero-pi05-ecsd-steps30000.md](experiments/2026-10-30-libero-pi05-ecsd-steps30000.md) |
 | 2026-10-30 | `LIBERO_pi05_ecsd` | 30000 | LIBERO-plus | 86.84% pooled over 4 suites (10030 tasks) | [2026-10-30-libero-plus-pi05-ecsd-steps30000.md](experiments/2026-10-30-libero-plus-pi05-ecsd-steps30000.md) |
+| 2026-11-03 | `LIBERO_pi05_ecsd_v2_visual` | 30000 | LIBERO-plus | 86.39% pooled (10030 tasks), -0.45 vs the hidden-state arm, McNemar p=0.072 | [2026-11-03-libero-plus-pi05-ecsd-v2-visual-steps30000.md](experiments/2026-11-03-libero-plus-pi05-ecsd-v2-visual-steps30000.md) |

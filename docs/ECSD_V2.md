@@ -1,8 +1,9 @@
 # ECSD-v2 (A): distil the visual contribution, not the hidden state
 
-Status: **the A arm is trained (30k) and its evaluation is pending.** Everything the
-method claims below is either measured on the real checkpoint or asserted by a unit
-test; nothing is a closed-loop result yet.
+Status: **the A arm is trained (30k) and evaluated on LIBERO-plus: 86.39% pooled, -0.45
+points against the hidden-state arm, McNemar p = 0.072 — inert, not a win.**
+Record: [experiments/2026-11-03-libero-plus-pi05-ecsd-v2-visual-steps30000.md](experiments/2026-11-03-libero-plus-pi05-ecsd-v2-visual-steps30000.md).
+The in-distribution LIBERO number for this arm is still unmeasured.
 
 Reference config: `configs/libero_pi05_ecsd_v2_visual.yaml`
 Probe: `RIDE_VLA/tests/check_pi05_visual_evidence.py` · `scripts/cluster_probe_pi05.sh`
@@ -46,7 +47,8 @@ could fix that, because the two components are not separable inside one cosine.
 **Caveat, stated up front:** the action tokens give only **4% (layer 16) and 10%
 (layer 17)** of their attention mass to those 512 visual columns, which are 76% of the
 670-token joint sequence. The visual path is thin, so the ceiling of this mechanism may be
-low. That is one of the things the pending evaluation has to answer.
+low. The closed-loop answer (§8) is that it is: the locus change moves nothing outside
+noise.
 
 ## 3. Implementation invariants
 
@@ -154,7 +156,13 @@ The decision is pre-registered, and the A run's logs already answer part of it:
 | mass ratio or norms fall while `distill_loss` stays low | collapse: the student buys the cosine by looking at the images less | run B, with lambda re-derived by the probe |
 
 The measured trend is the first or second row, not the third, so B is deferred rather than
-rejected. Note the *ceiling* caveat from §2 applies to A and B equally.
+rejected. **The closed-loop result picks the second row**: `visual_mass_ratio` went
+0.976 -> 1.084 over the run (median 1.101, no collapse) while LIBERO-plus came out at
+86.39% vs 86.84% for the hidden-state arm (-0.45 points, McNemar p = 0.072 over the same
+10030 tasks), with the two categories the locus was meant to buy — camera viewpoints and
+robot initial states — the two that moved down by ~1 point (neither significant). So the
+locus is **inert in this perturbation regime**, and B is the next attempt at the same
+ceiling rather than an increment on top of a win.
 
 ## 7. Running it
 
@@ -168,9 +176,9 @@ bash scripts/cluster_probe_pi05.sh                     # real init + real data
 bash scripts/cluster_probe_pi05.sh --perturb sensor --severity moderate
 bash scripts/cluster_probe_pi05.sh --perturb mixed     # the shipped training mix
 
-# evaluation of the trained arm
+# evaluation of the trained arm (what was actually run for the A record: 4 GPUs, 12.2 h)
+bash scripts/eval_libero_plus.sh --gpus 4 --shards 6               # 10030 tasks
 bash scripts/eval_libero.sh --gpus 8 --shards 5 --trials 50        # 2000 episodes, ~20 min
-bash scripts/eval_libero_plus.sh --gpus 8 --shards 6               # 10030 tasks
 ```
 
 `scripts/train_pi05_ecsd.sh` honours `$CONFIG` and `scripts/cluster_train_pi05.sh` takes
@@ -180,15 +188,22 @@ with the loaded checkpoint is exactly the step-0 configuration.
 
 ## 8. Known caveats
 
-* **Evaluation is pending.** No success rate for this arm exists yet; the 98.20% / 86.84%
-  figures below belong to the baseline checkpoint and are quoted only as targets.
+* **The closed-loop result exists and is a null result.** LIBERO-plus 86.39% pooled
+  (8665/10030) against 86.84% for the hidden-state arm at the same step budget: -0.45
+  points, McNemar p = 0.072, largest per-category move 1.6 points. The one cell that is
+  not noise-shaped is spatial/language (-4.6 points, 18 baseline-only wins and 0 v2-only
+  wins), concentrated on two task families. See the record for the per-suite and paired
+  tables.
+* **LIBERO (in-distribution) is still unmeasured for this arm**, so "does the locus change
+  cost anything on the data it was trained on" is open; the baseline's 98.20% is quoted
+  only as a target.
 * **The language branch is still inert.** The shipped paraphrase bank is the legacy,
   unverified one, so `language` and `combined` samples fall back to the original text
   (`fallback/no_verified_paraphrase` = 54,071 of 120,000 samples in the A run, 53,645 in
   the baseline). Language robustness is therefore untested by both arms, and the -4.5
   point LIBERO-plus language delta of the baseline is not addressed here.
-* **No closed-loop result for the locus change exists**, and the 4-11% attention mass
-  argued in §2 may bound what any variant of this objective can buy.
-* Comparison targets, from the baseline checkpoint at the same step budget:
+* **Comparison targets, from the baseline checkpoint at the same step budget:**
   LIBERO 98.20%; LIBERO-plus 86.84% pooled, with camera viewpoints 70.8% and robot
-  initial states 81.1% as the two weakest categories.
+  initial states 81.1% as the two weakest categories. The A arm's row is 86.39% pooled,
+  camera viewpoints 69.7%, robot initial states 79.5% — the two "weakest categories" got
+  slightly weaker, not better.
