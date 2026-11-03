@@ -29,7 +29,18 @@ ACCELERATE="${ENV_PATH}/bin/accelerate"
 
 # CONFIG selects the recipe; everything else in this script is shared. The ECSD-v2 (A)
 # run is `CONFIG=configs/libero_pi05_ecsd_v2_visual.yaml bash scripts/train_pi05_ecsd.sh`.
+# The paired-flow arm (no teacher, dual-view FM + one-sided SD) is
+# `CONFIG=configs/libero_pi05_paired_flow_sd.yaml bash scripts/train_pi05_ecsd.sh`;
+# it needs a `self_distillation.weight`, and `0.0` is the paired-FM control
+# (docs/PAIRED_FLOW_SD.md §4).
 CONFIG=${CONFIG:-${REPO_ROOT}/configs/libero_pi05_ecsd.yaml}
+# The yaml's `framework.train_variant` is authoritative; this override exists only
+# because older runs pinned the variant here. Leave VARIANT empty for new configs.
+VARIANT=${VARIANT:-}
+# Self-distillation weight for `train_variant: paired_flow_sd`. Empty = trust the yaml
+# (which ships 0.0, the paired-FM control arm). Size it from a calibration run:
+# docs/PAIRED_FLOW_SD.md §4.
+SD_WEIGHT=${SD_WEIGHT:-}
 if [ ! -f "${CONFIG}" ]; then
     echo "Missing config: ${CONFIG}" >&2
     exit 1
@@ -70,7 +81,7 @@ MAX_STEPS=${MAX_STEPS:-30000}
 SAVE_INTERVAL=${SAVE_INTERVAL:-10000}
 EVAL_INTERVAL=${EVAL_INTERVAL:-500}
 LOGGING_FREQUENCY=100
-FREEZE_MODULES=ecsd_teacher
+FREEZE_MODULES=${FREEZE_MODULES-ecsd_teacher}
 
 # Gradient accumulation is a hard no on this stack, and it fails ~10 minutes in, after
 # the model is built, so the check is here rather than in the trainer. With
@@ -118,7 +129,7 @@ if [ "${MODE}" = "smoke" ]; then
     # run. Two 48 GiB cards are *also* not enough for the unfrozen path (measured
     # OOM); use SMOKE_NUM_GPUS=4 or more to exercise that.
     if [ "${NUM_GPUS}" = "1" ]; then
-        FREEZE_MODULES=ecsd_teacher,vlm
+        FREEZE_MODULES=${FREEZE_MODULES:-ecsd_teacher,vlm}
     fi
 fi
 
@@ -183,7 +194,8 @@ fi
     --main_process_port "${MAIN_PROCESS_PORT}" \
     -m ride_vla.train \
     --config_yaml "${CONFIG}" \
-    --framework.train_variant ecsd \
+    ${VARIANT:+--framework.train_variant "$VARIANT"} \
+    ${SD_WEIGHT:+--framework.self_distillation.weight "$SD_WEIGHT"} \
     --framework.tokenizer.model_path "${PI05_TOKENIZER}" \
     --framework.paraphrase_bank "${PARAPHRASE_BANK}" \
     --datasets.vla_data.data_root_dir "${DATA_ROOT}" \

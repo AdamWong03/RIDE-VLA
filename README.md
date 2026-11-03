@@ -39,6 +39,7 @@ ride_vla/
 configs/
     libero_ecsd.yaml           # complete LIBERO training config
     libero_pi05_ecsd.yaml      # the same recipe on pi0.5
+    libero_pi05_paired_flow_sd.yaml  # pi0.5, dual-view FM + one-sided action-flow SD
     deepspeed_zero2.yaml       # accelerate + DeepSpeed config
     ds_config.yaml             # DeepSpeed options (copied from the pinned submodule)
 scripts/

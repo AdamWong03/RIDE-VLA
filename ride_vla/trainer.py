@@ -38,10 +38,20 @@ class RideVLATrainer(VLATrainer):
         # `distill_gate_rate`, which read as a per-sample gate rate and was never one);
         # `visual_mass_*` / `evidence_norm_*` only exist for the visual-attention locus,
         # where they are the only way to see the student stop using the images.
+        #
+        # `paired_flow_sd` reports its own set. `flow_gap` and `clean_is_better_frac` are
+        # the two that decide whether the consistency term is doing anything: with a
+        # stop-gradient target the perturbed branch's stationary point is
+        # (u + w*v_clean)/(1+w), so the term only helps while the clean branch is the more
+        # accurate one, and a `flow_gap` that collapses to the bf16 floor early makes the
+        # "paired FM vs +SD" ablation unreadable unless it is logged alongside.
         for key in (
             "loss", "distill_loss", "action_loss_teacher", "output_consistency_loss",
             "distill_ramp", "visual_mass_student", "visual_mass_teacher", "visual_mass_ratio",
             "evidence_norm_student", "evidence_norm_teacher",
+            "fm_clean", "fm_perturbed", "flow_gap", "clean_is_better_frac",
+            "distill_weight", "distill_grad_ratio", "perturb_effective_rate",
+            "perturb_language_rate",
             "goal_loss", "goal_consistency_loss", "grfd_ema_step",
         ):
             if key in output_dict:

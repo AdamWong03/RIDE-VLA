@@ -70,7 +70,32 @@ from ride_vla.frameworks.ride_perturbation import PairedPerturbationSampler
 
 logger = initialize_overwatch(__name__)
 
-TRAIN_VARIANTS = frozenset({"base", "aug_only", "output_consistency", "ecsd"})
+TRAIN_VARIANTS = frozenset({"base", "aug_only", "output_consistency", "ecsd", "paired_flow_sd"})
+
+#: Sentinel for "not resolved yet" so ``None`` can keep meaning "no real-dim restriction".
+_UNSET = object()
+
+
+def _self_distillation_weight(train_variant: str, sd_cfg) -> float:
+    """Resolve ``framework.self_distillation.weight``, refusing to invent one.
+
+    ``null`` is the documented "not calibrated yet" state, and a formal run must not
+    start from a guessed number: the weight is sized once from a measured
+    ``distill_grad_ratio`` (docs/PAIRED_FLOW_SD.md §Calibration). ``0.0`` is the
+    explicit way to run the dual-view FM arm without the consistency term.
+    """
+    declared = sd_cfg.get("weight", None)
+    if train_variant == "paired_flow_sd" and declared is None:
+        raise ValueError(
+            "train_variant=paired_flow_sd requires framework.self_distillation.weight, and it "
+            "is null on purpose: the value comes from one gradient-scale calibration (run with "
+            "weight: 0.0 and calibrate_grad_ratio_steps: 50, read distill_grad_ratio, then pick "
+            "the weight). Guessing it here would make the run unauditable."
+        )
+    weight = 0.0 if declared is None else float(declared)
+    if weight < 0:
+        raise ValueError(f"self_distillation.weight must be >= 0, got {weight}")
+    return weight
 
 #: Where the distilled "evidence" is read from inside the shared joint stack.
 #: ``hidden``            – the action-expert hidden state after the layer (original ECSD).
@@ -202,8 +227,17 @@ class PI05Intent(PI05):
         ``aug_only``           – perturbed input, action loss only (same sampler).
         ``output_consistency`` – clean + perturbed, velocity MSE between them
                                  (no EMA teacher, no representation target).
+                                 Historical: the clean branch runs under
+                                 ``torch.no_grad()``, so its FM term is a constant and
+                                 the clean branch never trains. Superseded by
+                                 ``paired_flow_sd``.
         ``ecsd``               – clean EMA full-policy teacher + perturbed student,
                                  cosine evidence distillation on action-expert states.
+        ``paired_flow_sd``     – clean + perturbed, *both* with real action supervision
+                                 and gradients, plus a one-sided stop-gradient
+                                 consistency term on the real action channels. No
+                                 teacher copy, no EMA, no new parameters. See
+                                 ``docs/PAIRED_FLOW_SD.md``.
 
     Config keys (all optional, defaults below):
         ``framework.train_variant``                  – see above, default ``ecsd``
@@ -223,6 +257,12 @@ class PI05Intent(PI05):
         ``framework.ecsd.distill_warmup_steps``      – default 1000
         ``framework.perturbation``                   – see PairedPerturbationSampler
         ``framework.paraphrase_bank``                – verified paraphrase bank path
+        ``framework.self_distillation``              – paired_flow_sd knobs: ``weight``
+                                                       (required; ``null`` refuses to
+                                                       guess), ``joint_batch`` (default
+                                                       true), ``real_action_dim``
+                                                       (default: derived from the data
+                                                       mix), ``calibrate_grad_ratio_steps``
         ``framework.action_dim_output``              – unpadded action width returned by
                                                        ``predict_action``; default: derived from
                                                        the registered ``data_mix``
@@ -253,6 +293,33 @@ class PI05Intent(PI05):
         self.w_action_teacher = float(fw.get("w_action_teacher", 0.3))
         self.w_distill = float(fw.get("w_distill", 0.5))
         self.w_output_consistency = float(fw.get("w_output_consistency", 0.5))
+
+        # ----- paired-flow self-distillation (train_variant=paired_flow_sd) -----
+        sd_cfg = fw.get("self_distillation", {}) or {}
+        self.sd_weight = _self_distillation_weight(self.train_variant, sd_cfg)
+        # One forward over [clean; perturbed] instead of two: identical parameters by
+        # construction, one compiled graph invocation, one output-buffer lifetime.
+        self.sd_joint_batch = bool(sd_cfg.get("joint_batch", True))
+        self._sd_real_dim_override = sd_cfg.get("real_action_dim", None)
+        self._sd_real_dim_cache = _UNSET
+        self.sd_calib_steps = int(sd_cfg.get("calibrate_grad_ratio_steps", 0))
+        self._sd_calib_left = self.sd_calib_steps
+        self._sd_calib_disabled = False
+        self._pfsd_steps = 0
+        if self.train_variant == "paired_flow_sd":
+            logger.info(
+                f"[PI05Intent] paired_flow_sd: weight = {self.sd_weight}, "
+                f"joint_batch = {self.sd_joint_batch}, "
+                f"grad-ratio calibration steps = {self.sd_calib_steps}"
+            )
+        elif self.train_variant == "output_consistency":
+            logger.warning(
+                "[PI05Intent] train_variant=output_consistency evaluates the clean branch under "
+                "torch.no_grad(), so its flow-matching term contributes no gradient and the "
+                "clean branch never trains. This is the historical variant kept for "
+                "reproducibility; train_variant=paired_flow_sd is the corrected objective "
+                "(docs/PAIRED_FLOW_SD.md)."
+            )
 
         # ----- evidence locus: last N shared Gemma layers -----
         ecsd_cfg = fw.get("ecsd", {}) or {}
@@ -605,6 +672,202 @@ class PI05Intent(PI05):
             "output_consistency_loss": loss_out.detach(),
         }
 
+    # --------------------------------------------------- paired flow + distill
+    def _resolve_sd_real_dim(self) -> int | None:
+        """How many of the head's channels are robot action rather than zero padding.
+
+        pi0.5 pads LIBERO's 7-dim action into a 32-wide head. The padded channels have
+        the target ``noise - 0 = noise``, which is a function of the flow state alone and
+        is therefore *identical across views by construction* -- a consistency term over
+        them measures nothing about robustness and rescales the loss by 32/7. The
+        distillation is restricted to the real channels; the flow-matching term keeps
+        the upstream convention (all 32, padded ones included) so ``fm_clean`` /
+        ``fm_perturbed`` stay comparable with the ``base`` variant.
+        """
+        if self._sd_real_dim_cache is not _UNSET:
+            return self._sd_real_dim_cache
+        if self._sd_real_dim_override is not None:
+            dim = int(self._sd_real_dim_override)
+            source = "framework.self_distillation.real_action_dim"
+        else:
+            dim = self.output_action_dim()
+            source = "the data mix's action_keys"
+        if dim is not None and not 1 <= dim <= int(self.action_dim):
+            raise ValueError(
+                f"real action width {dim} (from {source}) is outside [1, {self.action_dim}]."
+            )
+        if dim is None or dim == int(self.action_dim):
+            logger.warning(
+                "[PI05Intent] could not isolate the real action channels (from %s); the "
+                "consistency term will cover all %d head channels, including the zero "
+                "padding where the target is view-independent noise.",
+                source, self.action_dim,
+            )
+            dim = None
+        else:
+            logger.info(
+                f"[PI05Intent] consistency term restricted to the first {dim} of "
+                f"{self.action_dim} action channels (from {source})."
+            )
+        self._sd_real_dim_cache = dim
+        return dim
+
+    @staticmethod
+    def _assert_same_actions(clean: torch.Tensor, pert: torch.Tensor) -> None:
+        if clean.shape != pert.shape or not torch.equal(clean, pert):
+            raise RuntimeError(
+                "Perturbation must never change action labels, but the paired branches "
+                f"carry different action chunks ({tuple(clean.shape)} vs {tuple(pert.shape)})."
+            )
+
+    def _distill_grad_ratio(self, fm: torch.Tensor, distill: torch.Tensor):
+        """``||d distill / d W_out|| / ||d fm / d W_out||``, used to size the weight.
+
+        Only the action output projection is probed: it is the last tensor both terms
+        depend on and it is 1024x32, so two extra graph traversals are cheap enough to
+        run for a few dozen steps. A full second backward would double step time and
+        make the calibration run unrepresentative of the real one.
+        """
+        weight = getattr(getattr(self.action_head, "action_out_proj", None), "weight", None)
+        if weight is None or not weight.requires_grad:
+            return None
+        try:
+            g_distill = torch.autograd.grad(distill, weight, retain_graph=True, allow_unused=True)[0]
+            g_fm = torch.autograd.grad(fm, weight, retain_graph=True, allow_unused=True)[0]
+        except RuntimeError as exc:  # sharded params, no graph, ...
+            logger.warning(f"[PI05Intent] gradient-ratio probe disabled: {exc}")
+            self._sd_calib_disabled = True
+            return None
+        if g_distill is None or g_fm is None:
+            return None
+        return (g_distill.float().norm() / g_fm.float().norm().clamp_min(1e-12)).detach()
+
+    def _forward_paired_flow_sd(self, examples: Sequence[dict]) -> Dict[str, torch.Tensor]:
+        """Dual-view flow matching + one-sided action-flow self-distillation.
+
+        Both branches carry the same physical state, expert action chunk, flow noise and
+        flow time; they differ only in the observation. Both are evaluated by the same
+        parameters *with* an autograd graph, so each branch's flow-matching term trains
+        the policy (this is the difference from ``output_consistency``).
+
+        ``L = 0.5*(FM_clean + FM_perturbed) + weight * ||P(v_p) - sg(P(v_c))||^2``
+
+        The consistency term is one-sided and acts only on the real action channels.
+        Note what it can and cannot do: at the joint optimum ``v_c = v_p = u`` both terms
+        vanish, so the objective does not change *what* the policy fits, only the path it
+        takes there -- the claim that it helps is an optimisation claim, not a loss-value
+        claim (docs/PAIRED_FLOW_SD.md).
+        """
+        clean_examples = list(examples)
+        pert_examples = self._perturb_examples(clean_examples)
+        if len(pert_examples) != len(clean_examples):
+            raise RuntimeError("Perturbation must be 1:1 with the batch.")
+        n = len(clean_examples)
+
+        if self.sd_joint_batch:
+            observation, actions_all = self._prepare_batch(clean_examples + pert_examples)
+            actions_clean, actions_pert = actions_all[:n], actions_all[n:]
+            self._assert_same_actions(actions_clean, actions_pert)
+            noise, time = self._sample_shared_flow(actions_clean)
+            _, velocity_all, _ = self._policy_forward(
+                self.vlm,
+                self.action_head,
+                observation,
+                actions_all,
+                torch.cat([noise, noise], dim=0),
+                torch.cat([time, time], dim=0),
+                frozenset(),
+            )
+            v_clean, v_pert = velocity_all[:n], velocity_all[n:]
+        else:
+            observation_clean, actions_clean = self._prepare_batch(clean_examples)
+            observation_pert, actions_pert = self._prepare_batch(pert_examples)
+            self._assert_same_actions(actions_clean, actions_pert)
+            noise, time = self._sample_shared_flow(actions_clean)
+            _, v_clean, _ = self._policy_forward(
+                self.vlm, self.action_head, observation_clean, actions_clean, noise, time, frozenset()
+            )
+            _, v_pert, _ = self._policy_forward(
+                self.vlm, self.action_head, observation_pert, actions_pert, noise, time, frozenset()
+            )
+
+        # Same (noise, time) the forwards used, so this is the target they regressed
+        # against; taken from the head rather than re-derived here.
+        _, u_t, _, _ = self.action_head.prepare_flow_targets(actions_clean, noise=noise, time=time)
+        fm_clean = F.mse_loss(u_t, v_clean, reduction="none").mean()
+        fm_perturbed = F.mse_loss(u_t, v_pert, reduction="none").mean()
+        fm = 0.5 * (fm_clean + fm_perturbed)
+
+        dim = self._resolve_sd_real_dim()
+        real = slice(None, dim)
+        v_clean_act, v_pert_act, u_act = v_clean[..., real], v_pert[..., real], u_t[..., real]
+        # fp32 on both sides: decode_action_velocity already casts up from bf16, and the
+        # gap is small, so nothing here may be re-cast down by autocast.
+        distill = F.mse_loss(
+            v_pert_act.float(), v_clean_act.detach().float(), reduction="none"
+        ).mean()
+
+        total = fm + self.sd_weight * distill
+        zero = total.detach().new_zeros(())
+        with torch.no_grad():
+            err_clean = (v_clean_act.float() - u_act.float()).pow(2).mean(dim=(1, 2))
+            err_perturbed = (v_pert_act.float() - u_act.float()).pow(2).mean(dim=(1, 2))
+            flow_gap = (v_pert_act.float() - v_clean_act.float()).pow(2).mean()
+            # The term only helps while the clean branch is the more accurate one: with a
+            # stop-gradient target, the perturbed branch's stationary point is
+            # (u + weight*v_c)/(1+weight), so a worse clean branch is a worse teacher.
+            clean_is_better = (err_clean < err_perturbed).float().mean()
+
+        metrics = {
+            "loss": total,
+            "action_loss": fm.detach(),
+            "fm_clean": fm_clean.detach(),
+            "fm_perturbed": fm_perturbed.detach(),
+            "distill_loss": distill.detach(),
+            "distill_weight": total.detach().new_tensor(self.sd_weight),
+            "flow_gap": flow_gap,
+            "clean_is_better_frac": clean_is_better,
+            "perturb_effective_rate": total.detach().new_tensor(
+                self.perturb_sampler.effective_perturbation_rate
+            ),
+            # Zero here means the language axis is training nothing, whatever the config
+            # claims -- see PairedPerturbationSampler.language_perturbation_rate.
+            "perturb_language_rate": total.detach().new_tensor(
+                self.perturb_sampler.language_perturbation_rate
+            ),
+            "action_loss_teacher": zero,
+            "output_consistency_loss": zero,
+        }
+        if self._pfsd_steps == 0:
+            logger.info(
+                f"[pfsd] first forward: training={self.training} calib_left={self._sd_calib_left} "
+                f"weight={self.sd_weight} real_dim={dim} joint_batch={self.sd_joint_batch}"
+            )
+        if self._sd_calib_left > 0 and not self._sd_calib_disabled:
+            self._sd_calib_left -= 1
+            ratio = self._distill_grad_ratio(fm, distill)
+            if ratio is not None:
+                metrics["distill_grad_ratio"] = ratio
+                # Console, not only wandb: the weight calibration has to be readable
+                # from the job log, and wandb runs offline in this setup.
+                logger.info(
+                    f"[pfsd] calib {self.sd_calib_steps - self._sd_calib_left}"
+                    f"/{self.sd_calib_steps} distill_grad_ratio={float(ratio):.4f}"
+                    f" -> weight={self.sd_weight}"
+                    + (f" (weight for a 15% share = {0.15 / max(float(ratio), 1e-9):.4f})"
+                       if self.sd_weight == 0 else "")
+                )
+        self._pfsd_steps += 1
+        if self._pfsd_steps % 100 == 0:
+            logger.info(
+                f"[pfsd] step {self._pfsd_steps}: fm_clean={float(fm_clean):.4f} "
+                f"fm_pert={float(fm_perturbed):.4f} flow_gap={float(flow_gap):.4f} "
+                f"sd={float(distill):.4f} clean_better={float(clean_is_better):.3f} "
+                f"eff_pert={float(self.perturb_sampler.effective_perturbation_rate):.3f} "
+                f"lang_pert={float(self.perturb_sampler.language_perturbation_rate):.3f}"
+            )
+        return metrics
+
     def _forward_ecsd(self, examples) -> Dict[str, torch.Tensor]:
         """Evidence-coupled self-distillation on action-expert states."""
         assert self.ecsd_teacher is not None, "ecsd variant requires the EMA teacher."
@@ -709,6 +972,8 @@ class PI05Intent(PI05):
             return self._forward_single(examples, perturb=True)
         if self.train_variant == "output_consistency":
             return self._forward_output_consistency(examples)
+        if self.train_variant == "paired_flow_sd":
+            return self._forward_paired_flow_sd(examples)
         return self._forward_ecsd(examples)
 
     # --------------------------------------------------------------------- EMA
