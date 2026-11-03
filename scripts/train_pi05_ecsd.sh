@@ -53,7 +53,7 @@ DATA_ROOT=${DATA_ROOT:-playground/Datasets/LEROBOT_LIBERO_DATA}
 # fetch (see docs/PI05.md), which is what made the loader print "[Errno 12] Cannot
 # allocate memory". Leave unset to train straight from the mp4s.
 export FRAME_ROOT=${FRAME_ROOT:-}
-PARAPHRASE_BANK=${PARAPHRASE_BANK:-RIDE_VLA/data/processed_instructions.json}
+PARAPHRASE_BANK=${PARAPHRASE_BANK:-RIDE_VLA/data/processed_instructions_verified.json}
 RUN_ROOT_DIR=${RUN_ROOT_DIR:-playground/Checkpoints}
 
 # Effective global batch is NUM_GPUS * BATCH. Both the step count and the batch size

@@ -64,7 +64,13 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "jpeg": {"mild": [85, 95], "moderate": [70, 85]},
     },
     "combined": {"appearance_prob": 0.60, "sensor_prob": 0.40},
-    "language": {"verified_only": True, "allow_legacy_unverified": False},
+    # ``require_verified``: refuse to start when the config asks for language
+    # perturbations but the bank resolves to nothing. Redistribution keeps the realised
+    # perturbation rate at 1.0 in that case, so the run looks healthy while the language
+    # axis trains nothing -- which is exactly what happened to 45% of the 30k ECSD samples.
+    # A warning is not enough; this is a startup error.
+    "language": {"verified_only": True, "allow_legacy_unverified": False,
+                 "require_verified": True},
     # Level-1 (physical state) perturbations are *not* an image transform: they
     # require re-executing a trajectory in MuJoCo and re-recording the action labels,
     # so they live in a demo generator, not here.  Accepted in config only so a run
@@ -319,6 +325,18 @@ class PairedPerturbationSampler:
                 "consistency target, two forwards. Set clean: 0.0 unless reproducing an "
                 "older run.",
                 float(cfg["category_probs"]["clean"]),
+            )
+        wants_language = float(cfg["category_probs"].get("language", 0.0)) > 0
+        if wants_language and bool(lang_cfg["require_verified"]) and self.bank.count == 0:
+            raise ValueError(
+                f"perturbation.category_probs.language = {float(cfg['category_probs']['language'])} "
+                f"but the paraphrase bank at {paraphrase_bank!r} yields 0 usable rewrites. "
+                "The run would train no language robustness while reporting a 100% "
+                "perturbation rate, because the unrealisable mass is redistributed onto the "
+                "visual categories. Point framework.paraphrase_bank at a reviewed bank "
+                "(tools/generate_verified_paraphrases.py), or set "
+                "perturbation.language.require_verified: false to accept a dead axis "
+                "deliberately."
             )
         if self.bank.count == 0 and (cfg["category_probs"]["language"] or cfg["category_probs"]["combined"]):
             LOG.warning(

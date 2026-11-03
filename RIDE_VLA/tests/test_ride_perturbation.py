@@ -78,7 +78,7 @@ def test_language_without_verified_bank_redistributes_to_a_real_perturbation():
         force_category('language', probs={
             'clean': 0.0, 'appearance': 0.25, 'sensor': 0.25,
             'language': 0.5, 'combined': 0.0,
-        }), paraphrase_bank={'x':['y']})
+        }, language={'require_verified': False}), paraphrase_bank={'x':['y']})
     for _ in range(20):
         out = s.sample([img(2)], 'x')
         assert out.metadata['sampled_category'] in {'appearance', 'sensor'}
@@ -92,7 +92,8 @@ def test_language_without_verified_bank_records_realized_clean():
     # Legacy path, kept reproducible: with realisable_sampling off the language mass is
     # drawn anyway and the identity fallback is recorded honestly.
     s = mod.PairedPerturbationSampler(
-        force_category('language', realisable_sampling=False), paraphrase_bank={'x':['y']})
+        force_category('language', realisable_sampling=False,
+                       language={'require_verified': False}), paraphrase_bank={'x':['y']})
     out = s.sample([img(2)], 'x')
     assert out.metadata['sampled_category'] == 'language'
     assert out.metadata['effective_category'] == 'clean'
@@ -101,7 +102,7 @@ def test_language_without_verified_bank_records_realized_clean():
 
 
 def test_identity_is_never_the_default_draw():
-    s = mod.PairedPerturbationSampler({'seed': 5})
+    s = mod.PairedPerturbationSampler({'seed': 5, 'language': {'require_verified': False}})
     for _ in range(500):
         out = s.sample([img(2)], 'Move cup.')
         assert out.metadata['effective_category'] != 'clean'
@@ -181,7 +182,7 @@ def test_empirical_category_rates():
 def test_empirical_category_rates_without_bank():
     # ...and without one the language mass moves to the visual categories, so the
     # realised rate is still 1.0 instead of the 20% identity draw the old sampler made.
-    s = mod.PairedPerturbationSampler({'seed':123})
+    s = mod.PairedPerturbationSampler({'seed':123, 'language': {'require_verified': False}})
     observed = Counter()
     base = img(2)
     for _ in range(2000):
@@ -220,6 +221,18 @@ def test_language_perturbation_rate_exposes_an_unusable_bank():
     for _ in range(10):
         good.sample([img(1)], 'Move cup.')
     assert good.language_perturbation_rate == 1.0
+
+
+def test_dead_language_axis_is_a_startup_error():
+    """The 45% identity-pair bug: a config that asks for language, and a bank that is empty.
+
+    Redistribution keeps the realised perturbation rate at 1.0, so nothing downstream can
+    see the loss. A warning was what got ignored for 30k steps, so this refuses to start.
+    """
+    with pytest.raises(ValueError, match="yields 0 usable rewrites"):
+        mod.PairedPerturbationSampler({'seed': 0}, paraphrase_bank={'Move cup.': ['Shift the cup.']})
+    # Deliberate opt-out still works, for reproducing the old behaviour.
+    mod.PairedPerturbationSampler({'seed': 0, 'language': {'require_verified': False}})
 
 
 def test_unimplemented_categories_fail_loudly():
