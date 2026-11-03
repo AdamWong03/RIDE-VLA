@@ -47,8 +47,19 @@ cache/
 *.tar.gz
 *.zip
 
-# Local perturbation candidate banks (commit only reviewed samples intentionally)
-RIDE_VLA/data/processed_instructions*.json
+# Perturbation candidate banks ARE versioned (both files, ~60 KB total).
+#
+# They used to be ignored here "commit only reviewed samples intentionally", and that is
+# exactly how the language axis died without anyone noticing: the only bank the training
+# config pointed at was the legacy string-only `processed_instructions.json`, which
+# `verified_only: true` rejects wholesale (0 of 400 candidates). Every language draw became
+# an identity pair -- 54,071 of 120,000 samples in the 30k ECSD runs -- and nothing in the
+# log said so. An input the config depends on has to be in the repo, so the diff that
+# changes it is reviewable.
+#
+#   processed_instructions.json           legacy candidates, input to the generator
+#   processed_instructions_verified.json  generated + guard-checked + LLM-adjudicated,
+#                                        this is what `framework.paraphrase_bank` points at
 
 # mise machine-local env (see mise.local.toml)
 mise.local.toml
