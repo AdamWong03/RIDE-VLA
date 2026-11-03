@@ -283,16 +283,25 @@ only the download is per-suite.
 Reproduce:
 
 ```bash
-bash scripts/cluster_train_pi05_pfsd.sh calibrate                     # 8x H800, 200 steps
-SD_WEIGHT=<target/ratio> bash scripts/cluster_train_pi05_pfsd.sh run  # 8x H800, 30k steps
-SD_WEIGHT=0              bash scripts/cluster_train_pi05_pfsd.sh run  # paired-FM control
+# 8x H800, 200 steps, measures distill_grad_ratio
+bash scripts/cluster_train_pi05_pfsd.sh calibrate
+
+# 8x H800, 30k steps.  sd_weight = 0.15 / distill_grad_ratio
+bash scripts/cluster_train_pi05_pfsd.sh run --sd-weight 1.0 --run-id pfsd_w1.0
+
+# paired-FM control: same sampler, same joint batch, no consistency term
+bash scripts/cluster_train_pi05_pfsd.sh run --sd-weight 0 --run-id pfsd_w0
 ```
+
+The arm being launched is a flag rather than an inherited `SD_WEIGHT`, so it appears in
+the job log and in `ps` instead of depending on what the submitting shell happened to
+export. Measured 8xH800 step time is 0.53 s at batch 4 (from the 30k ECSD run's
+checkpoint timestamps), so one 30k arm is ~3-4 h and both arms fit in one night.
 
 **A re-run of an existing `run_id` is a silent no-op.** `trainer.is_resume: true` means a
 run directory that already holds a step-N checkpoint resumes at step N; with
 `max_train_steps: N` the loop body never executes, the job exits 0, and nothing in the
-log says so. Use a fresh `run_id` per attempt (the wrapper derives one from `SD_WEIGHT`),
-or pass `--trainer.is_resume false`.
+log says so. Pass a fresh `--run-id` per attempt, or `-- --trainer.is_resume false`.
 
 Hold **samples**, not steps: `8 GPUs x 4 x 30000 = 0.96M`, the same budget as the ECSD
 arms. The joint batch doubles activations per step, so if batch 4 does not fit, halve it
