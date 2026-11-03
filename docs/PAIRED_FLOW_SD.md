@@ -1,0 +1,335 @@
+# Paired-flow self-distillation: dual-view FM + one-sided action-flow SD
+
+Status: **implemented, unit-tested, not yet trained.** No closed-loop number exists for
+this arm. The previous two arms are recorded — 98.20% LIBERO / 86.84% LIBERO-plus
+(`ecsd`, hidden state) and 86.39% LIBERO-plus (`ecsd` v2, visual attention, -0.45,
+McNemar p = 0.072) — and they are references, not a baseline this method may be
+credited against.
+
+Reference config: `configs/libero_pi05_paired_flow_sd.yaml`
+Code: `ride_vla/frameworks/pi05_intent.py` (`train_variant: paired_flow_sd`)
+Tests: `RIDE_VLA/tests/test_paired_flow_sd.py`, `RIDE_VLA/tests/test_ride_perturbation.py`
+Baseline to compare against: **published** π₀.₅ / LIBERO-Plus numbers, not an in-repo
+run (none exists). State the provenance of every number in the final table.
+
+## 1. The single change
+
+Two views of the *same* physical state and the *same* expert action chunk, evaluated by
+the same parameters, both with an autograd graph:
+
+```
+L = 0.5 * ( FM(v_clean, u) + FM(v_perturbed, u) )        # both branches train
+  + weight * || P(v_perturbed) - sg[P(v_clean)] ||^2     # one-sided, real dims only
+```
+
+`P` selects the real robot-action channels (7 for `openpi_libero_all`) out of the head's
+32. `u = noise - action` is the shared flow target. No teacher copy, no EMA, no new
+parameters, no extra inference step.
+
+Three things are frozen:
+
+* **No EMA teacher.** `ecsd_teacher`, `update_ema()`, `teacher_ready`, `ecsd_ema_step`
+  are not created on this path. The "teacher" is the same policy at the same step.
+* **No representation target.** No hidden state, visual-attention mass, cosine, InfoNCE,
+  feature MSE, gate, or auxiliary head. The distilled object is the action velocity.
+* **No third loss term.**
+
+## 2. What it fixes in the previous variant
+
+`train_variant: output_consistency` already had the shape `clean + perturbed velocity
+MSE`, but its clean forward runs under `torch.no_grad()` and its clean flow-matching
+term is then multiplied by a weight and added:
+
+```python
+with torch.no_grad():
+    loss_act_clean, v_clean, _ = self._policy_forward(...)   # no graph
+total = w_student * loss_act_pert + w_teacher * loss_act_clean + w_oc * loss_out
+```
+
+`loss_act_clean` is a constant, so that term contributes **zero gradient**: the clean
+branch never trained. The claim "both views keep real action supervision" was not true
+of the code. `test_output_consistency_does_not_train_the_clean_branch` pins the
+difference on a toy with a closed-form gradient (4.0 vs 5.0), and the variant now logs a
+warning when selected. It is kept, unchanged, so the old runs stay reproducible.
+
+## 3. What the loss can and cannot do
+
+Ignoring the stop-gradient, the two flow-matching terms decompose exactly:
+
+```
+0.5*(|v_c-u|^2 + |v_p-u|^2) = |(v_c+v_p)/2 - u|^2 + 0.25*|v_c-v_p|^2
+```
+
+so paired FM already contains a **symmetric** consistency pull of weight 0.25. The extra
+term is not "more of the same". With `sg` on the clean side, the objective is not the
+gradient of any potential, and the perturbed branch's stationary point becomes
+
+```
+v_p* = (u + weight * v_c) / (1 + weight)
+```
+
+Three consequences, all of which have to be stated in any write-up:
+
+1. **The fixed point is unchanged.** At `v_c = v_p = u` both terms vanish, so this
+   objective does not change *what* the policy fits — only the path it takes there. The
+   claim that it helps is an optimisation/inductive-bias claim, and it can only be
+   settled by closed-loop numbers, never by a lower training loss.
+2. **It is a target blend.** The perturbed branch is pulled toward the clean branch's
+   prediction. That is useful exactly while the clean branch is the more accurate one,
+   and harmful when it is not. `clean_is_better_frac` measures this per batch
+   (`P(err_clean < err_pert)`); it is the diagnostic the old reliability gate was
+   implicitly doing, kept as a **log only** — no gating.
+3. **The weight's effective strength decays.** The pull scales with `|v_p - v_c|`, which
+   shrinks as the branches agree. A fixed `weight` is therefore strong early and weak
+   late. `flow_gap` must be logged next to the ablation or "SD made no difference" and
+   "SD saturated in the first 2k steps" are indistinguishable.
+
+## 4. Calibration of `weight`
+
+`weight: null` is refused at construction. `0.0` is the documented way to run the
+paired-FM arm (the ablation control).
+
+```bash
+bash scripts/cluster_train_pi05_pfsd.sh calibrate      # 200 steps at weight 0
+```
+
+`distill_grad_ratio` is `||d SD / d W_out|| / ||d FM / d W_out||` measured **at
+weight 1**, so the weight giving the consistency term a `target` share of the FM
+gradient is
+
+```
+weight = target / distill_grad_ratio,   target ~ 0.1-0.2
+```
+
+not `target * ratio` — the ratio is already normalised by FM. Measured on 1×A6000,
+batch 1, VLM frozen: **0.018-0.022**, i.e. weight ≈ 7-8 for a 15% share. A frozen
+backbone removes most of the gradient paths, so re-measure with the VLM unfrozen; the
+job log prints the reading on every calibration step:
+
+```
+[pfsd] calib 200/200 distill_grad_ratio=0.0177 -> weight=0.0 (weight for a 15% share = 8.4865)
+```
+
+The probe is `||d SD / d W_out|| / ||d FM / d W_out||` on the action output projection
+only: it is the last tensor both terms depend on and it is 1024x32, so two extra graph
+traversals cost nothing. A full second backward would double step time and make the
+calibration run unrepresentative of the real one.
+
+**Do not reuse ECSD's 0.5.** That number was sized against a cosine *evidence* loss; a
+velocity MSE has a different scale entirely.
+
+## 5. Invariants (each has a test)
+
+1. **Both branches train.** `FM_clean` and `FM_perturbed` both reach `backward()`.
+   Verified by the closed-form gradient (`5.0` for dual-view FM vs `4.0` when the clean
+   branch is detached).
+2. **The consistency term is one-sided.** Gradient `5 + 2*lam*(v_p-v_c)*x_p`, not
+   `5 + 2*lam*(v_p-v_c)*(x_p-x_c)`: `5.4` vs `5.2` on the toy. This is why the loss
+   *value* derivative and the gradient disagree, and why the term is not a potential.
+3. **Real channels only.** The padded channels' target is `noise - 0 = noise`, a function
+   of the flow state alone, i.e. **identical across views by construction**. Including
+   them would add a large trivially satisfied term and rescale the loss by 32/7. The
+   flow-matching term keeps the upstream convention (all 32, so `fm_clean` /
+   `fm_perturbed` stay comparable with `base`).
+4. **One flow draw.** `noise` and `time` are sampled once per step and duplicated across
+   the joint batch; the two branches never see different `(epsilon, t)`.
+5. **Action labels are never perturbed.** `_assert_same_actions` raises otherwise.
+6. **fp32 on the distilled difference.** `decode_action_velocity` already casts up from
+   bf16; nothing here may re-cast down. Note the floor: both velocities are
+   bf16-rounded, so a `flow_gap` below ~1e-3 relative is not resolvable — do not tune
+   against it.
+
+## 6. Observation perturbations
+
+`perturbation.category_probs` no longer draws `clean`. Every paired step already has a
+clean branch, so an identity "perturbation" is a zero consistency target that still pays
+a second forward.
+
+`realisable_sampling: true` (new default) samples from the categories that can actually
+be built for *this* sample, instead of drawing `language` and silently degrading to an
+identity pair when the instruction has no verified paraphrase.
+
+That distinction is not cosmetic. `RIDE_VLA/data/processed_instructions.json` is the
+legacy string-only bank, and `verified_only: true` accepts **0** of its candidates:
+
+```
+$ python -c "...VerifiedParaphraseBank('RIDE_VLA/data/processed_instructions.json')..."
+bank entries: 0
+```
+
+The 30k ECSD runs recorded `fallback/no_verified_paraphrase = 54,071 of 120,000` samples
+(45.1%) — every language draw, plus `combined`'s language half, became an identity pair.
+**The language-robustness axis was never trained**, and nothing in the log said so,
+because the nominal perturbation rate was 100% and the consistency loss was simply
+comparing the model with itself.
+
+Two metrics now make that impossible to miss:
+
+| metric | what it means |
+|---|---|
+| `perturb_effective_rate` | fraction of pairs that differ from their clean branch at all |
+| `perturb_language_rate` | fraction of language-intending draws that actually rewrote the text |
+
+With redistribution the first stays 1.0 even when the bank is empty, so only the second
+reveals a dead language axis. Fixing it needs a review pass, not a config flag:
+
+```
+python RIDE_VLA/data/prepare_verified_paraphrases.py \
+    RIDE_VLA/data/processed_instructions.json \
+    RIDE_VLA/data/processed_instructions_verified.json
+# set "verified": true on the task-equivalent rewrites, then point
+# framework.paraphrase_bank at the result
+```
+
+`camera`, `lighting`, `background` and `texture` are declared at probability 0.0 and
+**raise if enabled**: they need a MuJoCo re-render of the same physical state, which is
+gated on the LeRobot-frame → original-state index (§8).
+
+## 7. Physical-state perturbations (Level 1) are not in this module
+
+Robot-init and object-layout perturbations produce a **new physical state with new
+action labels**, so they are not an observation transform and cannot live in
+`PairedPerturbationSampler`. `perturbation.physical_state.robot_init: true` raises.
+
+The rule that matters: **the two branches of a pair must share one physical state and one
+action chunk.** Actions are never distilled across different physical states — that is
+the failure mode the whole design exists to avoid, and it would teach the policy that a
+new state should reproduce the old action.
+
+## 8. Known gaps, in dependency order
+
+1. **Plain π₀.₅ SFT baseline**: taken from published results, not run here. Whatever
+   number is used must be quoted with its training data and protocol; the in-repo
+   `98.20% / 86.84%` belongs to an *ECSD* arm, not to a vanilla π₀.₅.
+2. **Language bank review**: without it, `language` and `combined` train nothing (§6).
+3. **Level-1 trajectory generation** (`robot_init`, `object_layout`): needs a
+   LeRobot-frame → original MuJoCo state index. The alignment must be *checked*, and
+   checked on high-motion frames — on a near-static opening frame an off-by-one passes
+   any threshold. LIBERO's `check_success` is a predicate test and can be satisfied by
+   the wrong object, so "success" also needs "the intended object was manipulated".
+
+### 8.1 Where the training frames actually come from
+
+The LeRobot data in `playground/Datasets/LEROBOT_LIBERO_DATA` is not a conversion of the
+official `libero_*_no_noops.hdf5`. The chain is:
+
+```
+LIBERO demo files
+  -> OpenVLA regenerate_libero_dataset.py     (256x256, zero-valued no-op actions dropped)
+  -> openvla/modified_libero_rlds             (RLDS)
+  -> physical-intelligence/libero             (LeRobot v2.0, 1693 episodes / 273,465 frames)
+  -> LEROBOT_LIBERO_DATA/*_no_noops_1.0.0_lerobot
+```
+
+273,465 frames is exactly the number in `configs/libero_pi05_ecsd.yaml`, which is what
+pins this chain. Two consequences:
+
+* `observation.state` is **float32[8]** (end-effector pose + gripper). The object poses
+  and joint velocities exist only in the HDF5 `states` row, which is
+  `sim.get_state().flatten()`. Nothing in the LeRobot dataset can restore a simulator.
+* The 256×256 resolution and the no-op removal are OpenVLA's, not LIBERO's, so the
+  *upstream of the upstream* is what has to be matched, not the official release.
+
+Neither hub hosts the official one-file-per-suite `libero_*_no_noops.hdf5`:
+
+| hub | what it has | usable? |
+|---|---|---|
+| ModelScope `liyixuan2026/libero_hdf5` | per-task HDF5, 128×128, **with** no-ops, empty `env_args` | no — different generation (89.2 vs 121.6 mean frames/episode) |
+| ModelScope `a11111ad/openvla_modified_libero_rlds` | RLDS only | no — no MuJoCo state |
+| HF `clip-rt/modified_libero_hdf5` | **per-task HDF5, 256×256, no-ops removed** | **yes — this is the source** |
+| HF `yifengzhu-hf/LIBERO-datasets` | per-task HDF5, 128×128, with no-ops | no — same as ModelScope |
+
+`clip-rt/modified_libero_hdf5` documents itself as the output of OpenVLA's
+`regenerate_libero_dataset.py`, i.e. the immediate parent of our frames. It is per task
+(~1.6-3.7 GB each, images included), so `resolve_hdf5_path` supports both layouts and the
+per-task one is preferred when present. Only the tasks actually needed have to be fetched.
+
+### 8.2 Measured: the mapping is `frame t ↔ states[t]`
+
+`tools/verify_libero_state_alignment.py`, task `put the cream cheese in the bowl`
+(39 demos / 40 LeRobot episodes), `libero_goal_no_noops`:
+
+| gate | question | result |
+|---|---|---|
+| 1 · pairing | which demo is which episode | 36/39 match an episode by frame count; 3 demos have no length twin |
+| 2 · frame↔state | is LeRobot frame `t` the same moment as `states[t]` | **5/5 aligned, offset 0**, contrast 1.91-2.28, residual MAE 2.57-2.90 |
+| 3 · renderer | does this MuJoCo reproduce the recorded view | re-render MAE 3.34-4.22, `state_dim` 79 == HDF5 width |
+
+So: **`frame t ↔ states[t]`, no offset, and the LeRobot frames are the 180°-rotated
+renders** — the same `[::-1, ::-1]` the eval harness applies. Gate 2's residual (~2.6/255
+≈ 1%) is the RLDS/LeRobot video re-encode, not misalignment.
+
+Two things this measurement changed:
+
+* **Length pairing alone is not a check.** On its own it paired 4 demos and got 3 of them
+  wrong: several demos share a frame count with two or three episodes, so a greedy match
+  picks arbitrarily. The wrong picks score MAE ≈ 11 against the HDF5's own frames; the
+  right ones score ≈ 2.6. A factor of four — decisive, but only if someone looks. The tool
+  therefore narrows by length and decides by pixels (`--pair-by pixels`, the default).
+* **The HDF5 carries its own frames**, so gate 2 needs no simulator at all: it compares
+  `obs/agentview_rgb[t]` against the LeRobot frame. Gate 3 (MuJoCo) only has to prove the
+  renderer reproduces a view it did not record — which is exactly what camera/lighting
+  perturbation depends on.
+
+Unverified so far: the other three suites, and the wrist camera. The machinery is generic;
+only the download is per-suite.
+4. **Camera / lighting / background / texture** (Level 2, re-render): same index, plus
+   an EGL context per rendering process.
+5. **Data-layer migration**: `_perturb_examples` still runs inside `forward()` on PIL
+   images. It should move to the dataset/online generator so the model only optimises.
+
+## 9. Budget
+
+Reproduce:
+
+```bash
+bash scripts/cluster_train_pi05_pfsd.sh calibrate                     # 8x H800, 200 steps
+SD_WEIGHT=<target/ratio> bash scripts/cluster_train_pi05_pfsd.sh run  # 8x H800, 30k steps
+SD_WEIGHT=0              bash scripts/cluster_train_pi05_pfsd.sh run  # paired-FM control
+```
+
+**A re-run of an existing `run_id` is a silent no-op.** `trainer.is_resume: true` means a
+run directory that already holds a step-N checkpoint resumes at step N; with
+`max_train_steps: N` the loop body never executes, the job exits 0, and nothing in the
+log says so. Use a fresh `run_id` per attempt (the wrapper derives one from `SD_WEIGHT`),
+or pass `--trainer.is_resume false`.
+
+Hold **samples**, not steps: `8 GPUs x 4 x 30000 = 0.96M`, the same budget as the ECSD
+arms. The joint batch doubles activations per step, so if batch 4 does not fit, halve it
+**and** double `max_train_steps` (8 x 2 x 60000) — otherwise the new arm is compared
+against the old one on half the data.
+
+Before any Level-1/Level-2 data work, the state index has to be proven, not assumed:
+
+```bash
+export LIBERO_HOME=... MUJOCO_GL=egl
+export PYTHONPATH="$LIBERO_HOME" LIBERO_CONFIG_PATH="$LIBERO_HOME/libero"
+
+python tools/verify_libero_state_alignment.py \
+    --hdf5-root    "$LIBERO_HOME/libero/libero/datasets" \
+    --lerobot-root "$DATA_ROOT/libero_goal_no_noops_1.0.0_lerobot" \
+    --task "put the cream cheese in the bowl" --episodes 5 --frames 10
+```
+
+`--offsets` must be passed as `--offsets=-2..2` (a leading `-` reads as a flag). It exits
+0 only when the mapping is *pinned down*, 2 when the window carries no discriminating
+power (not a pass), 1 when it contradicts, 3 when an input is missing.
+
+Before the first real run, check that these three lines are present in the log:
+
+```
+[PI05Intent] consistency term restricted to the first 7 of 32 action channels
+[PI05Intent] paired_flow_sd: weight = ..., joint_batch = True, ...
+perturb_effective_rate: 1.0000   perturb_language_rate: <not 0 if language is enabled>
+```
+
+## 10. What this does not claim
+
+* It does **not** claim to be the first dual-view flow-velocity consistency method
+  (cross-view action consistency work predates it). The claim under test is narrower:
+  online perturbation construction + valid action labels + physical-state expansion,
+  integrated in one training pass.
+* It does **not** claim a lower training loss means a better policy (§3.1).
+* It does **not** claim the ECSD null results were caused by the EMA teacher. The 45%
+  identity-pair rate (§6) is at least as good an explanation, and it is testable: this
+  arm with a reviewed bank is the first run in which the language axis is live at all.
