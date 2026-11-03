@@ -25,13 +25,29 @@ from PIL import Image, ImageEnhance, ImageFilter
 LOG = logging.getLogger(__name__)
 
 DEFAULT_CONFIG: dict[str, Any] = {
+    # A ``clean`` draw is a wasted pair: every paired training step already carries a
+    # clean branch, so an identity "perturbation" contributes a zero consistency
+    # target and pays the second forward for nothing.  It stays at 0.0 as an explicit
+    # opt-in (and so old configs that spell out all five keys still parse).  In the
+    # 30k ECSD runs, ``fallback/no_verified_paraphrase`` alone covered 45% of samples
+    # (docs/ECSD_V2.md), i.e. the nominal perturbation rate was never the real one.
     "category_probs": {
-        "clean": 0.15,
-        "appearance": 0.25,
-        "sensor": 0.15,
+        "clean": 0.00,
+        "appearance": 0.30,
+        "sensor": 0.20,
         "language": 0.20,
-        "combined": 0.25,
+        "combined": 0.30,
+        # Declared so the roadmap schema is expressible and a config that enables
+        # them fails loudly instead of silently training on an identity pair.
+        "camera": 0.00,
+        "lighting": 0.00,
+        "background": 0.00,
+        "texture": 0.00,
     },
+    # Redistribute the mass of a category that cannot be realised for *this* sample
+    # (today: language with no verified paraphrase) onto the realisable ones, instead
+    # of drawing it and quietly emitting an identity pair.
+    "realisable_sampling": True,
     "severity_probs": {"mild": 0.70, "moderate": 0.30},
     "appearance": {
         "brightness": {"mild": [0.90, 1.10], "moderate": [0.75, 1.25]},
@@ -49,8 +65,22 @@ DEFAULT_CONFIG: dict[str, Any] = {
     },
     "combined": {"appearance_prob": 0.60, "sensor_prob": 0.40},
     "language": {"verified_only": True, "allow_legacy_unverified": False},
+    # Level-1 (physical state) perturbations are *not* an image transform: they
+    # require re-executing a trajectory in MuJoCo and re-recording the action labels,
+    # so they live in a demo generator, not here.  Accepted in config only so a run
+    # cannot believe it enabled them.
+    "physical_state": {
+        "robot_init": False,
+        "object_layout": False,
+        "regenerate_actions": True,
+        "require_successful_rollout": True,
+    },
     "seed": None,
 }
+
+#: Observation categories the image-domain sampler implements.  The rest of
+#: ``category_probs`` is either identity (``clean``) or unimplemented-on-purpose.
+IMPLEMENTED_CATEGORIES = frozenset({"clean", "appearance", "sensor", "language", "combined"})
 
 COLOR_TERMS = frozenset({
     "red", "blue", "green", "yellow", "black", "white", "brown", "orange",
@@ -123,6 +153,28 @@ def _check_probs(probs: Mapping[str, float], label: str) -> None:
 
 def _validate_config(cfg: dict[str, Any]) -> None:
     _check_probs(cfg["category_probs"], "category_probs")
+    unimplemented = sorted(
+        name for name, prob in cfg["category_probs"].items()
+        if name not in IMPLEMENTED_CATEGORIES and float(prob) > 0
+    )
+    if unimplemented:
+        raise ValueError(
+            f"perturbation.category_probs enables {unimplemented}, which this sampler does not "
+            "implement. Camera/lighting/background/texture need a MuJoCo re-render of the same "
+            "physical state and are gated on the state index (docs/PAIRED_FLOW_SD.md §Level 2); "
+            "leave them at 0.0 rather than training on an identity pair."
+        )
+    enabled_state = [
+        name for name in ("robot_init", "object_layout")
+        if bool(cfg["physical_state"].get(name, False))
+    ]
+    if enabled_state:
+        raise ValueError(
+            f"perturbation.physical_state enables {enabled_state}, which is Level-1 trajectory "
+            "generation (re-execute in MuJoCo, re-record the actions), not an observation "
+            "transform. It belongs to the online demo generator, not to "
+            "PairedPerturbationSampler -- see docs/PAIRED_FLOW_SD.md §Level 1."
+        )
     _check_probs(cfg["severity_probs"], "severity_probs")
     _check_probs(cfg["sensor"]["type_probs"], "sensor.type_probs")
     combined_weights = [float(cfg["combined"]["appearance_prob"]),
@@ -260,9 +312,25 @@ class PairedPerturbationSampler:
             allow_legacy_unverified=bool(lang_cfg["allow_legacy_unverified"]),
         )
         self.stats = Counter()
+        if float(cfg["category_probs"].get("clean", 0.0)) > 0:
+            LOG.warning(
+                "perturbation.category_probs asks for %.2f clean pairs. Every paired training "
+                "step already has a clean branch, so these are identity pairs: zero "
+                "consistency target, two forwards. Set clean: 0.0 unless reproducing an "
+                "older run.",
+                float(cfg["category_probs"]["clean"]),
+            )
         if self.bank.count == 0 and (cfg["category_probs"]["language"] or cfg["category_probs"]["combined"]):
-            LOG.warning("No verified paraphrases loaded: language perturbations will fall back to original text. "
-                        "Inspect perturbation stats; legacy string-only bank entries are not automatically trusted.")
+            LOG.warning(
+                "No verified paraphrases loaded (%s candidates read, 0 accepted): language mass "
+                "is redistributed onto the visual categories, so this run trains NO language "
+                "robustness while its config still asks for it. The bank must be reviewed "
+                "first: python RIDE_VLA/data/prepare_verified_paraphrases.py <legacy.json> "
+                "<verified.json>, set \"verified\": true on the task-equivalent rewrites, and "
+                "point framework.paraphrase_bank at the result. Legacy string-only banks are "
+                "not trusted. Watch perturb_language_rate in the training log.",
+                sum(self.bank.audit.values()),
+            )
 
     def _appearance(self, images: list[Image.Image], instruction: str, severity: str):
         color_critical = bool(_tokens(instruction) & COLOR_TERMS)
@@ -315,12 +383,47 @@ class PairedPerturbationSampler:
             outputs.append(img)
         return outputs, {"ops": {op: val}, "effective_severity": severity}
 
+    def _realisable_weights(self, instruction: str) -> dict[str, float]:
+        """Category distribution restricted to what can actually be built for this sample.
+
+        The old sampler drew ``language`` with probability 0.20 and then, when the
+        instruction had no verified paraphrase, emitted an identity pair and called it
+        a perturbation.  That is how ~45% of the 30k ECSD samples became clean pairs
+        (``fallback/no_verified_paraphrase`` = 54,071 of 120,000) while the config
+        claimed a 100% perturbation rate.  Sampling from the realisable set makes the
+        nominal rate the real one, and leaves the honest identity fallback for the case
+        where nothing at all is available.
+        """
+        probs = {name: float(prob) for name, prob in self.cfg["category_probs"].items()}
+        total = sum(probs.values())
+        if total <= 0:
+            raise ValueError("perturbation.category_probs carries no probability mass")
+        probs = {name: prob / total for name, prob in probs.items()}
+        if not self.cfg["realisable_sampling"] or probs.get("language", 0.0) <= 0:
+            return probs
+        if self.bank.choices(instruction):
+            return probs
+
+        moved = probs.pop("language")
+        # ``combined`` survives: it still applies a real visual transform, the language
+        # half of it is simply skipped (and counted) by ``sample``.
+        receivers = [name for name in ("appearance", "sensor", "combined") if probs.get(name, 0.0) > 0]
+        if receivers:
+            share = moved / len(receivers)
+            for name in receivers:
+                probs[name] += share
+            self.stats["redistributed/language_unavailable"] += 1
+        else:
+            # Nothing else has mass: the pair really is identity, and the stats say so.
+            probs["clean"] = probs.get("clean", 0.0) + moved
+        return probs
+
     def sample(self, images: list[Image.Image], instruction: str) -> PairedExample:
         if not images or any(not isinstance(img, Image.Image) for img in images):
             raise ValueError("images must be a nonempty list of PIL Images")
         if not isinstance(instruction, str):
             raise TypeError("instruction must be a string")
-        category = _choose(self.rng, self.cfg["category_probs"])
+        category = _choose(self.rng, self._realisable_weights(instruction))
         severity = _choose(self.rng, self.cfg["severity_probs"])
         visual_type = category
         if category == "combined":
@@ -341,13 +444,17 @@ class PairedPerturbationSampler:
         student_instruction = instruction
         language_applied = False
         fallback_reason = None
-        if category in {"language", "combined"}:
+        wants_language = category in {"language", "combined"}
+        if wants_language:
             choices = self.bank.choices(instruction)
             if choices:
                 student_instruction = str(self.rng.choice(choices))
                 language_applied = True
             else:
                 fallback_reason = "no_verified_paraphrase"
+            self.stats["language_requested"] += 1
+            if language_applied:
+                self.stats["language_applied"] += 1
         visual_applied = category in {"appearance", "sensor", "combined"}
         if visual_applied and language_applied:
             effective_category = "combined"
@@ -388,3 +495,34 @@ class PairedPerturbationSampler:
 
     def stats_dict(self) -> dict[str, int]:
         return dict(self.stats)
+
+    @property
+    def effective_perturbation_rate(self) -> float:
+        """Fraction of pairs that actually differ from their clean branch.
+
+        The number the old runs could not report: with a nominal 100% perturbation rate
+        the realised one was far lower, so "the consistency loss did nothing" and "the
+        consistency loss had nothing to compare" were indistinguishable from the logs.
+        """
+        requested = sum(value for key, value in self.stats.items() if key.startswith("requested/"))
+        if requested <= 0:
+            return 0.0
+        identity = self.stats.get("effective/clean", 0)
+        return 1.0 - identity / requested
+
+    @property
+    def language_perturbation_rate(self) -> float:
+        """Fraction of language-intending draws that actually rewrote the instruction.
+
+        Separate from ``effective_perturbation_rate`` on purpose. With realisable
+        sampling, an unusable language bank is invisible there -- the mass moves to a
+        visual category and the pair is still a real perturbation, so the rate stays
+        1.0 while the language axis silently trains nothing. That is exactly what the
+        30k ECSD runs did: ``RIDE_VLA/data/processed_instructions.json`` is the legacy
+        string-only bank, ``verified_only: true`` accepts 0 of its candidates, and
+        ``fallback/no_verified_paraphrase`` reached 54,071 of 120,000 samples.
+        """
+        requested = self.stats.get("language_requested", 0)
+        if requested <= 0:
+            return 0.0
+        return self.stats.get("language_applied", 0) / requested

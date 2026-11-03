@@ -20,11 +20,12 @@ def img(n=0):
     return Image.fromarray(rng.integers(0, 256, (48, 64, 3), dtype=np.uint8))
 
 
-def force_category(category, seed=7, **overrides):
-    cfg = {'seed': seed, 'category_probs': {
+def force_category(category, seed=7, probs=None, **overrides):
+    weights = probs if probs is not None else {
         name: float(name == category)
         for name in ['clean', 'appearance', 'sensor', 'language', 'combined']
-    }}
+    }
+    cfg = {'seed': seed, 'category_probs': weights}
     cfg.update(overrides)
     return cfg
 
@@ -70,12 +71,41 @@ def test_language_branch_changes_only_instruction():
     assert out.metadata['effective_category'] == 'language'
 
 
+def test_language_without_verified_bank_redistributes_to_a_real_perturbation():
+    # New default (realisable_sampling): a category that cannot be built for this
+    # sample never reaches the draw, so the pair is not a silently-identity one.
+    s = mod.PairedPerturbationSampler(
+        force_category('language', probs={
+            'clean': 0.0, 'appearance': 0.25, 'sensor': 0.25,
+            'language': 0.5, 'combined': 0.0,
+        }), paraphrase_bank={'x':['y']})
+    for _ in range(20):
+        out = s.sample([img(2)], 'x')
+        assert out.metadata['sampled_category'] in {'appearance', 'sensor'}
+        assert out.metadata['effective_category'] in {'appearance', 'sensor'}
+    assert s.stats_dict()['redistributed/language_unavailable'] == 20
+    assert s.stats_dict().get('effective/clean', 0) == 0
+    assert s.effective_perturbation_rate == 1.0
+
+
 def test_language_without_verified_bank_records_realized_clean():
-    s = mod.PairedPerturbationSampler(force_category('language'), paraphrase_bank={'x':['y']})
+    # Legacy path, kept reproducible: with realisable_sampling off the language mass is
+    # drawn anyway and the identity fallback is recorded honestly.
+    s = mod.PairedPerturbationSampler(
+        force_category('language', realisable_sampling=False), paraphrase_bank={'x':['y']})
     out = s.sample([img(2)], 'x')
     assert out.metadata['sampled_category'] == 'language'
     assert out.metadata['effective_category'] == 'clean'
     assert s.stats_dict()['fallback/no_verified_paraphrase'] == 1
+    assert s.effective_perturbation_rate == 0.0
+
+
+def test_identity_is_never_the_default_draw():
+    s = mod.PairedPerturbationSampler({'seed': 5})
+    for _ in range(500):
+        out = s.sample([img(2)], 'Move cup.')
+        assert out.metadata['effective_category'] != 'clean'
+    assert mod.DEFAULT_CONFIG['category_probs']['clean'] == 0.0
 
 
 def test_appearance_shared_camera_parameters_and_no_geometric_change():
@@ -136,14 +166,70 @@ def test_deterministic_seed_and_batch_alignment():
 
 
 def test_empirical_category_rates():
+    # With a verified bank the draw follows the configured distribution...
+    s = mod.PairedPerturbationSampler({'seed':123}, paraphrase_bank=BANK)
+    observed = Counter()
+    base = img(2)
+    instruction = 'Pick up the red mug.'
+    for _ in range(2000):
+        out = s.sample([base], instruction)
+        observed[out.metadata['sampled_category']] += 1
+    for k, p in mod.DEFAULT_CONFIG['category_probs'].items():
+        assert abs(observed[k]/2000 - p) < 0.035, (k,observed[k])
+
+
+def test_empirical_category_rates_without_bank():
+    # ...and without one the language mass moves to the visual categories, so the
+    # realised rate is still 1.0 instead of the 20% identity draw the old sampler made.
     s = mod.PairedPerturbationSampler({'seed':123})
     observed = Counter()
     base = img(2)
     for _ in range(2000):
         out = s.sample([base], 'Move cup.')
         observed[out.metadata['sampled_category']] += 1
-    for k, p in mod.DEFAULT_CONFIG['category_probs'].items():
-        assert abs(observed[k]/2000 - p) < 0.035, (k,observed[k])
+    probs = mod.DEFAULT_CONFIG['category_probs']
+    moved = probs['language'] / 3.0
+    assert abs(observed['language'] / 2000) < 0.02
+    assert abs(observed['appearance'] / 2000 - (probs['appearance'] + moved)) < 0.035
+    assert abs(observed['sensor'] / 2000 - (probs['sensor'] + moved)) < 0.035
+    assert abs(observed['combined'] / 2000 - (probs['combined'] + moved)) < 0.035
+    assert s.effective_perturbation_rate == 1.0
+
+
+def test_language_perturbation_rate_exposes_an_unusable_bank():
+    """The metric that would have caught the 30k ECSD runs' silent language failure.
+
+    ``processed_instructions.json`` is the legacy string-only bank; with
+    ``verified_only: true`` the loader accepts 0 of its candidates. Redistribution keeps
+    ``effective_perturbation_rate`` at 1.0, so only this rate reveals that the language
+    axis trained nothing.
+    """
+    s = mod.PairedPerturbationSampler(
+        force_category('combined', probs={
+            'clean': 0.0, 'appearance': 0.0, 'sensor': 0.0,
+            'language': 0.0, 'combined': 1.0,
+        }), paraphrase_bank={'Move cup.': ['Shift the cup.']})
+    for _ in range(10):
+        s.sample([img(1)], 'Move cup.')
+    assert s.language_perturbation_rate == 0.0
+    assert s.effective_perturbation_rate == 1.0
+
+    verified = {'Move cup.': [{'text': 'Shift the cup.', 'verified': True}]}
+    good = mod.PairedPerturbationSampler(
+        force_category('language'), paraphrase_bank=verified)
+    for _ in range(10):
+        good.sample([img(1)], 'Move cup.')
+    assert good.language_perturbation_rate == 1.0
+
+
+def test_unimplemented_categories_fail_loudly():
+    for name in ('camera', 'lighting', 'background', 'texture'):
+        with pytest.raises(ValueError, match='does not'):
+            mod.PairedPerturbationSampler({'category_probs': {
+                'clean': 0.0, 'appearance': 0.0, 'sensor': 0.0,
+                'language': 0.0, 'combined': 0.0, name: 1.0}})
+    with pytest.raises(ValueError, match='Level-1'):
+        mod.PairedPerturbationSampler({'physical_state': {'robot_init': True}})
 
 
 def test_invalid_probabilities_rejected():
