@@ -504,6 +504,13 @@ class PI05Intent(PI05):
 
             datasets = self.config.datasets.vla_data
             cfg = self._physical_state_cfg
+            # Every rank builds its own pool, so each needs its own EGL device: MuJoCo reads
+            # MUJOCO_EGL_DEVICE_ID once, when the first context is created, and eight ranks
+            # sharing device 0 would serialise eight simulators onto one GPU's renderer.
+            rank = int(os.environ.get("LOCAL_RANK", os.environ.get("RANK", "0")))
+            if not os.environ.get("MUJOCO_EGL_DEVICE_ID"):
+                os.environ["MUJOCO_EGL_DEVICE_ID"] = str(rank)
+                logger.info(f"[PI05Intent] MUJOCO_EGL_DEVICE_ID={rank} (from LOCAL_RANK)")
             libero_home = str(cfg.get("libero_home", None) or os.environ.get("LIBERO_HOME", ""))
             if not libero_home:
                 raise ValueError(

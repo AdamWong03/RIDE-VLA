@@ -124,7 +124,11 @@ framework:
     capacity: 24             # successful episodes buffered per task
     resolution: 224
     action_horizon: 8
-    tasks_per_suite: 0       # 0 = every task the data mix contains
+    # One background thread *and one MuJoCo environment* per task, per rank. `0` would mean
+    # every task in the mixture: 40 tasks x 8 ranks = 320 live simulators, which is why the
+    # cap exists and why the default is 2 tasks per suite (8 per rank).
+    tasks_per_suite: 2
+    max_tasks: 8
     # robots need a real EGL context per rollout process
     libero_home: null        # default: $LIBERO_HOME
     bddl_root: null          # default: $LIBERO_HOME/libero/libero/bddl_files

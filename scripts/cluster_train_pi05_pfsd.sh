@@ -53,6 +53,20 @@ options:
   --max-steps N       default 200 (calibrate) / 30000 (run)
   --save-interval N   default 1000 (calibrate) / 10000 (run)
   --config PATH       default configs/libero_pi05_paired_flow_sd.yaml
+  --state-share F     fraction of each batch replaced by a generated episode from a
+                      perturbed physical state (default 0 = off). Each rank runs the
+                      simulators itself, so this needs EGL in the training pod.
+  --state-mix SPEC    default robot_init:1.0,object_layout:0.0. object_layout produces
+                      nothing above ~1 cm until the per-phase retarget exists
+  --state-tasks N     tasks per suite to generate from (default 2, 0 = every task)
+  --state-max-tasks N hard cap on simulator threads per rank (default 8)
+  --state-resolution N  render size for generated frames (default 224)
+  --state-statistics P  dataset_statistics.json for the normalization. Default: the
+                      run directory's own if it exists, else a clear error
+  --state-render SPEC   Level-2 categories to re-render on generated episodes:
+                      camera,lighting,background (default all three), or 'none'
+  --state-yield-check run tools/check_level1_yield.py with the same task selection
+                      first and abort if no task produced a successful episode
   -h, --help          this text
   --                  everything after is forwarded to cluster_train_pi05.sh,
                       e.g. --dry-run
@@ -67,6 +81,14 @@ BATCH="${BATCH-}"
 MAX_STEPS="${MAX_STEPS-}"
 SAVE_INTERVAL="${SAVE_INTERVAL-}"
 CONFIG="${CONFIG-}"
+STATE_SHARE="${STATE_SHARE-0.0}"
+STATE_MIX="${STATE_MIX-robot_init:1.0,object_layout:0.0}"
+STATE_TASKS="${STATE_TASKS-2}"
+STATE_MAX_TASKS="${STATE_MAX_TASKS-8}"
+STATE_RESOLUTION="${STATE_RESOLUTION-224}"
+STATE_STATISTICS="${STATE_STATISTICS-}"
+STATE_RENDER="${STATE_RENDER-camera,lighting,background}"
+STATE_YIELD_CHECK="${STATE_YIELD_CHECK-0}"
 EXTRA=()
 
 # A bare first argument is still accepted as the mode, so `... calibrate` keeps working.
@@ -85,6 +107,14 @@ while [ $# -gt 0 ]; do
         --max-steps)     MAX_STEPS="$2"; shift 2 ;;
         --save-interval) SAVE_INTERVAL="$2"; shift 2 ;;
         --config)        CONFIG="$2"; shift 2 ;;
+        --state-share)   STATE_SHARE="$2"; shift 2 ;;
+        --state-mix)     STATE_MIX="$2"; shift 2 ;;
+        --state-tasks)   STATE_TASKS="$2"; shift 2 ;;
+        --state-max-tasks) STATE_MAX_TASKS="$2"; shift 2 ;;
+        --state-resolution) STATE_RESOLUTION="$2"; shift 2 ;;
+        --state-statistics) STATE_STATISTICS="$2"; shift 2 ;;
+        --state-render)  STATE_RENDER="$2"; shift 2 ;;
+        --state-yield-check) STATE_YIELD_CHECK=1; shift ;;
         -h|--help)       usage; exit 0 ;;
         --)              shift; EXTRA+=("$@"); break ;;
         *)               EXTRA+=("$1"); shift ;;
@@ -138,6 +168,56 @@ esac
 
 echo "paired_flow_sd ${MODE}: ${NUM_GPUS} gpus x batch ${BATCH} = $((NUM_GPUS * BATCH)) global," \
      "${MAX_STEPS} steps, sd_weight=${SD_WEIGHT}, run_id ${RUN_ID}" >&2
+
+# ---- Level-1 physical-state expansion (share 0 = the arm is exactly the old one) ----
+export STATE_SHARE STATE_MIX STATE_TASKS STATE_MAX_TASKS STATE_RESOLUTION STATE_RENDER
+export STATE_STATISTICS
+if awk "BEGIN{exit !(${STATE_SHARE} > 0)}"; then
+    if ! awk "BEGIN{exit !(${STATE_SHARE} <= 1)}"; then
+        echo "--state-share must be in (0, 1], got ${STATE_SHARE}" >&2
+        exit 2
+    fi
+    # The generated sample needs the dataset's own normalization, which the trainer writes
+    # into the run directory. A resumed run can use its own copy; a fresh one cannot have
+    # it yet, so it has to be pointed at an existing run's statistics explicitly.
+    if [ -z "${STATE_STATISTICS}" ]; then
+        CANDIDATE="${RUN_ROOT_DIR:-${REPO}/playground/Checkpoints}/${RUN_ID}/dataset_statistics.json"
+        if [ -f "${CANDIDATE}" ]; then
+            STATE_STATISTICS="${CANDIDATE}"
+        else
+            echo "--state-share ${STATE_SHARE} needs --state-statistics: a fresh run has no" >&2
+            echo "dataset_statistics.json yet, and generated actions must be expressed in that" >&2
+            echo "space. Point it at an existing run's file, e.g." >&2
+            echo "  --state-statistics \${RUN_ROOT_DIR}/pfsd_w1.0/dataset_statistics.json" >&2
+            exit 2
+        fi
+    fi
+    export STATE_STATISTICS
+    echo "physical_state: share=${STATE_SHARE}, mix=${STATE_MIX}, tasks_per_suite=${STATE_TASKS}" \
+         "(cap ${STATE_MAX_TASKS}/rank), render=${STATE_RENDER}, stats=${STATE_STATISTICS}" >&2
+    if [ "${STATE_YIELD_CHECK}" = "1" ]; then
+        # A pool that cannot produce does not fail; it silently leaves the share unfilled.
+        # Refuse to launch a share that no task can actually fill.
+        echo "preflight: tools/check_level1_yield.py (1 variant per task)" >&2
+        LIBERO_HOME="${LIBERO_HOME:-/nfs/ofs-llm-ssd/user/shengrenren_i/research/LIBERO}"
+        (
+            cd "${REPO}" && \
+            LIBERO_HOME="${LIBERO_HOME}" \
+            DATA_ROOT="${DATA_ROOT:-playground/Datasets/LEROBOT_LIBERO_DATA}" \
+            MUJOCO_GL=egl \
+            PYTHONPATH="${LIBERO_HOME}:${REPO}:${PYTHONPATH:-}" \
+            .venv/bin/python tools/check_level1_yield.py \
+                --data-mix openpi_libero_all \
+                --tasks-per-suite "${STATE_TASKS}" \
+                --variants 1 --layout-variants 0 --resolution 96
+        ) || {
+            echo "the yield check produced no successful episode -- refusing to launch" >&2
+            exit 3
+        }
+    fi
+else
+    export STATE_SHARE=0.0
+fi
 
 exec bash "${REPO}/scripts/cluster_train_pi05.sh" \
     --config "${CONFIG}" \

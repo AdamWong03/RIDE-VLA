@@ -472,6 +472,24 @@ def build_sampler(
             "physical_state.share > 0 but no task could be resolved from the data mix; "
             "set framework.physical_state.tasks explicitly (suite/task/lerobot_dir)."
         )
+    # One background thread and one MuJoCo environment per task, per rank. Forty tasks at
+    # eight ranks is 320 live simulators; cap it, and say the number out loud. The cap takes
+    # tasks round-robin over the suites, so it never collapses to the first suite in the
+    # mixture (which is what a plain slice would do).
+    max_tasks = int(cfg.get("max_tasks", 0) or 0)
+    if max_tasks and len(tasks) > max_tasks:
+        by_suite: dict[str, list[dict]] = {}
+        for entry in tasks:
+            by_suite.setdefault(str(entry["suite"]), []).append(entry)
+        queues = list(by_suite.values())
+        ordered: list[dict] = []
+        while any(queues):
+            for queue in queues:
+                if queue:
+                    ordered.append(queue.pop(0))
+        tasks = ordered[:max_tasks]
+    LOG.info("[state] physical_state: %d task(s) per rank -> %d simulator(s), share=%.2f",
+             len(tasks), len(tasks), share)
     sources = load_task_sources(
         libero_root=Path(libero_root),
         bddl_root=Path(bddl_root),

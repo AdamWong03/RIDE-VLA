@@ -25,7 +25,7 @@ fi
 ENV_PATH=${RIDEVLA_ENV:-${REPO_ROOT}/.venv}
 LIBC_ENV=${LIBC_ENV:-}
 PY="${ENV_PATH}/bin/python"
-ACCELERATE="${ENV_PATH}/bin/accelerate"
+ACCELERATE="${ACCELERATE:-${ENV_PATH}/bin/accelerate}"
 
 # CONFIG selects the recipe; everything else in this script is shared. The ECSD-v2 (A)
 # run is `CONFIG=configs/libero_pi05_ecsd_v2_visual.yaml bash scripts/train_pi05_ecsd.sh`.
@@ -55,6 +55,60 @@ DATA_ROOT=${DATA_ROOT:-playground/Datasets/LEROBOT_LIBERO_DATA}
 export FRAME_ROOT=${FRAME_ROOT:-}
 PARAPHRASE_BANK=${PARAPHRASE_BANK:-RIDE_VLA/data/processed_instructions_verified.json}
 RUN_ROOT_DIR=${RUN_ROOT_DIR:-playground/Checkpoints}
+
+# ---- Level-1 physical-state expansion (share 0 = the arm is unchanged) ----
+# The rollouts run inside the training processes, one pool per task per rank, so the pod
+# needs a working EGL device and LIBERO importable. Without this the first forward dies
+# with a sampler error, which is what we want -- but only after the job has started, so
+# set it up here.
+STATE_SHARE=${STATE_SHARE:-0.0}
+STATE_MIX=${STATE_MIX:-robot_init:1.0,object_layout:0.0}
+STATE_TASKS=${STATE_TASKS:-2}
+STATE_MAX_TASKS=${STATE_MAX_TASKS:-8}
+STATE_RESOLUTION=${STATE_RESOLUTION:-224}
+STATE_RENDER=${STATE_RENDER-camera,lighting,background}
+STATE_STATISTICS=${STATE_STATISTICS:-}
+STATE_OVERRIDES=()
+if awk "BEGIN{exit !(${STATE_SHARE} > 0)}"; then
+    LIBERO_HOME=${LIBERO_HOME:-/nfs/ofs-llm-ssd/user/shengrenren_i/research/LIBERO}
+    export LIBERO_HOME
+    export LIBERO_CONFIG_PATH=${LIBERO_CONFIG_PATH:-${LIBERO_HOME}/libero}
+    export MUJOCO_GL=${MUJOCO_GL:-egl}
+    # Same vendor-json fix the eval scripts need: without it eglQueryDevicesEXT() returns
+    # nothing and MuJoCo silently renders through mesa on the CPU.
+    for vendor in "${LIBC_ENV:-}/share/glvnd/egl_vendor_nvidia.d" "${LIBC_ENV:-}/share/glvnd/egl_vendor.d"; do
+        if [ -d "${vendor}" ]; then export __EGL_VENDOR_LIBRARY_DIRS="${vendor}"; break; fi
+    done
+    export PYTHONPATH="${LIBERO_HOME}:${REPO_ROOT}:${PYTHONPATH:-}"
+    if [ -n "${STATE_STATISTICS}" ]; then
+        STATE_OVERRIDES+=(--framework.physical_state.statistics "${STATE_STATISTICS}")
+    fi
+    STATE_OVERRIDES+=(
+        --framework.physical_state.share "${STATE_SHARE}"
+        --framework.physical_state.tasks_per_suite "${STATE_TASKS}"
+        --framework.physical_state.max_tasks "${STATE_MAX_TASKS}"
+        --framework.physical_state.resolution "${STATE_RESOLUTION}"
+    )
+    # mix: "robot_init:0.5,object_layout:0.5" -> two dotted overrides
+    IFS=',' read -ra MIX_ENTRIES <<< "${STATE_MIX}"
+    for entry in "${MIX_ENTRIES[@]}"; do
+        if [ -n "${entry}" ]; then
+            STATE_OVERRIDES+=("--framework.physical_state.mix.${entry%%:*}" "${entry##*:}")
+        fi
+    done
+    # Level-2 re-render: "none" turns it off by handing the sampler an empty block
+    if [ "${STATE_RENDER}" = "none" ]; then
+        STATE_OVERRIDES+=(--framework.physical_state.render "{}")
+    else
+        for category in camera lighting background; do
+            probability=0.0
+            case ",${STATE_RENDER}," in *",${category},"*) probability=1.0 ;; esac
+            STATE_OVERRIDES+=(--framework.physical_state.render.category_probs.${category} "${probability}")
+        done
+    fi
+    # Say the arm out loud: these reach the merged config and are copied into the run dir.
+    echo "physical_state: ${STATE_OVERRIDES[*]}" >&2
+fi
 
 # Effective global batch is NUM_GPUS * BATCH. Both the step count and the batch size
 # have to be chosen together: 30000 is openpi's number *for a global batch of 256*
@@ -210,4 +264,5 @@ fi
     --trainer.is_resume true \
     --run_root_dir "${RUN_ROOT_DIR}" \
     --run_id "${RUN_ID}" \
+    ${STATE_OVERRIDES[@]+"${STATE_OVERRIDES[@]}"} \
     "${WANDB_ARGS[@]}"

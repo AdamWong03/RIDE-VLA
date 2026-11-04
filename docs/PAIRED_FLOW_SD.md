@@ -597,3 +597,76 @@ the grasp).
   per-task HDF5 download. The generated-episode path above covers the same perturbation
   family on the physical-state share, which is why it was built first.
 * **Data-layer migration** (§8.5): `_perturb_examples` still runs inside `forward()`.
+
+## 13. Launching the physical-state arm
+
+The flags live in `scripts/cluster_train_pi05_pfsd.sh`; `share: 0.0` is the default and
+leaves the previously-trained arms exactly as they were.
+
+| flag | default | what it does |
+|---|---|---|
+| `--state-share F` | `0.0` | fraction of each batch replaced by a generated episode |
+| `--state-mix SPEC` | `robot_init:1.0,object_layout:0.0` | split of that share; `object_layout` stays 0 until §12.3 |
+| `--state-tasks N` | `2` | tasks per suite to generate from (`0` = every task in the mixture) |
+| `--state-max-tasks N` | `8` | hard cap on simulator threads *per rank* |
+| `--state-resolution N` | `224` | render size of the generated frames |
+| `--state-statistics P` | run dir's own if present | `dataset_statistics.json` used to normalize generated actions |
+| `--state-render SPEC` | `camera,lighting,background` | Level-2 re-render categories on generated episodes, or `none` |
+| `--state-yield-check` | off | run `tools/check_level1_yield.py` first and abort if no task yields |
+
+They are rendered into hydra overrides in `train_pi05_ecsd.sh` and echoed into the job log,
+so the arm that ran is readable from the log and from the copied config:
+
+```
+physical_state: --framework.physical_state.statistics <...> --framework.physical_state.share 0.2 \
+  --framework.physical_state.tasks_per_suite 2 --framework.physical_state.max_tasks 8 \
+  --framework.physical_state.resolution 224 --framework.physical_state.mix.robot_init 1.0 \
+  --framework.physical_state.mix.object_layout 0.0 \
+  --framework.physical_state.render.category_probs.camera 1.0 \
+  --framework.physical_state.render.category_probs.lighting 1.0 \
+  --framework.physical_state.render.category_probs.background 1.0
+```
+
+```bash
+# pilot: does the share actually fill?  (aborts if no task yields an episode)
+bash scripts/cluster_train_pi05_pfsd.sh run --sd-weight 1.0 --run-id pfsd_state_s0.2 \
+    --state-share 0.2 --state-tasks 2 --state-yield-check \
+    --state-statistics "$RUN_ROOT_DIR/pfsd_w1.0/dataset_statistics.json" \
+    --gpus 1 --batch 2 --max-steps 500
+
+# full arm, same init/data/objective as pfsd_w1.0 plus the physical-state share
+bash scripts/cluster_train_pi05_pfsd.sh run --sd-weight 1.0 --run-id pfsd_state_w1.0 \
+    --state-share 0.2 --state-tasks 2 \
+    --state-statistics "$RUN_ROOT_DIR/pfsd_w1.0/dataset_statistics.json"
+```
+
+Three things this setup makes explicit, each of which has already cost a run somewhere in
+this project:
+
+* **`--state-statistics` is required for a fresh run.** The trainer writes
+  `dataset_statistics.json` into the run directory, so a run that has not started cannot have
+  one; without it the generated actions would be normalized by nothing. The launcher refuses
+  instead of guessing.
+* **EGL is per rank, and so is the environment.** `train_pi05_ecsd.sh` exports `MUJOCO_GL=egl`,
+  the vendor-json directory and `LIBERO_HOME` on `PYTHONPATH` when the share is on, and
+  `PI05Intent` sets `MUJOCO_EGL_DEVICE_ID=$LOCAL_RANK` before the first context is created
+  (MuJoCo reads it once). Eight ranks on device 0 would serialise eight simulators onto one
+  renderer.
+* **The sample budget changes meaning.** `8 x 4 x 30000 = 0.96M` samples is unchanged, but at
+  `share: 0.2` only 0.77M of them are recorded LIBERO frames and 0.19M are generated. Those
+  are *new* episodes, which is the point of the arm — but a comparison against `pfsd_w1.0`
+  has to say so rather than claim "same data, different objective".
+
+Watch, in the first hundred steps:
+
+```
+[state] physical_state: 8 task(s) per rank -> 8 simulator(s), share=0.20
+[state] libero_goal/put the cream cheese in the bowl: 50 init states, 2 references,
+        2 matched pairs (median |delta eef| = 0.6 cm)
+generated_sample_share: 0.19   <- must approach --state-share, not 0
+generated_demo_success_rate:   <- per process; 0.5 on this task
+perturb_effective_rate: 1.0000
+```
+
+`generated_sample_share` well below the configured share means the pool is starving: fewer
+tasks, a smaller `--state-share`, or a different task set (see the yield table in §12.0).
