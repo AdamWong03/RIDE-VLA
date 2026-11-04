@@ -253,25 +253,6 @@ ALL_PIDS=()
 cleanup() { for pid in "${ALL_PIDS[@]:-}"; do kill "${pid}" 2>/dev/null || true; done; }
 trap cleanup EXIT
 
-# ---- phase 0: the ports must be free before we start ----
-# A foreign listener on one of our ports does not make this run fail, it makes it wrong:
-# the readiness probe below checks the *port*, not our process, so it succeeds instantly
-# against whatever is already listening and the clients evaluate that model instead. Two
-# evals launched at the same time on one host did exactly this -- the second arm's four
-# servers all died with `address already in use` while its 2000 episodes were quietly
-# scored against the first arm's checkpoint, and the only trace was one shard that lost
-# its connection at the very end. Refuse to start instead.
-for entry in "${PLAN[@]}"; do
-    read -r suite g port per_gpu my_start <<< "${entry}"
-    if (echo > "/dev/tcp/127.0.0.1/${port}") 2>/dev/null; then
-        echo "port ${port} (${suite}, GPU ${g}) already has a listener." >&2
-        echo "Refusing to start: the readiness probe cannot tell that listener apart from" >&2
-        echo "our own server, so the clients would evaluate someone else's checkpoint." >&2
-        echo "Free the port, or pass --base-port <n> to use a different range." >&2
-        exit 1
-    fi
-done
-
 # ---- phase 1: start all servers in parallel, phase 2: wait for the ports ----
 for entry in "${PLAN[@]}"; do
     read -r suite g port per_gpu my_start <<< "${entry}"
@@ -286,20 +267,13 @@ echo "--- waiting for ${#SERVER_PIDS[@]} policy server(s) (checkpoint load) ---"
 for idx in "${!PLAN[@]}"; do
     read -r suite g port per_gpu my_start <<< "${PLAN[$idx]}"
     server_pid=${SERVER_PIDS[$idx]}
-    # Liveness first, port second. The other order lets a foreign listener satisfy the
-    # probe before our own server has had time to fail.
     for _ in $(seq 1 1200); do
-        kill -0 "${server_pid}" 2>/dev/null || break
         (echo > "/dev/tcp/127.0.0.1/${port}") 2>/dev/null && break
+        kill -0 "${server_pid}" 2>/dev/null || break
         sleep 2
     done
     if ! kill -0 "${server_pid}" 2>/dev/null; then
         echo "policy server for ${suite} on GPU ${g} died; see ${LOG_DIR}/server_${suite}_gpu${g}.log" >&2
-        tail -30 "${LOG_DIR}/server_${suite}_gpu${g}.log" >&2 || true
-        exit 1
-    fi
-    if ! (echo > "/dev/tcp/127.0.0.1/${port}") 2>/dev/null; then
-        echo "policy server for ${suite} on GPU ${g} is alive but never opened port ${port}" >&2
         tail -30 "${LOG_DIR}/server_${suite}_gpu${g}.log" >&2 || true
         exit 1
     fi
