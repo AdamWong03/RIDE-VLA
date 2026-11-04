@@ -149,3 +149,35 @@ def test_enabling_the_arm_without_statistics_is_refused():
     with pytest.raises(FileNotFoundError, match="dataset_statistics"):
         build_sampler(config=Cfg(share=0.2), data_root_dir=".", data_mix="openpi_libero_all",
                       libero_root=".", bddl_root=".", run_root_dir="/nonexistent", run_id="x")
+
+
+def test_the_model_refuses_to_build_the_pool_without_libero(monkeypatch):
+    """The wiring fails at the first forward with a reason, not with a silent empty pool."""
+    from omegaconf import OmegaConf
+
+    from ride_vla.frameworks.pi05_intent import PI05Intent
+
+    monkeypatch.delenv("LIBERO_HOME", raising=False)
+    toy = PI05Intent.__new__(PI05Intent)
+    toy.online_state_share = 0.2
+    toy.online_states = None
+    toy._online_states_error = None
+    toy._physical_state_cfg = {"share": 0.2}
+    toy.config = OmegaConf.create({
+        "datasets": {"vla_data": {"data_root_dir": "/tmp", "data_mix": "openpi_libero_all"}},
+        "run_root_dir": "/tmp", "run_id": "t", "seed": 0,
+    })
+    with pytest.raises(RuntimeError, match="LIBERO"):
+        toy._online_state_sampler()
+    # cached: the second call must not silently return None
+    with pytest.raises(RuntimeError, match="LIBERO"):
+        toy._online_state_sampler()
+
+
+def test_the_arm_is_off_when_the_share_is_zero():
+    from ride_vla.frameworks.pi05_intent import PI05Intent
+
+    toy = PI05Intent.__new__(PI05Intent)
+    toy.online_state_share = 0.0
+    toy.online_states = None
+    assert toy._online_state_sampler() is None
