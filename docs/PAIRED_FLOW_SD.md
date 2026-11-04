@@ -332,13 +332,93 @@ Before the first real run, check that these three lines are present in the log:
 perturb_effective_rate: 1.0000   perturb_language_rate: <not 0 if language is enabled>
 ```
 
-## 10. What this does not claim
+## 10. Result: the term changes the path, not the policy
+
+Two 30k-step arms, `--sd-weight 1.0` and `--sd-weight 0`, same init and same data order
+(`fm_clean` correlates **+0.977** per step across the two runs, so the comparison is paired
+rather than independent), same sample budget, 6h28m each at 0.774 s/step, run in parallel.
+
+The calibration reproduced on three independent measurements: `distill_grad_ratio` median
+0.1482 (calibration run), 0.1467 (w=1.0) and 0.1470 (w=0), so `--sd-weight 1.0` is a 14.7%
+share of the FM gradient against a 15% target.
+
+Training, last third (steps 20000-30000), paired per-step difference ± standard error:
+
+| | w=1.0 | w=0 | diff | t |
+|---|---|---|---|---|
+| `flow_gap` | 0.00014 | 0.00048 | **-69.6%** | **-2.25** |
+| `fm_clean` | 0.00351 | 0.00309 | +13.6% | +1.66 |
+| `fm_pert` | 0.00356 | 0.00311 | +14.4% | +1.63 |
+| `clean_better` | 0.465 | 0.545 | -0.079 | -2.19 |
+
+The term did what it is defined to do: residual disagreement between the two views fell
+from 15.4% of the perturbed branch's loss to 3.9%. The price was a ~14% worse FM fit on
+*both* branches (t ≈ 1.6, neither significant on its own), because the SD gradient enters
+the shared trunk and drags the clean branch toward the perturbed one.
+
+`clean_better` approaching 0.5 is a *consequence* of success, not a warning: once the
+branches agree their errors are exchangeable, so the fraction must tend to one half. The
+informative comparison is gap against loss, not the fraction on its own.
+
+Closed loop, LIBERO, 50 trials x 40 tasks = 2000 episodes per arm:
+
+| suite | w=1.0 | w=0 |
+|---|---|---|
+| libero_spatial | 492/500 = 98.40% | 491/500 = 98.20% |
+| libero_object | 497/500 = 99.40% | 500/500 = 100.00% |
+| libero_goal | 493/500 = 98.60% | 493/500 = 98.60% |
+| libero_10 | 469/500 = 93.80% | 467/500 = 93.40% |
+| **all** | **1951/2000 = 97.55%** | **1951/2000 = 97.55%** |
+
+Identical to the episode. That is what §3 predicts: the consistency term has the same fixed
+point as paired FM, so it cannot change what the policy fits, and on the distribution the
+policy was trained on there is nothing left to change.
+
+Evaluation noise was measured, not assumed: the same checkpoint evaluated twice during the
+incident in §10.1 gave 1951/2000 and 1950/1999, so run-to-run spread on this protocol is
+about one episode in two thousand.
+
+Both arms also sit 0.65% below the 30k ECSD baseline (98.20%). At 2000 episodes the binomial
+sd is 0.31%, so that gap is ~2 sigma: suggestive, not settled — and it is not attributable
+to the consistency term, because the *control* arm carries it too. Paired FM without SD is
+not an improvement over ECSD in-distribution either.
+
+**What this run does not settle** is whether either arm is more robust. LIBERO sits at
+98-99% per suite and has no headroom to show a difference. The arm was built for
+distribution shift; LIBERO-plus is the measurement that can separate them. Until it is run
+the honest summary is: the mechanism was verified, the optimisation claim holds, and the
+behavioural claim is untested.
+
+### 10.1 Two evaluations on one host silently score the same model twice
+
+Recorded because the failure yields a *plausible number* rather than a crash. Both arms were
+evaluated in the same minute on one host, so both wanted `127.0.0.1:6694-6697`. The first
+arm's servers won the race. The second arm's four servers died with `bind: address already
+in use` while its clients connected to whatever was listening — and the readiness probe
+could not tell the difference, because it tested the *port* before testing our own process,
+and a foreign listener satisfies it instantly while our own server is still loading its
+checkpoint and therefore still alive.
+
+The result read as a clean 97.55% against 97.55%. What exposed it was the request count:
+every surviving server had served 1.98-2.05x the traffic of a single-arm evaluation, and the
+dead arm's four servers had served zero. `ride_vla/serve.py` prints `socket.gethostname()`
+before binding, which is what showed both processes on one host.
+
+A guard that refuses to start when a port is already taken was written and then reverted at
+the operator's request, so this trap is live: **give each evaluation its own `--base-port`,
+and check that every server's request count is ~1x a single-arm run before believing a
+comparison.** A collision that crashes is a nuisance; one that produces a number is worse
+than either.
+
+## 11. What this does not claim
 
 * It does **not** claim to be the first dual-view flow-velocity consistency method
   (cross-view action consistency work predates it). The claim under test is narrower:
   online perturbation construction + valid action labels + physical-state expansion,
   integrated in one training pass.
-* It does **not** claim a lower training loss means a better policy (§3.1).
+* It does **not** claim an in-distribution gain, and there is none to claim: 97.55% against
+  97.55% over 2000 episodes each (§10). A null on LIBERO is the expected outcome for an
+  objective whose fixed point is unchanged, not a failed run.
 * It does **not** claim the ECSD null results were caused by the EMA teacher. The 45%
   identity-pair rate (§6) is at least as good an explanation, and it is testable: this
   arm with a reviewed bank is the first run in which the language axis is live at all.
