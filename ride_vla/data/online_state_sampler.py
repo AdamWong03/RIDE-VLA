@@ -22,16 +22,37 @@ from typing import Sequence
 
 import numpy as np
 
-from ride_vla.data.online_demo_generator import GeneratedDemo, LiberoRolloutWorker, OnlineDemoPool
+from ride_vla.data.dataset_space import DatasetSpace, example_from_demo
+from ride_vla.data.online_demo_generator import (
+    GeneratedDemo,
+    LiberoRolloutWorker,
+    OnlineDemoPool,
+    forward_kinematics_eef,
+    pair_init_states_with_references,
+)
 from ride_vla.data.trajectory_retargeter import (
     ReferenceTrajectory,
     discover_joint_slots,
     object_layout_variants,
     read_init_states,
+    reference_trajectory,
     robot_init_variants,
 )
 
 LOG = logging.getLogger(__name__)
+
+
+def _make_renderer(worker):
+    """Build the scene renderer on the worker's own environment.
+
+    Must be the same environment the rollout ran in: MuJoCo model edits (camera pose, light
+    colour, material) are per-process state, and a second environment would render a
+    slightly different scene (different object sampling) and break the pair.
+    """
+    from ride_vla.data.scene_renderer import LiberoSceneRenderer
+
+    objects = [getattr(obj, "name", "") for obj in (getattr(worker.env.env, "objects", None) or [])]
+    return LiberoSceneRenderer(worker.env, protected_objects=objects)
 
 
 @dataclass
@@ -46,6 +67,11 @@ class TaskSource:
     #: Joint slots, discovered once at load time (the producer thread must not build envs
     #: for introspection, and the training thread must not build them at all).
     slots: list = field(default_factory=list)
+    #: ``(init_index, reference_index)`` pairs chosen by forward kinematics. Drawing the
+    #: two independently -- what this module used to do -- means the arm starts somewhere
+    #: the demonstration never did, and the rollout is discarded for a reason that has
+    #: nothing to do with the perturbation under test.
+    pairs: list[tuple[int, int]] = field(default_factory=list)
 
 
 def load_task_sources(
@@ -68,9 +94,9 @@ def load_task_sources(
     for entry in tasks:
         suite, task = str(entry["suite"]), str(entry["task"])
         lerobot_dir = Path(entry["lerobot_dir"])
-        bddl_file = Path(bddl_root) / suite / f"{task.replace(' ', '_')}.bddl"
-        if not bddl_file.is_file():
-            LOG.warning(f"[state] no bddl for {suite}/{task}: {bddl_file}")
+        bddl_file = resolve_bddl_file(Path(bddl_root), suite, task)
+        if bddl_file is None:
+            LOG.warning(f"[state] no bddl for {suite}/{task}")
             continue
         init_states = read_init_states(suite, task.replace(" ", "_"), libero_root)
 
@@ -95,8 +121,7 @@ def load_task_sources(
                 action = np.stack([np.asarray(x) for x in np.asarray(table["action"])[mask]])
                 if len(state) < action_horizon + 1:
                     continue
-                references.append(ReferenceTrajectory(
-                    position=state[:, 0:3], axisangle=state[:, 3:6], gripper=action[:, 6]))
+                references.append(reference_trajectory(state, action))
                 if len(references) >= max_episodes:
                     break
             if len(references) >= max_episodes:
@@ -107,11 +132,25 @@ def load_task_sources(
         worker = LiberoRolloutWorker(bddl_file, resolution=64)
         try:
             slots = discover_joint_slots(worker.env.sim.model)
+            # Which of the 50 shipped init states is the one this demonstration started
+            # from? Forward kinematics answers it without a rollout: the state whose
+            # end-effector pose is closest to the reference's first row. Measured on
+            # ``put the cream cheese in the bowl``: 0.6 cm, and a verbatim replay from
+            # that state succeeds while the same replay from a random pick fails.
+            eef = forward_kinematics_eef(worker.env, init_states)
         finally:
             worker.close()
+        pairs = pair_init_states_with_references(eef, references)
+        if not pairs:
+            LOG.warning(f"[state] no init state is close enough to any reference for {suite}/{task}")
+            continue
         sources.append(TaskSource(suite=suite, task=task, bddl_file=bddl_file,
-                                  init_states=init_states, references=references, slots=slots))
-        LOG.info(f"[state] {suite}/{task}: {len(init_states)} init states, {len(references)} references")
+                                  init_states=init_states, references=references,
+                                  slots=slots, pairs=pairs))
+        distances = [float(np.linalg.norm(eef[i] - references[r].position[0])) for i, r in pairs]
+        LOG.info(f"[state] {suite}/{task}: {len(init_states)} init states, "
+                 f"{len(references)} references, {len(pairs)} matched pairs "
+                 f"(median |delta eef| = {np.median(distances) * 100:.1f} cm)")
     return sources
 
 
@@ -122,6 +161,7 @@ class OnlineStateSampler:
         self,
         sources: Sequence[TaskSource],
         *,
+        space: DatasetSpace,
         mix: dict[str, float] | None = None,
         capacity: int = 24,
         resolution: int = 256,
@@ -130,17 +170,24 @@ class OnlineStateSampler:
         action_horizon: int = 8,
         seed: int = 0,
         per_rank_offset: int = 0,
+        render_config: dict | None = None,
     ):
         self.sources = list(sources)
+        self.space = space
         self.mix = dict(mix or {"robot_init": 0.5, "object_layout": 0.5})
         self.action_horizon = int(action_horizon)
         self.capacity = int(capacity)
         self.resolution = int(resolution)
         self.robot_init_scale = float(robot_init_scale)
         self.object_radius = float(object_radius)
+        # Level-2 on generated episodes: the state is known, so camera / light / scene
+        # material can be changed and re-rendered without any HDF5.
+        self.render_config = dict(render_config or {})
         self.rng = np.random.default_rng(int(seed) + 1_000_003 * int(per_rank_offset))
         self.pools: list[OnlineDemoPool] = []
         self.available = False
+        self.offered = 0
+        self.substituted_samples = 0
 
     # -- lifecycle ---------------------------------------------------------
     def start(self) -> "OnlineStateSampler":
@@ -155,6 +202,8 @@ class OnlineStateSampler:
                 capacity=self.capacity,
                 seed=int(self.rng.integers(0, 2**31 - 1)),
                 record_images=True,
+                perturbation_config=self.render_config or None,
+                renderer_factory=_make_renderer if self.render_config else None,
             )
             pool.start()
             self.pools.append(pool)
@@ -172,16 +221,23 @@ class OnlineStateSampler:
     def _make_spec_factory(self, source: TaskSource):
         total = max(1e-9, sum(self.mix.values()))
         robot_share = self.mix.get("robot_init", 0.5) / total
+        pairs = list(source.pairs)
 
         def factory(rng: np.random.Generator):
-            base = source.init_states[int(rng.integers(0, len(source.init_states)))]
-            reference = source.references[int(rng.integers(0, len(source.references)))]
+            # A matched pair, not two independent draws: the perturbation is then the only
+            # difference between this rollout and the demonstration it came from.
+            init_index, ref_index = pairs[int(rng.integers(0, len(pairs)))]
+            base = source.init_states[init_index]
+            reference = source.references[ref_index]
             if rng.random() < robot_share:
                 variant = robot_init_variants(base, source.slots, rng, 1, self.robot_init_scale)[0]
                 return variant, reference, "robot_init", ()
             variant, moved, delta = object_layout_variants(base, source.slots, rng, 1, self.object_radius)[0]
             # Carry the end-effector path along with the object it was reaching for: the
-            # same grasp approach, displaced by the object's displacement.
+            # same grasp approach, displaced by the object's displacement. This is the
+            # whole-trajectory variant; a per-phase retarget is the documented next step,
+            # and moving an object by more than ~1 cm currently fails the success check
+            # (measured 3 cm / 5 cm: both variants fail), which the pool then discards.
             return variant, reference.translated(delta), "object_layout", moved
         return factory
 
@@ -212,6 +268,8 @@ class OnlineStateSampler:
                     filled += 1
                 break
         available = sum(p.available for p in self.pools)
+        self.offered += len(examples)
+        self.substituted_samples += filled
         return out, {"requested": share, "realized": filled / len(examples),
                      "available": available, "filled": filled}
 
@@ -225,20 +283,219 @@ class OnlineStateSampler:
         images = [Image.fromarray(demo.images[key][start]) for key in demo.images]
         if not images:
             return None
-        return {
-            "image": images,
-            "lang": demo.task,
-            "state": np.asarray(demo.proprio[start], dtype=np.float32),
-            "action": np.asarray(demo.actions[start:start + horizon], dtype=np.float32),
-            "_source": demo.source,
-        }
+        # The frame, state and action chunk must all come from the same instant, and the
+        # action must be expressed in the dataset's own space -- the loader normalizes
+        # recorded samples but never a dict handed straight to the model.
+        sample = example_from_demo(
+            images=images,
+            state=demo.proprio[start],
+            actions=demo.actions[start:start + horizon],
+            instruction=demo.task,
+            space=self.space,
+            source=demo.source,
+        )
+        if demo.perturbed_images:
+            # Same state, same action chunk, re-rendered observation: the pair the method
+            # wants, built where the state is known instead of guessed.
+            sample["_paired_image"] = [
+                Image.fromarray(demo.perturbed_images[key][start])
+                for key in demo.perturbed_images
+            ]
+            sample["_paired_category"] = str((demo.perturbation or {}).get("category", "camera"))
+        return sample
+
+    @property
+    def generated_sample_share(self) -> float:
+        """Fraction of offered batch slots that were actually filled by a rollout."""
+        return self.substituted_samples / self.offered if self.offered else 0.0
 
     def stats_dict(self) -> dict:
         produced = sum(p.stats.produced for p in self.pools)
         success = sum(p.stats.success for p in self.pools)
+        by_source: dict[str, dict] = {}
+        for pool in self.pools:
+            for name, counts in pool.stats.by_source.items():
+                entry = by_source.setdefault(name, {"produced": 0, "success": 0})
+                entry["produced"] += counts[0]
+                entry["success"] += counts[1]
+        for entry in by_source.values():
+            entry["rate"] = round(entry["success"] / entry["produced"], 4) if entry["produced"] else 0.0
         return {
             "generated_demo_success_rate": (success / produced) if produced else 0.0,
+            "generated_sample_share": self.generated_sample_share,
             "generated_produced": produced,
             "generated_available": sum(p.available for p in self.pools),
+            "generated_by_source": by_source,
+            "generated_render_pairs": sum(p.stats.render_pairs for p in self.pools),
+            "generated_render_errors": sum(p.stats.render_errors for p in self.pools),
         }
 
+
+
+# ------------------------------------------------------------------- config glue
+def resolve_bddl_file(bddl_root: Path, suite: str, task: str) -> Path | None:
+    """The ``.bddl`` for a task, tolerating LIBERO-10's scene prefixes.
+
+    ``libero_spatial``/``object``/``goal`` name the file exactly after the instruction
+    (``pick_up_the_black_bowl_next_to_the_cookie_box_and_place_it_on_the_plate.bddl``), but
+    ``libero_10`` prefixes the room and scene number
+    (``LIVING_ROOM_SCENE5_put_the_white_mug_on_the_left_plate_and_...bddl``). An exact-only
+    lookup silently drops every LIBERO-10 task, which reads as "this suite has no tasks"
+    rather than "the names do not match".
+    """
+    stem = task.strip().replace(" ", "_")
+    exact = Path(bddl_root) / suite / f"{stem}.bddl"
+    if exact.is_file():
+        return exact
+    directory = Path(bddl_root) / suite
+    if not directory.is_dir():
+        return None
+    matches = sorted(directory.glob(f"*_{stem}.bddl"))
+    return matches[0] if matches else None
+
+
+def tasks_from_data_mix(
+    *,
+    data_root_dir: Path,
+    data_mix: str,
+    bddl_root: Path,
+    tasks_per_suite: int = 0,
+) -> list[dict]:
+    """Resolve a StarVLA data mixture into ``{suite, task, lerobot_dir}`` entries.
+
+    The mixture already names the four LIBERO LeRobot directories, and each one's
+    ``meta/episodes.jsonl`` names the tasks it contains, so the task list does not have to
+    be written out by hand (and cannot drift from the training data). A task with no
+    ``.bddl`` file is skipped with a warning: without it there is no success predicate, so
+    a rollout from that task could not be validated.
+    """
+    import json
+
+    from starVLA.dataloader.gr00t_lerobot.registry import DATASET_NAMED_MIXTURES
+
+    from ride_vla.data.libero_state_index import bddl_suite_name
+
+    mixture = DATASET_NAMED_MIXTURES.get(data_mix)
+    if mixture is None:
+        raise KeyError(
+            f"data_mix {data_mix!r} is not a registered mixture; "
+            f"known: {sorted(DATASET_NAMED_MIXTURES)[:8]}..."
+        )
+    entries: list[dict] = []
+    for dataset_name, _weight, _robot in mixture:
+        if "libero" not in dataset_name:
+            LOG.warning(f"[state] skipping non-LIBERO dataset in the mix: {dataset_name}")
+            continue
+        suite = bddl_suite_name(dataset_name)
+        lerobot_dir = Path(data_root_dir) / dataset_name
+        episodes = lerobot_dir / "meta" / "episodes.jsonl"
+        if not episodes.is_file():
+            LOG.warning(f"[state] no meta/episodes.jsonl under {lerobot_dir}; task list unknown")
+            continue
+        found: list[str] = []
+        for line in episodes.read_text().splitlines():
+            if not line.strip():
+                continue
+            for task in json.loads(line).get("tasks", []):
+                if task not in found:
+                    found.append(task)
+        if tasks_per_suite:
+            found = found[: int(tasks_per_suite)]
+        for task in found:
+            if resolve_bddl_file(Path(bddl_root), suite, task) is None:
+                LOG.warning(f"[state] {suite}/{task}: no bddl, skipped")
+                continue
+            entries.append({"suite": suite, "task": task, "lerobot_dir": str(lerobot_dir)})
+    LOG.info(f"[state] data_mix {data_mix}: {len(entries)} usable task(s)")
+    return entries
+
+
+def resolve_statistics(config, run_root_dir: Path | None, run_id: str | None) -> Path:
+    """Where ``dataset_statistics.json`` lives for this run.
+
+    The numbers are written by the trainer into the run directory, so a run that has not
+    started yet cannot have them. Refusing is the point: without the statistics the
+    generated actions cannot be mapped into the dataset's space, and an unmapped action
+    chunk trains silently against the wrong scale (docs/PAIRED_FLOW_SD.md §5.2).
+    """
+    declared = config.get("statistics", None) if hasattr(config, "get") else None
+    if declared:
+        path = Path(str(declared)).expanduser()
+        if not path.is_file():
+            raise FileNotFoundError(f"physical_state.statistics points at a missing file: {path}")
+        return path
+    if run_root_dir is not None and run_id:
+        candidate = Path(run_root_dir) / run_id / "dataset_statistics.json"
+        if candidate.is_file():
+            return candidate
+    raise FileNotFoundError(
+        "physical_state is enabled but no dataset_statistics.json was found. Set "
+        "framework.physical_state.statistics to a dataset_statistics.json (the trainer "
+        "writes one into every run directory) -- generated actions must be expressed in "
+        "the dataset's own normalized space."
+    )
+
+
+def build_sampler(
+    *,
+    config,
+    data_root_dir: Path,
+    data_mix: str,
+    libero_root: Path,
+    bddl_root: Path,
+    run_root_dir: Path | None = None,
+    run_id: str | None = None,
+    seed: int = 0,
+    per_rank_offset: int = 0,
+) -> "OnlineStateSampler | None":
+    """Build the Level-1 sampler from ``framework.physical_state``, or ``None`` if off.
+
+    ``share: 0`` (the default) means the arm is unchanged: no simulator, no threads, no
+    extra process. Everything that turns it on has a prerequisite that fails loudly rather
+    than degrading into "generated samples are silently absent".
+    """
+    cfg = config or {}
+    share = float(cfg.get("share", 0.0) or 0.0)
+    if share <= 0:
+        return None
+    space = DatasetSpace.from_statistics(resolve_statistics(cfg, run_root_dir, run_id))
+    tasks = list(cfg.get("tasks", []) or [])
+    if not tasks:
+        tasks = tasks_from_data_mix(
+            data_root_dir=Path(data_root_dir),
+            data_mix=data_mix,
+            bddl_root=Path(bddl_root),
+            tasks_per_suite=int(cfg.get("tasks_per_suite", 0) or 0),
+        )
+    if not tasks:
+        raise ValueError(
+            "physical_state.share > 0 but no task could be resolved from the data mix; "
+            "set framework.physical_state.tasks explicitly (suite/task/lerobot_dir)."
+        )
+    sources = load_task_sources(
+        libero_root=Path(libero_root),
+        bddl_root=Path(bddl_root),
+        tasks=tasks,
+        action_horizon=int(cfg.get("action_horizon", 8)),
+        max_episodes=int(cfg.get("max_episodes_per_task", 12)),
+    )
+    if not sources:
+        raise ValueError(
+            "physical_state.share > 0 but load_task_sources produced nothing "
+            "(missing init_files, bddl, or LeRobot episodes)."
+        )
+    sampler = OnlineStateSampler(
+        sources,
+        space=space,
+        mix=dict(cfg.get("mix", {}) or {"robot_init": 0.5, "object_layout": 0.5}),
+        capacity=int(cfg.get("capacity", 24)),
+        resolution=int(cfg.get("resolution", 224)),
+        robot_init_scale=float(cfg.get("robot_init_scale", 0.15)),
+        object_radius=float(cfg.get("object_radius", 0.05)),
+        action_horizon=int(cfg.get("action_horizon", 8)),
+        seed=seed,
+        per_rank_offset=per_rank_offset,
+        render_config=dict(cfg.get("render", {}) or {}),
+    )
+    sampler.share = share
+    return sampler

@@ -81,7 +81,9 @@ def test_reference_trajectory_uses_measured_pose_not_the_delta_command():
     ref = reference_trajectory(observation, action)
     np.testing.assert_allclose(ref.position[0], [0.1, 0.2, 1.0])
     np.testing.assert_allclose(ref.axisangle[0], [3.0, 0.0, 0.0])
-    np.testing.assert_allclose(ref.gripper, 1.0)
+    # the dataset stores 1 = open; the controller wants -1 = open (see
+    # ride_vla/data/dataset_space.py for the measured convention check)
+    np.testing.assert_allclose(ref.gripper, -1.0)
     translated = ref.translated(np.array([0.02, 0.0, 0.0]))
     np.testing.assert_allclose(translated.position[0], [0.12, 0.2, 1.0])
     np.testing.assert_allclose(translated.axisangle, ref.axisangle)

@@ -33,6 +33,8 @@ from typing import Iterable, Sequence
 
 import numpy as np
 
+from ride_vla.data.dataset_space import dataset_gripper_to_sim
+
 #: MuJoCo joint type ids (``mjtJoint``).
 JNT_FREE, JNT_BALL, JNT_SLIDE, JNT_HINGE = 0, 1, 2, 3
 
@@ -89,11 +91,18 @@ def read_init_states(suite: str, task: str, libero_root: Path) -> np.ndarray:
     """``(N, 79)`` initial states shipped with LIBERO for one task.
 
     ``init_files`` is in LIBERO's config as ``init_states``; the files are torch pickles
-    named ``<task>.pruned_init``.
+    named ``<task>.pruned_init``. ``libero_10`` prefixes the room and scene number
+    (``KITCHEN_SCENE3_turn_on_the_stove_and_put_the_moka_pot_on_it.pruned_init``), so an
+    exact-name lookup drops that whole suite; a suffix match resolves both layouts.
     """
     import torch
 
-    path = Path(libero_root) / "libero" / "libero" / "init_files" / suite / f"{task}.pruned_init"
+    directory = Path(libero_root) / "libero" / "libero" / "init_files" / suite
+    stem = task.strip().replace(" ", "_")
+    path = directory / f"{stem}.pruned_init"
+    if not path.is_file() and directory.is_dir():
+        matches = sorted(directory.glob(f"*_{stem}.pruned_init"))
+        path = matches[0] if matches else path
     if not path.is_file():
         raise FileNotFoundError(f"{path} missing (LIBERO ships one per task)")
     states = torch.load(str(path), weights_only=False)
@@ -195,11 +204,18 @@ def _quat2axisangle(quat: np.ndarray) -> np.ndarray:
 # ------------------------------------------------------- reference eef targets
 @dataclass(frozen=True)
 class ReferenceTrajectory:
-    """Absolute end-effector targets to track, one row per recorded frame."""
+    """Absolute end-effector targets to track, one row per recorded frame.
+
+    ``gripper`` is in the **simulator** convention (``-1`` open, ``+1`` close), because
+    that is what the controller consumes; :func:`reference_trajectory` converts from the
+    dataset's ``{0 closed, 1 open}``. A hand-built reference must use the same space --
+    passing dataset values straight through commands the fingers closed from the first
+    step and no grasp can happen (measured: 0 successes either way round).
+    """
 
     position: np.ndarray      # (T, 3)
     axisangle: np.ndarray     # (T, 3)
-    gripper: np.ndarray       # (T,)
+    gripper: np.ndarray       # (T,), simulator space: -1 open, +1 close
 
     def __len__(self) -> int:
         return int(self.position.shape[0])
@@ -219,6 +235,9 @@ def reference_trajectory(observation_state: np.ndarray, action: np.ndarray) -> R
     is what a controller can be asked to follow; ``action`` is the recorded OSC **delta**
     command (verified: ``action[0]`` is ~1e-2, not a pose), so only its gripper channel is
     used. Using ``action[:3]`` as a position target would command the arm to ~0.05 m.
+
+    The gripper channel is converted from the dataset's ``{0, 1}`` to the controller's
+    ``{-1, +1}``. The dataset stores ``1 = open``; OSC_POSE takes ``-1 = open``.
     """
     state = np.asarray(observation_state, dtype=np.float64)
     action = np.asarray(action, dtype=np.float64)
@@ -230,7 +249,7 @@ def reference_trajectory(observation_state: np.ndarray, action: np.ndarray) -> R
     return ReferenceTrajectory(
         position=state[:, EEF_POS],
         axisangle=state[:, EEF_AXISANGLE],
-        gripper=np.asarray(gripper, dtype=np.float64),
+        gripper=np.asarray(dataset_gripper_to_sim(gripper), dtype=np.float64),
     )
 
 

@@ -54,6 +54,12 @@ class GeneratedDemo:
     seed: int
     moved: tuple[str, ...] = ()
     steps: int = 0
+    #: The same T frames re-rendered from the same states with a Level-2 perturbation
+    #: (camera / light / scene material) applied. Present only when the pool was asked for
+    #: it; a pair of these and ``images`` is the invariant of the method -- one physical
+    #: state, one action chunk, two observations.
+    perturbed_images: dict[str, np.ndarray] | None = None
+    perturbation: dict | None = None
 
     @property
     def length(self) -> int:
@@ -89,6 +95,65 @@ def proprio_from_observation(obs: dict) -> np.ndarray:
     ])
 
 
+def forward_kinematics_eef(env, states: np.ndarray) -> np.ndarray:
+    """``(N, 3)`` end-effector positions for flattened MuJoCo states, without rendering.
+
+    Used to answer "which of the 50 shipped init states is the one this demonstration
+    started from?". ``regenerate_obs_from_state`` would answer it too, at the price of two
+    camera renders per candidate; this only advances the kinematic tree.
+    """
+    site = int(env.env.robots[0].eef_site_id)
+    out = []
+    for state in np.asarray(states, dtype=np.float64):
+        env.sim.set_state_from_flattened(state)
+        env.sim.forward()
+        out.append(np.asarray(env.sim.data.site_xpos[site], dtype=np.float64).copy())
+    return np.stack(out)
+
+
+def pair_init_states_with_references(
+    eef: np.ndarray,
+    references: Sequence["ReferenceTrajectory"],
+    *,
+    max_distance: float = 0.06,
+) -> list[tuple[int, int]]:
+    """Greedy nearest-``eef`` pairing of init states to reference trajectories.
+
+    Every reference is matched to the init state whose end-effector position is closest to
+    the reference's first row; a pair further apart than ``max_distance`` is dropped,
+    because that demonstration did not start from any state LIBERO ships and no amount of
+    tracking will reproduce it. Each init state is used at most once, closest pairs first.
+
+    This replaces drawing the two indices independently. The independent draw is not
+    wrong in principle -- the success predicate still filters -- but it spends simulator
+    time on pairs that cannot work: measured on ``put the cream cheese in the bowl``, the
+    matched init state is 0.6 cm from the reference start and a verbatim replay from it
+    succeeds, while the same replay from an arbitrary draw does not.
+    """
+    if not references or len(eef) == 0:
+        return []
+    candidates = []
+    for ref_index, reference in enumerate(references):
+        target = np.asarray(reference.position[0], dtype=np.float64)
+        distances = np.linalg.norm(np.asarray(eef, dtype=np.float64) - target[None, :], axis=1)
+        for init_index in np.argsort(distances):
+            distance = float(distances[init_index])
+            if distance > max_distance:
+                break
+            candidates.append((distance, int(init_index), int(ref_index)))
+    candidates.sort()
+    pairs: list[tuple[int, int]] = []
+    used_init: set[int] = set()
+    used_ref: set[int] = set()
+    for _distance, init_index, ref_index in candidates:
+        if init_index in used_init or ref_index in used_ref:
+            continue
+        used_init.add(init_index)
+        used_ref.add(ref_index)
+        pairs.append((init_index, ref_index))
+    return pairs
+
+
 class LiberoRolloutWorker:
     """Owns one LIBERO environment and executes reference trajectories in it."""
 
@@ -100,16 +165,26 @@ class LiberoRolloutWorker:
         cameras: Sequence[str] = DEFAULT_CAMERAS,
         pos_max: float = 0.05,
         ori_max: float = 0.5,
+        # The position loop is proportional with gain 1 by construction (error / pos_max).
+        # Measured on ``put the cream cheese in the bowl``: at gain 1.0 the arm trails the
+        # reference by 2.95 cm mean and every rollout misses the grasp; at gain 2.0 the
+        # residual is 1.70 cm and the same rollout succeeds. A demo is recorded at ~1.9 cm
+        # per step, so an un-gained loop can never catch up to it.
+        pos_gain: float = 2.0,
         seed: int = 0,
         approach_steps: int = 25,
         approach_tol: float = 0.005,
         settle_steps: int = 10,
+        renderer: object | None = None,
     ):
         from libero.libero.envs import OffScreenRenderEnv
 
         self.cameras = tuple(cameras)
         self.pos_max = float(pos_max)
         self.ori_max = float(ori_max)
+        self.pos_gain = float(pos_gain)
+        if self.pos_gain <= 0:
+            raise ValueError(f"pos_gain must be > 0, got {pos_gain}")
         # A perturbed initial arm is not on the reference path. docs/PAIRED_FLOW_SD.md
         # §2.3: connect the new state to the reference trajectory *first*, then track it.
         # Without this phase the arm spends the whole episode catching up and the grasp
@@ -122,6 +197,7 @@ class LiberoRolloutWorker:
         # them to fall"; without that, tracking a post-settle path from a pre-settle state
         # misses the grasp every time (measured 0/6).
         self.settle_steps = int(settle_steps)
+        self.renderer = renderer
         self.env = OffScreenRenderEnv(
             bddl_file_name=str(bddl_file),
             camera_heights=resolution,
@@ -158,7 +234,7 @@ class LiberoRolloutWorker:
         def track(position, axisangle, gripper) -> None:
             current = proprio_from_observation(obs)
             return np.concatenate([
-                np.clip((position - current[0:3]) / self.pos_max, -1.0, 1.0),
+                np.clip(self.pos_gain * (position - current[0:3]) / self.pos_max, -1.0, 1.0),
                 np.clip(orientation_delta(obs["robot0_eef_quat"], axisangle) / self.ori_max, -1.0, 1.0),
                 [np.clip(gripper, -1.0, 1.0)],
             ])
@@ -212,6 +288,28 @@ class LiberoRolloutWorker:
             steps=len(states),
         )
 
+    def render_pair(self, demo: GeneratedDemo, perturbation) -> dict[str, np.ndarray]:
+        """Re-render every recorded frame of ``demo`` under ``perturbation``.
+
+        Runs *after* the episode, from the recorded states: ``regenerate_obs_from_state``
+        writes the simulator state, so calling it mid-episode would change where the next
+        ``env.step`` starts from. Rendering afterwards cannot — the rollout is over and its
+        labels are fixed. Cost is one extra render per frame (2.5 ms for two 256² cameras),
+        against the ~5 s the rollout itself takes.
+        """
+        renderer = getattr(self, "renderer", None)
+        if renderer is None:
+            raise RuntimeError("render_pair needs a scene renderer; pass renderer= to the worker")
+        renderer.apply(perturbation)
+        try:
+            frames: dict[str, list] = {key: [] for key in renderer.camera_keys}
+            for state in demo.states:
+                for key, image in renderer.render(state).items():
+                    frames.setdefault(key, []).append(image)
+        finally:
+            renderer.restore()
+        return {key: np.stack(value) for key, value in frames.items() if value}
+
 
 # --------------------------------------------------------------------- the pool
 @dataclass
@@ -221,15 +319,31 @@ class PoolStats:
     failed: int = 0
     errors: int = 0
     last_error: str = ""
+    render_pairs: int = 0
+    render_errors: int = 0
+    #: ``source -> [produced, success]``. Per-source yield is the number that decides
+    #: whether ``object_layout`` may keep its share of the mix: a source that produces
+    #: nothing while the mix claims 10% is a silent fallback to recorded data.
+    by_source: dict[str, list[int]] = field(default_factory=dict)
 
     @property
     def success_rate(self) -> float:
         return self.success / self.produced if self.produced else 0.0
 
+    def record(self, source: str, success: bool) -> None:
+        entry = self.by_source.setdefault(source, [0, 0])
+        entry[0] += 1
+        if success:
+            entry[1] += 1
+
     def as_dict(self) -> dict:
         return {"produced": self.produced, "success": self.success, "failed": self.failed,
                 "errors": self.errors, "success_rate": round(self.success_rate, 4),
-                "last_error": self.last_error[:200]}
+                "render_pairs": self.render_pairs, "render_errors": self.render_errors,
+                "last_error": self.last_error[:200],
+                "by_source": {k: {"produced": v[0], "success": v[1],
+                                  "rate": round(v[1] / v[0], 4) if v[0] else 0.0}
+                              for k, v in self.by_source.items()}}
 
 
 class OnlineDemoPool:
@@ -252,6 +366,8 @@ class OnlineDemoPool:
         capacity: int = 32,
         seed: int = 0,
         record_images: bool = True,
+        perturbation_config: dict | None = None,
+        renderer_factory: Callable[[object], object] | None = None,
     ):
         self.spec_factory = spec_factory
         self.worker_factory = worker_factory
@@ -260,6 +376,11 @@ class OnlineDemoPool:
         self.capacity = int(capacity)
         self.rng = np.random.default_rng(seed)
         self.record_images = record_images
+        # A Level-2 re-render (`scene_renderer`) turns each successful episode into a
+        # same-state / different-observation pair. Off unless asked for: it costs one extra
+        # render per frame and needs the renderer to be built on this process's env.
+        self.perturbation_config = perturbation_config
+        self.renderer_factory = renderer_factory
         self.stats = PoolStats()
         self._queue: queue.Queue[GeneratedDemo] = queue.Queue(maxsize=self.capacity)
         self._stop = threading.Event()
@@ -311,10 +432,14 @@ class OnlineDemoPool:
                     )
                 except Exception as exc:  # noqa: BLE001
                     self.stats.errors += 1
+                    self.stats.record(source, False)
                     self.stats.last_error = f"rollout: {type(exc).__name__}: {exc}"
                     continue
+                self.stats.record(source, demo.success)
                 if demo.success:
                     self.stats.success += 1
+                    if self.perturbation_config:
+                        self._attach_render_pair(worker, demo)
                     try:
                         self._queue.put(demo, timeout=1.0)
                     except queue.Full:
@@ -330,6 +455,28 @@ class OnlineDemoPool:
                 worker.close()
 
     # -- consumer ----------------------------------------------------------
+    def _attach_render_pair(self, worker, demo: GeneratedDemo) -> None:
+        """Give a successful episode its perturbed-observation twin, or none at all.
+
+        A failure here must not cost the episode: an unpaired demo is still valid
+        Level-1 supervision, and dropping it would turn a rendering problem into a silent
+        loss of the whole physical-state share.
+        """
+        try:
+            from ride_vla.data.scene_renderer import sample_perturbation
+
+            if getattr(worker, "renderer", None) is None:
+                if self.renderer_factory is None:
+                    raise RuntimeError("no renderer_factory; cannot build a render pair")
+                worker.renderer = self.renderer_factory(worker)
+            perturbation = sample_perturbation(self.rng, self.perturbation_config)
+            demo.perturbed_images = worker.render_pair(demo, perturbation)
+            demo.perturbation = perturbation.as_dict()
+            self.stats.render_pairs += 1
+        except Exception as exc:  # noqa: BLE001 - never lose a good episode over a render
+            self.stats.render_errors += 1
+            self.stats.last_error = f"render: {type(exc).__name__}: {exc}"
+
     def sample(self, rng: np.random.Generator | None = None) -> GeneratedDemo | None:
         """One successful demo, or ``None`` when the pool is empty right now."""
         try:

@@ -1,0 +1,151 @@
+"""End-to-end tests for the Level-1 batch substitution, without a simulator.
+
+The pool's producer thread and MuJoCo are covered by `tools/check_level1_yield.py`; what is
+testable here is the part that decides *what* enters a training batch: how much of the
+batch may be replaced, that a sample's frame/state/action come from the same instant, and
+that the reported share is the realised one rather than the configured one.
+"""
+from __future__ import annotations
+
+import numpy as np
+import pytest
+
+from ride_vla.data.dataset_space import DatasetSpace
+from ride_vla.data.online_demo_generator import GeneratedDemo
+from ride_vla.data.online_state_sampler import OnlineStateSampler, TaskSource, build_sampler
+
+STATS = {
+    "franka": {
+        "state": {"q01": [-0.88, -0.87, -0.94, -0.15, -0.20, -0.27, 0.0, -0.04],
+                  "q99": [0.94, 0.91, 0.94, 0.20, 0.26, 0.37, 0.04, -0.039]},
+        "action": {"q01": [-0.88, -0.88, -0.94, -0.15, -0.21, -0.27, 0.0],
+                   "q99": [0.94, 0.91, 0.94, 0.20, 0.26, 0.37, 1.0]},
+    }
+}
+
+
+def demo(length: int = 12, source: str = "robot_init") -> GeneratedDemo:
+    states = np.tile(np.array([0.0, 0.0, 1.0, 3.14, 0.0, 0.0, 0.039, -0.039]), (length, 1))
+    actions = np.tile(np.array([0.1, 0.0, 0.0, 0.0, 0.0, 0.0, -1.0]), (length, 1))
+    for i in range(length):
+        actions[i, 0] = 0.1 + 0.01 * i          # a distinguishable command per frame
+    return GeneratedDemo(
+        suite="libero_goal", task="put the cream cheese in the bowl", source=source,
+        states=np.zeros((length, 79)), actions=actions, proprio=states,
+        images={"agentview_image": np.zeros((length, 8, 8, 3), dtype=np.uint8)},
+        success=True, seed=0,
+    )
+
+
+class FakePool:
+    """Stands in for OnlineDemoPool: hands out demos, then nothing."""
+
+    def __init__(self, demos):
+        self._demos = list(demos)
+        self.available = len(self._demos)
+
+    def sample(self, rng=None):
+        if not self._demos:
+            return None
+        self.available -= 1
+        return self._demos.pop()
+
+    def start(self):
+        return self
+
+    def stop(self):
+        pass
+
+    @property
+    def stats(self):
+        from ride_vla.data.online_demo_generator import PoolStats
+
+        stats = PoolStats(produced=len(self._demos), success=len(self._demos))
+        stats.by_source = {"robot_init": [len(self._demos), len(self._demos)]}
+        return stats
+
+
+def sampler(demos, *, pools: int = 1) -> OnlineStateSampler:
+    source = TaskSource(suite="libero_goal", task="t", bddl_file=None,
+                        init_states=np.zeros((1, 79)), references=[], slots=[], pairs=[(0, 0)])
+    out = OnlineStateSampler([source], space=DatasetSpace.from_statistics(STATS))
+    out.pools = [FakePool(list(demos)) for _ in range(pools)]
+    out.available = True
+    return out
+
+
+def batch(size: int = 8) -> list[dict]:
+    return [{"image": [object()], "lang": "recorded", "state": np.zeros(8),
+             "action": np.zeros((8, 7))} for _ in range(size)]
+
+
+# --------------------------------------------------------------- substitution
+def test_only_the_requested_share_is_replaced():
+    out, info = sampler([demo() for _ in range(8)]).substitute(batch(8), 0.25)
+    assert info["filled"] == 2
+    assert info["realized"] == pytest.approx(0.25)
+    assert sum(1 for e in out if e.get("_source") == "robot_init") == 2
+
+
+def test_untouched_slots_keep_the_recorded_sample():
+    out, _ = sampler([demo()]).substitute(batch(4), 0.25)
+    assert sum(1 for e in out if e["lang"] == "recorded") == 3
+
+
+def test_empty_pool_reports_zero_rather_than_inventing_a_sample():
+    out, info = sampler([]).substitute(batch(8), 0.5)
+    assert info["filled"] == 0 and info["realized"] == 0.0
+    assert all(e["lang"] == "recorded" for e in out)
+
+
+def test_a_pool_that_dries_up_mid_batch_is_reported_honestly():
+    out, info = sampler([demo()]).substitute(batch(8), 0.5)   # wants 4, has 1
+    assert info["filled"] == 1
+    assert info["realized"] == pytest.approx(1 / 8)
+
+
+def test_share_accounting_uses_offered_slots_not_filled_ones():
+    sp = sampler([demo(), demo()])
+    sp.substitute(batch(8), 0.5)
+    sp.substitute(batch(8), 0.5)
+    # 2 filled out of 16 offered
+    assert sp.generated_sample_share == pytest.approx(2 / 16)
+
+
+# --------------------------------------------------------------- sample content
+def test_sample_is_in_dataset_space_and_aligned_across_frame_state_action():
+    sp = sampler([demo(length=12)])
+    out, _ = sp.substitute(batch(1), 1.0)
+    sample = out[0]
+    assert sample["_source"] == "robot_init"
+    assert sample["action"].shape == (sp.action_horizon, 7)
+    # the recorded commands differ per frame, so the chunk identifies its own start
+    first_command = sample["action"][0, 0]
+    assert -1.0 <= first_command <= 2.2
+    assert not np.allclose(sample["action"][0], sample["action"][1]), "chunk must be a real window"
+    assert sample["action"][0, 6] == pytest.approx(1.0), "sim -1 (open) maps to dataset 1.0"
+    # state was normalized, not passed through raw
+    assert not np.allclose(sample["state"], np.array([0.0, 0.0, 1.0, 3.14, 0.0, 0.0, 0.039, -0.039]))
+
+
+def test_a_demo_shorter_than_the_action_horizon_is_rejected():
+    sp = sampler([demo(length=4)])
+    out, info = sp.substitute(batch(1), 1.0)
+    assert info["filled"] == 0
+    assert all(e["lang"] == "recorded" for e in out)
+
+
+# --------------------------------------------------------------- config gate
+class Cfg(dict):
+    pass
+
+
+def test_share_zero_builds_nothing():
+    assert build_sampler(config=Cfg(share=0.0), data_root_dir=".", data_mix="openpi_libero_all",
+                         libero_root=".", bddl_root=".") is None
+
+
+def test_enabling_the_arm_without_statistics_is_refused():
+    with pytest.raises(FileNotFoundError, match="dataset_statistics"):
+        build_sampler(config=Cfg(share=0.2), data_root_dir=".", data_mix="openpi_libero_all",
+                      libero_root=".", bddl_root=".", run_root_dir="/nonexistent", run_id="x")

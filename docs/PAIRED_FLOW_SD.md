@@ -1,15 +1,19 @@
 # Paired-flow self-distillation: dual-view FM + one-sided action-flow SD
 
-Status: **implemented, unit-tested, not yet trained.** No closed-loop number exists for
-this arm. The previous two arms are recorded — 98.20% LIBERO / 86.84% LIBERO-plus
-(`ecsd`, hidden state) and 86.39% LIBERO-plus (`ecsd` v2, visual attention, -0.45,
-McNemar p = 0.072) — and they are references, not a baseline this method may be
-credited against.
+Status: **trained on LIBERO (2000 episodes/arm, §10). Physical-state expansion and
+simulator-side Level 2 are wired and measured per task (§12), not yet trained with.** The previous two arms are recorded —
+98.20% LIBERO / 86.84% LIBERO-plus (`ecsd`, hidden state) and 86.39% LIBERO-plus (`ecsd`
+v2, visual attention, -0.45, McNemar p = 0.072) — and they are references, not a baseline
+this method may be credited against.
 
 Reference config: `configs/libero_pi05_paired_flow_sd.yaml`
 Code: `ride_vla/frameworks/pi05_intent.py` (`train_variant: paired_flow_sd`)
-Tests: `RIDE_VLA/tests/test_paired_flow_sd.py`, `RIDE_VLA/tests/test_ride_perturbation.py`
-Baseline to compare against: **published** π₀.₅ / LIBERO-Plus numbers, not an in-repo
+Level-1 data path: `ride_vla/data/{dataset_space,trajectory_retargeter,online_demo_generator,online_state_sampler}.py`
+Level-2 data path: `ride_vla/data/scene_renderer.py` (camera / light / scene material)
+Tests: `RIDE_VLA/tests/test_paired_flow_sd.py`, `test_ride_perturbation.py`,
+`test_dataset_space.py`, `test_online_state_sampler.py`, `test_level1_state_pipeline.py`,
+`test_scene_renderer.py`
+Checks: `tools/check_level1_yield.py`, `tools/check_level2_render.py`
 run (none exists). State the provenance of every number in the final table.
 
 ## 1. The single change
@@ -202,11 +206,11 @@ new state should reproduce the old action.
    number is used must be quoted with its training data and protocol; the in-repo
    `98.20% / 86.84%` belongs to an *ECSD* arm, not to a vanilla π₀.₅.
 2. **Language bank review**: without it, `language` and `combined` train nothing (§6).
-3. **Level-1 trajectory generation** (`robot_init`, `object_layout`): needs a
-   LeRobot-frame → original MuJoCo state index. The alignment must be *checked*, and
-   checked on high-motion frames — on a near-static opening frame an off-by-one passes
-   any threshold. LIBERO's `check_success` is a predicate test and can be satisfied by
-   the wrong object, so "success" also needs "the intended object was manipulated".
+3. **Level-1 trajectory generation**: wired and measurable (§12), but `object_layout`
+   produces nothing above ~1 cm of displacement until the per-phase retarget exists, so
+   its share is 0.0 in the reference config. `robot_init` works. The remaining risk is
+   per-task yield, which is why it is measured per task by `tools/check_level1_yield.py`
+   rather than assumed from one task.
 
 ### 8.1 Where the training frames actually come from
 
@@ -273,8 +277,9 @@ Two things this measurement changed:
 
 Unverified so far: the other three suites, and the wrist camera. The machinery is generic;
 only the download is per-suite.
-4. **Camera / lighting / background / texture** (Level 2, re-render): same index, plus
-   an EGL context per rendering process.
+4. **Camera / lighting / background on *recorded* frames** (Level 2, re-render): needs the
+   index above plus an EGL context per rendering process. Implemented and measured for
+   *generated* episodes, which carry their own states (§12.2) — no HDF5 involved there.
 5. **Data-layer migration**: `_perturb_examples` still runs inside `forward()` on PIL
    images. It should move to the dataset/online generator so the model only optimises.
 
@@ -422,3 +427,173 @@ than either.
 * It does **not** claim the ECSD null results were caused by the EMA teacher. The 45%
   identity-pair rate (§6) is at least as good an explanation, and it is testable: this
   arm with a reviewed bank is the first run in which the language axis is live at all.
+
+## 12. Level 1 is wired, and the simulator says why it used to produce nothing
+
+§8 listed physical-state expansion as "needs a state index". That was wrong about the
+blocker: `robot_init` needs no HDF5 at all — LIBERO ships 50 initial states per task in
+`init_files/<suite>/<task>.pruned_init` (79-dim, exactly `sim.get_state().flatten()`), and
+the reference end-effector path comes from the LeRobot dataset's `observation.state`. What
+was actually missing was three defects in the rollout code, none of which announces
+itself:
+
+1. **The gripper convention was inverted.** The dataset stores `{0 closed, 1 open}`; the
+   OSC controller takes `{-1 open, +1 close}`. `track()` passed the dataset value straight
+   through, so the fingers were commanded closed at frame 0 and no grasp could ever happen.
+   Measured in the simulator: `cmd=-1` → `robot0_gripper_qpos` 0.0392 (open), `cmd=+1` →
+   0.0009 (closed); and replaying a demonstration with `1-2g` succeeds while `2g-1` and
+   pass-through both fail. The conversion now lives in `dataset_space.py`
+   (`dataset_gripper_to_sim`) and `reference_trajectory()` applies it, so
+   `ReferenceTrajectory.gripper` is documented as **simulator** space.
+2. **The tracking loop was under-gained.** A demonstration moves ~1.9 cm per step; a
+   purely proportional loop with gain 1 trails it by **2.95 cm mean** and misses a 4 cm
+   object, while gain 2.0 leaves **1.70 cm** and succeeds. `pos_gain` is now a parameter
+   with that measurement recorded next to it.
+3. **Init states were paired with demonstrations at random.** Which of the 50 shipped
+   states did *this* demonstration start from is answerable by forward kinematics, and the
+   answer is decisive: the matched state is **0.6 cm** from the reference start and a
+   verbatim replay from it succeeds, while the same replay from an arbitrary draw does not.
+   `pair_init_states_with_references()` now does that at load time, once per task.
+
+With those three, measured through the real pipeline
+(`tools/check_level1_yield.py`, `--variants 4 --layout-variants 2`, 128 px):
+
+```
+suite         task                                            robot_init   object_layout  pairs
+libero_goal   put the cream cheese in the bowl                4/4 = 100%        0/2 = 0%  1
+```
+
+`object_layout` producing nothing is not a wiring bug. Moving an object by 3-5 cm and
+translating the whole reference path fails (measured both for a global translation and for
+a "only the post-grasp segment" translation), because the *approach* segment is
+object-centric: it has to move with the object, and the segments have to be joined by a
+connecting trajectory. That is MimicGen's construction, not one formula, and it is the next
+piece of work (§8.3). The phase split itself is free: the gripper channel of the recorded
+actions gives it exactly (`close@49, release@93` on the episode used above).
+
+### 12.0 Yield is a property of the task type, not of the wiring
+
+Three tasks per suite, three `robot_init` variants each, one matched pair, 96 px
+(`--data-mix openpi_libero_all --tasks-per-suite 3 --variants 3`):
+
+| suite | task | yield |
+|---|---|---|
+| libero_object | orange juice -> basket | 3/3 |
+| libero_object | ketchup -> basket | 3/3 |
+| libero_object | cream cheese -> basket | 3/3 |
+| libero_goal | put the bowl on the plate | 3/3 |
+| libero_goal | put the wine bottle on the rack | 3/3 |
+| libero_goal | open the top drawer and put the bowl inside | **0/3** |
+| libero_spatial | black bowl in the top drawer | 3/3 |
+| libero_spatial | black bowl on the ramekin | 1/3 |
+| libero_spatial | black bowl next to the cookie box | 0/3 (2/4 with two pairs) |
+| libero_10 | three long multi-object tasks | **0/9** |
+
+The split is by task type: single-object tabletop pick-and-place tracks the demonstration
+and succeeds; pushing/pulling an articulated drawer and the long two-object LIBERO-10
+compositions do not. Two consequences for the config, both of which the metric surface is
+there to enforce:
+
+* `share` must be set from a measured table for the tasks actually in the mix, not from the
+  spec's 10%/10% starting point.
+* a task with 0% yield does not fail — it silently leaves its slots filled with recorded
+  data. `generated_sample_share` is the number that reveals it.
+
+### 12.1 What enters the batch, and in which space
+
+`OnlineStateSampler.substitute()` replaces at most `share` of a batch with episodes the
+task's own predicate accepted, *before* the observation perturbation runs — physical state
+first, then the observation pair, which is the order the method requires. The sample is
+built by `example_from_demo()`, which maps both tensors into the loader's space:
+
+* action: 6 OSC channels through `q99` (`2*(x-q01)/(q99-q01)-1`, clip ±2.2), gripper through
+  the convention map then `binary`;
+* state: the same, with the last channel (the negative finger) going through `(x > 0.5)`.
+
+The statistics come from `dataset_statistics.json`, which every run directory already
+contains. A run that enables the share without them is refused at startup rather than
+training against an unnormalised chunk — the loader normalizes recorded samples and never a
+dict handed straight to `forward()`.
+
+Enable it with:
+
+```yaml
+framework:
+  physical_state:
+    share: 0.2                 # fraction of each batch
+    mix: {robot_init: 1.0, object_layout: 0.0}
+    statistics: <run_root_dir>/<run_id>/dataset_statistics.json   # or null to infer
+```
+
+then watch, next to the loss:
+
+| metric | what it means |
+|---|---|
+| `generated_sample_share` | realised fraction of offered slots, not the configured one |
+| `generated_demo_success_rate` | successful rollouts / attempted rollouts, per process |
+| `generated_requested_share` | what was configured, so the two can be compared |
+| `[state] ... by_source` in the pool stats | per-source yield, i.e. whether `robot_init` or `object_layout` is the one producing |
+
+Before a share is chosen, measure the yield per task:
+
+```bash
+export LIBERO_HOME=... MUJOCO_GL=egl
+export PYTHONPATH="$LIBERO_HOME:$(pwd)"
+
+python tools/check_level1_yield.py --data-mix openpi_libero_all --tasks-per-suite 2 \
+    --variants 4 --layout-variants 2
+```
+
+Exit 0 requires at least one task to produce a successful episode; a pool that cannot
+produce is a configuration error, not a slow start.
+
+### 12.2 Level 2 on generated episodes: camera, light, scene material
+
+A recorded frame has no MuJoCo state, so it cannot be re-rendered — that is the one thing
+that genuinely needed the HDF5. A *generated* episode does carry its states, so the whole
+Level-2 family can be applied to it with no download at all:
+`scene_renderer.LiberoSceneRenderer` applies a perturbation to `sim.model`, re-renders every
+recorded state of a finished episode, and restores the model exactly (`restore()` is checked
+to be bit-identical, or every later rollout in the process would be perturbed silently).
+
+Measured with `tools/check_level2_render.py` at 224 px (MAE on 0-255, agentview /
+wrist camera):
+
+| category | knob | mild | moderate |
+|---|---|---|---|
+| camera | `cam_pos`, `cam_quat` (1-6 cm, 0.005-0.03 rad) | 7.8-15.5 / 33-38 | 15.6 / 50 |
+| lighting | `light_diffuse`, `light_pos` | 8.2-11.3 / 6.9-9.8 | 23.5 / 22.1 |
+| background | `mat_rgba` + drop `mat_texid` on non-task geoms | 19-32 / 14-24 | 51 / 39 |
+
+and one extra render per frame costs **2.1 ms** against a 0.77 s step. Three design points
+came out of the measurement, and each is a test:
+
+* **A magnitude floor, not a range.** A multiplicative intensity drawn from `[0.85, 1.15]`
+  lands near 1 often enough to produce MAE 1.9 — a second forward that trains nothing. The
+  samplers now use deviations with a floor (`0.78-0.88` dim, `0.65-0.80` gain).
+* **Brightening is off by default.** LIBERO's table is already near-saturated: 1.6-1.7x
+  measured 2.8-4.4 MAE against 23.5 for the same draw dimming.
+* **A textured material ignores its colour.** LIBERO's table carries `table_texture`, so an
+  rgba-only change measured 0.4 MAE; dropping the texture takes it to 34.5. Hence
+  `flatten_texture_prob: 1.0`, and hence `background` and `texture` are one category here —
+  LIBERO-plus' own taxonomy merges them into a single "Background Textures" track.
+* **The task's own objects are excluded by geoms**, not by a magnitude cap: the environment
+  lists them (`env.env.objects`), so "protect the task-relevant region" is structural. On
+  `put the cream cheese in the bowl` that protects 78 of 239 geoms.
+
+The pair reaches training as `_paired_image` on the sample, and `_perturb_examples` uses it
+in preference to a PIL draw, counting it through `PairedPerturbationSampler.note_prepaired`
+so `perturb_effective_rate` does not silently ignore a growing share of the batch. Verified
+end to end: a generated episode, its camera twin (MAE 12.3), and the resulting sample
+(`state` in dataset space, `action` = normalized chunk with the gripper flipping 1 -> 0 at
+the grasp).
+
+### 12.3 Still not implemented
+
+* **Per-phase object-layout retarget** (§8.3). Until it exists, `object_layout` keeps
+  `share: 0.0`.
+* **Camera / lighting / background on *recorded* frames**, which is the only remaining
+  HDF5-dependent piece: it needs the LeRobot-frame -> original-state index (§8.1-8.2) and the
+  per-task HDF5 download. The generated-episode path above covers the same perturbation
+  family on the physical-state share, which is why it was built first.
+* **Data-layer migration** (§8.5): `_perturb_examples` still runs inside `forward()`.

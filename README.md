@@ -33,6 +33,11 @@ ride_vla/
     frameworks/ecsd_core.py    # memory construction, DiT evidence capture, shared-flow supervision
     frameworks/pi05_intent.py  # the same recipe on pi0.5 (joint-attention evidence locus)
     frameworks/ride_perturbation.py  # task-preserving paired perturbation sampler
+    data/dataset_space.py      # simulator rollout -> the loader's normalized state/action space
+    data/trajectory_retargeter.py    # Level-1 states + reference eef paths (no HDF5 needed)
+    data/online_demo_generator.py    # MuJoCo rollout worker + bounded success pool
+    data/online_state_sampler.py     # mixes generated episodes into a training batch
+    data/libero_state_index.py       # LeRobot frame -> original MuJoCo state (camera re-render)
     trainer.py                 # backpropagates total loss, EMA once per optimizer step
     train.py                   # training entrypoint (python -m ride_vla.train)
     serve.py                   # policy server entrypoint for LIBERO evaluation
@@ -48,6 +53,8 @@ scripts/
     eval_libero.sh             # policy server + LIBERO client
 tools/
     convert_lerobot_pi05.py    # LeRobot pi0.5 -> StarVLA key layout (813/813 verified)
+    check_level1_yield.py      # how many generated episodes a task actually yields
+    verify_libero_state_alignment.py  # LeRobot frame <-> original MuJoCo state, with a gate
 RIDE_VLA/
     config/                    # merge-only config snippets
     data/                      # paraphrase preparation tool

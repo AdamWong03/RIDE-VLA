@@ -44,7 +44,9 @@ from __future__ import annotations
 
 import contextlib
 import copy
-from typing import Dict, List, Sequence, Tuple
+import os
+from pathlib import Path
+from typing import Dict, List, Optional, Sequence, Tuple
 
 import torch
 import torch.nn as nn
@@ -395,6 +397,29 @@ class PI05Intent(PI05):
         self.latest_perturbation_meta: List[dict] = []
         self._perturb_batches_seen = 0
 
+        # ----- Level-1 (physical state) sampling: off unless asked for -----
+        # Deliberately lazy: building it starts one simulator thread per task, which must
+        # not happen at instantiation time (every DDP rank builds its own, and a rank that
+        # never runs a forward would hold an EGL context for nothing).
+        self._physical_state_cfg = dict(fw.get("physical_state", {}) or {})
+        self.online_state_share = float(self._physical_state_cfg.get("share", 0.0) or 0.0)
+        if not 0.0 <= self.online_state_share <= 1.0:
+            raise ValueError(
+                f"physical_state.share must be in [0, 1], got {self.online_state_share}"
+            )
+        self.online_states = None
+        self._online_states_error: Optional[str] = None
+        if self.online_state_share > 0:
+            if self.train_variant != "paired_flow_sd":
+                raise ValueError(
+                    "physical_state.share > 0 is only wired for train_variant=paired_flow_sd; "
+                    f"got {self.train_variant}"
+                )
+            logger.info(
+                f"[PI05Intent] physical_state: share={self.online_state_share}, mix="
+                f"{self._physical_state_cfg.get('mix', {'robot_init': 0.5, 'object_layout': 0.5})}"
+            )
+
     # --------------------------------------------------------------- teacher
     @torch.no_grad()
     def _sync_teacher_from_student(self) -> None:
@@ -461,12 +486,85 @@ class PI05Intent(PI05):
             images = [images]
         return images
 
+    def _online_state_sampler(self):
+        """Build (once) the Level-1 sampler, or return ``None`` when the arm is off.
+
+        Failing loudly is the point: a silently absent pool would leave the configured share
+        unfilled and the run would look exactly like one that never asked for generated
+        samples (docs/PAIRED_FLOW_SD.md §2.5).
+        """
+        if getattr(self, "online_state_share", 0.0) <= 0:
+            return None
+        if self.online_states is not None:
+            return self.online_states
+        if self._online_states_error is not None:
+            raise RuntimeError(self._online_states_error)
+        try:
+            from ride_vla.data.online_state_sampler import build_sampler
+
+            datasets = self.config.datasets.vla_data
+            cfg = self._physical_state_cfg
+            libero_home = str(cfg.get("libero_home", None) or os.environ.get("LIBERO_HOME", ""))
+            if not libero_home:
+                raise ValueError(
+                    "physical_state needs LIBERO for the bddl files and the init states: set "
+                    "LIBERO_HOME or framework.physical_state.libero_home"
+                )
+            bddl_root = str(
+                cfg.get("bddl_root", None)
+                or Path(libero_home) / "libero" / "libero" / "bddl_files"
+            )
+            sampler = build_sampler(
+                config=cfg,
+                data_root_dir=Path(str(datasets.data_root_dir)),
+                data_mix=str(datasets.data_mix),
+                libero_root=Path(libero_home),
+                bddl_root=Path(bddl_root),
+                run_root_dir=Path(str(self.config.get("run_root_dir", "."))),
+                run_id=str(self.config.get("run_id", "")),
+                seed=int(self.config.get("seed", 0)),
+                per_rank_offset=int(os.environ.get("RANK", "0")),
+            )
+            if sampler is not None:
+                sampler.start()
+            self.online_states = sampler
+            return sampler
+        except Exception as exc:  # noqa: BLE001 - re-raised on every call, never swallowed
+            self._online_states_error = (
+                "physical_state.share > 0 but the Level-1 sampler could not be built: "
+                f"{type(exc).__name__}: {exc}"
+            )
+            raise RuntimeError(self._online_states_error) from exc
+
     def _perturb_examples(self, examples: Sequence[dict]) -> List[dict]:
-        """Return examples with perturbed images/wording; labels and state untouched."""
-        batch_images = [self._as_image_list(ex["image"]) for ex in examples]
-        instructions = [str(ex.get("lang", ex.get("language", ""))) for ex in examples]
-        paired = self.perturb_sampler.sample_batch(batch_images, instructions)
-        self.latest_perturbation_meta = [p.metadata for p in paired]
+        """Return examples with perturbed images/wording; labels and state untouched.
+
+        A sample that arrives with ``_paired_image`` already carries its second view: the
+        Level-1 pool re-rendered the *same* state under a different camera, light or scene
+        material, which is the only way to perturb the camera at all (the recorded frames
+        have no MuJoCo state to re-render from). Those pairs are not drawn from the PIL
+        sampler, so they are counted through ``note_prepaired`` -- otherwise
+        ``perturb_effective_rate`` would silently ignore a growing share of the batch.
+        """
+        prepaired = {index for index, ex in enumerate(examples) if ex.get("_paired_image")}
+        rest = [index for index in range(len(examples)) if index not in prepaired]
+        pairs = dict.fromkeys(range(len(examples)))
+        if rest:
+            simulated = self.perturb_sampler.sample_batch(
+                [self._as_image_list(examples[i]["image"]) for i in rest],
+                [str(examples[i].get("lang", examples[i].get("language", ""))) for i in rest],
+            )
+            for index, pair in zip(rest, simulated):
+                pairs[index] = pair
+        for index in prepaired:
+            self.perturb_sampler.note_prepaired(
+                str(examples[index].get("_paired_category", "camera"))
+            )
+        self.latest_perturbation_meta = [
+            pair.metadata if pair is not None else {"source": "rendered_pair",
+                                                   "category": examples[index].get("_paired_category")}
+            for index, pair in pairs.items()
+        ]
         self._perturb_batches_seen += 1
         if self._perturb_batches_seen % 500 == 0:
             logger.info(
@@ -474,10 +572,15 @@ class PI05Intent(PI05):
                 self.perturb_sampler.stats_dict(),
             )
         perturbed = []
-        for example, pair in zip(examples, paired):
+        for index, example in enumerate(examples):
             item = dict(example)
-            item["image"] = pair.student_images
-            item["lang"] = pair.student_instruction
+            pair = pairs.get(index)
+            if pair is None:
+                item["image"] = list(example["_paired_image"])
+                item["lang"] = str(example.get("lang", example.get("language", "")))
+            else:
+                item["image"] = pair.student_images
+                item["lang"] = pair.student_instruction
             perturbed.append(item)
         return perturbed
 
@@ -759,6 +862,15 @@ class PI05Intent(PI05):
         claim (docs/PAIRED_FLOW_SD.md).
         """
         clean_examples = list(examples)
+        generated_info = {"requested": 0.0, "realized": 0.0}
+        sampler = self._online_state_sampler()
+        if sampler is not None:
+            # Level 1 first, then the observation transform: the physical state (and its
+            # expert actions) is fixed before the pair is built, which is the ordering the
+            # method requires. A replacement swaps one sample for one sample.
+            clean_examples, generated_info = sampler.substitute(
+                clean_examples, self.online_state_share
+            )
         pert_examples = self._perturb_examples(clean_examples)
         if len(pert_examples) != len(clean_examples):
             raise RuntimeError("Perturbation must be 1:1 with the batch.")
@@ -838,6 +950,20 @@ class PI05Intent(PI05):
             "action_loss_teacher": zero,
             "output_consistency_loss": zero,
         }
+        if sampler is not None:
+            metrics["generated_sample_share"] = total.detach().new_tensor(
+                sampler.generated_sample_share
+            )
+            demo_stats = sampler.stats_dict()
+            metrics["generated_demo_success_rate"] = total.detach().new_tensor(
+                float(demo_stats["generated_demo_success_rate"])
+            )
+            metrics["generated_requested_share"] = total.detach().new_tensor(
+                float(generated_info.get("requested", 0.0))
+            )
+            metrics["generated_render_pairs"] = total.detach().new_tensor(
+                float(demo_stats.get("generated_render_pairs", 0))
+            )
         if self._pfsd_steps == 0:
             logger.info(
                 f"[pfsd] first forward: training={self.training} calib_left={self._sd_calib_left} "

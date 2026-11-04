@@ -102,6 +102,42 @@ framework:
     # openpi_libero_all. Set only to override.
     # real_action_dim: 7
 
+  # ---- Level-1 physical-state expansion (off here) ----
+  # Robot-init / object-layout perturbations re-execute a trajectory in MuJoCo and
+  # re-record the labels, in a background pool (`ride_vla/data/online_state_sampler.py`).
+  # `share` swaps that fraction of each batch for generated episodes.
+  #
+  # Turn it on only after a per-task yield check: a source that produces nothing is a
+  # silent fallback to recorded data, which is why `generated_sample_share` and
+  # `generated_demo_success_rate` are logged next to the loss. Measured on one task
+  # (`put the cream cheese in the bowl`, 6 variants): robot_init 6/6 once the gripper
+  # convention and the tracking gain were fixed; object_layout fails above ~1 cm.
+  physical_state:
+    share: 0.0
+    # Where the loader's own normalization lives. Generated actions must be expressed in
+    # the dataset's space; the trainer writes this file into every run directory, so a
+    # resumed run can also leave it null and fall back to <run_root_dir>/<run_id>/.
+    statistics: null
+    mix: {robot_init: 1.0, object_layout: 0.0}
+    robot_init_scale: 0.15   # rad, clipped to the joint limits
+    object_radius: 0.05      # m, free-joint displacement
+    capacity: 24             # successful episodes buffered per task
+    resolution: 224
+    action_horizon: 8
+    tasks_per_suite: 0       # 0 = every task the data mix contains
+    # robots need a real EGL context per rollout process
+    libero_home: null        # default: $LIBERO_HOME
+    bddl_root: null          # default: $LIBERO_HOME/libero/libero/bddl_files
+    # ---- Level-2 on top of Level-1: re-render the generated frames ----
+    # A generated episode carries its own MuJoCo states, so camera / light / scene material
+    # can be changed and re-rendered without any HDF5: one state, one action chunk, two
+    # observations. Leave the block empty to keep Level 2 in the PIL domain only.
+    # Measured strength (`tools/check_level2_render.py`, 224 px, MAE on 0-255):
+    #   camera 7.8-15.6 | lighting 6.9-11.3 | background 14-24 | 2.1 ms per frame
+    render:
+      category_probs: {camera: 0.45, lighting: 0.30, background: 0.25}
+      severity_probs: {mild: 0.70, moderate: 0.30}
+
   # ---- observation perturbations (Level 2) ----
   # Physical-state perturbations (Level 1: robot init / object layout) are NOT here:
   # they re-execute a trajectory in MuJoCo and re-record the action labels, so they

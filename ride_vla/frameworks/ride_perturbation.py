@@ -514,6 +514,19 @@ class PairedPerturbationSampler:
     def stats_dict(self) -> dict[str, int]:
         return dict(self.stats)
 
+    def note_prepaired(self, category: str) -> None:
+        """Record a pair that was built outside this sampler.
+
+        Today that is only the Level-2 re-render (`scene_renderer`): a generated episode's
+        frame and the same frame under a changed camera / light / scene material. It is a
+        real perturbation with a real second forward, so it belongs in both counters --
+        leaving it out would make ``effective_perturbation_rate`` understate the batch and
+        hide the fact that a growing share of pairs never touched PIL at all.
+        """
+        self.stats[f"requested/{category}"] += 1
+        self.stats[f"effective/{category}"] += 1
+        self.stats[f"prepaired/{category}"] += 1
+
     @property
     def effective_perturbation_rate(self) -> float:
         """Fraction of pairs that actually differ from their clean branch.
