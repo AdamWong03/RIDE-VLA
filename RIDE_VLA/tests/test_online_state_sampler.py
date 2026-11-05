@@ -181,3 +181,77 @@ def test_the_arm_is_off_when_the_share_is_zero():
     toy.online_state_share = 0.0
     toy.online_states = None
     assert toy._online_state_sampler() is None
+
+
+# --------------------------------------------------------------- resident reuse
+def test_one_accepted_episode_can_serve_many_samples():
+    """A rollout yields ~100 frames; a pool that hands it out once makes the share cost
+    one simulator episode per training sample (measured: 8.5 s/step instead of 0.75)."""
+    from ride_vla.data.online_demo_generator import GeneratedDemo, OnlineDemoPool
+
+    demo = demo_fixture = GeneratedDemo(
+        suite="s", task="t", source="robot_init", states=np.zeros((12, 79)),
+        actions=np.zeros((12, 7)), proprio=np.zeros((12, 8)),
+        images={"agentview_image": np.zeros((12, 4, 4, 3), dtype=np.uint8)},
+        success=True, seed=0, steps=12,
+    )
+    attempts = {"n": 0}
+
+    def spec(_rng):
+        attempts["n"] += 1
+        return np.zeros(79), None, "robot_init", ()
+
+    class FakeWorker:
+        def rollout(self, *a, **k):
+            import time
+            time.sleep(0.02)
+            return demo
+
+        def close(self):
+            pass
+
+    pool = OnlineDemoPool(spec, FakeWorker, suite="s", task="t", capacity=4, resident=4, seed=0)
+    pool.start()
+    try:
+        import time
+        deadline = time.time() + 10
+        while pool.available == 0 and time.time() < deadline:
+            time.sleep(0.02)
+        produced_before = pool.stats.produced
+        # five draws must be served without producing five episodes
+        served = [pool.sample() for _ in range(5)]
+        assert all(d is demo_fixture for d in served)
+        assert pool.stats.produced == produced_before, "draws must not cost a rollout each"
+        assert pool.available >= 1
+    finally:
+        pool.stop()
+
+
+def test_the_resident_set_never_holds_a_failed_rollout():
+    from ride_vla.data.online_demo_generator import GeneratedDemo, OnlineDemoPool
+
+    def make(success):
+        return GeneratedDemo(suite="s", task="t", source="robot_init", states=np.zeros((12, 79)),
+                             actions=np.zeros((12, 7)), proprio=np.zeros((12, 8)),
+                             images={}, success=success, seed=0, steps=12)
+
+    class Worker:
+        def rollout(self, *a, **k):
+            return make(False)
+
+        def close(self):
+            pass
+
+    pool = OnlineDemoPool(lambda rng: (np.zeros(79), None, "robot_init", ()), Worker,
+                          suite="s", task="t", capacity=2, resident=2, seed=0)
+    pool.start()
+    try:
+        import time
+        deadline = time.time() + 5
+        while pool.stats.produced < 4 and time.time() < deadline:
+            time.sleep(0.02)
+        assert pool.sample() is None
+        assert pool.available == 0
+        assert pool.stats_dict()["resident"] == 0
+    finally:
+        pool.stop()

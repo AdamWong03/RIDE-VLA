@@ -121,7 +121,9 @@ framework:
     mix: {robot_init: 1.0, object_layout: 0.0}
     robot_init_scale: 0.15   # rad, clipped to the joint limits
     object_radius: 0.05      # m, free-joint displacement
-    capacity: 24             # successful episodes buffered per task
+    # One accepted episode is ~100 frames x 2 cameras x 2 (clean + re-rendered) at
+    # ~224^2 x 3 B, i.e. ~60 MB; 12 resident episodes is ~0.7 GB of host RAM per rank.
+    capacity: 12             # successful episodes buffered per task
     resolution: 224
     action_horizon: 8
     # One background thread *and one MuJoCo environment* per task, per rank. `0` would mean

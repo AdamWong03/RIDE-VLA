@@ -368,12 +368,21 @@ class OnlineDemoPool:
         record_images: bool = True,
         perturbation_config: dict | None = None,
         renderer_factory: Callable[[object], object] | None = None,
+        resident: int | None = None,
     ):
         self.spec_factory = spec_factory
         self.worker_factory = worker_factory
         self.suite = suite
         self.task = task
         self.capacity = int(capacity)
+        # Successful episodes kept resident and resampled. A rollout costs 1-2 s and yields
+        # ~100 frames; handing it out once and dropping it is what made the first
+        # physical-state run cost 8.5 s/step instead of 0.75 (measured). Resampling frames
+        # from one accepted episode is what §2.5 of the doc describes, and it turns the
+        # marginal cost of a generated sample into ~0 once the pool is warm.
+        self.resident_capacity = int(resident) if resident else int(capacity)
+        self._resident: list[GeneratedDemo] = []
+        self._replace_cursor = 0
         self.rng = np.random.default_rng(seed)
         self.record_images = record_images
         # A Level-2 re-render (`scene_renderer`) turns each successful episode into a
@@ -477,20 +486,42 @@ class OnlineDemoPool:
             self.stats.render_errors += 1
             self.stats.last_error = f"render: {type(exc).__name__}: {exc}"
 
+    def _drain(self) -> None:
+        """Move finished episodes from the producer queue into the resident set."""
+        while True:
+            try:
+                demo = self._queue.get_nowait()
+            except queue.Empty:
+                return
+            if len(self._resident) < self.resident_capacity:
+                self._resident.append(demo)
+            else:
+                # Full: replace round-robin so a task keeps moving through its episodes
+                # instead of freezing on the first few it happened to accept.
+                self._resident[self._replace_cursor % len(self._resident)] = demo
+                self._replace_cursor += 1
+
     def sample(self, rng: np.random.Generator | None = None) -> GeneratedDemo | None:
-        """One successful demo, or ``None`` when the pool is empty right now."""
-        try:
-            return self._queue.get_nowait()
-        except queue.Empty:
+        """One successful episode, which may be handed out again and again.
+
+        ``None`` means nothing has been accepted yet, not that the pool is spent: the
+        consumer draws a different frame (and, with Level 2 on, a different observation
+        perturbation) from the same rollout each time.
+        """
+        self._drain()
+        if not self._resident:
             return None
+        chooser = rng if rng is not None else self.rng
+        return self._resident[int(chooser.integers(0, len(self._resident)))]
 
     @property
     def available(self) -> int:
-        return self._queue.qsize()
+        return len(self._resident) + self._queue.qsize()
 
     def stats_dict(self) -> dict:
         out = self.stats.as_dict()
         out["available"] = self.available
+        out["resident"] = len(self._resident)
         out["capacity"] = self.capacity
         if self._error:
             out["fatal"] = self._error
