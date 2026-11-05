@@ -258,10 +258,6 @@ def test_the_resident_set_never_holds_a_failed_rollout():
 
 
 def test_a_resident_episode_yields_a_different_variant_per_sample():
-    from PIL import Image
-
-    from ride_vla.data.online_demo_generator import GeneratedDemo
-
     sp = sampler([])
     sp.render_config = {"variants": 2}
     episode = demo(length=12)
