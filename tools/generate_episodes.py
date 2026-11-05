@@ -23,8 +23,9 @@ Usage::
     python tools/generate_episodes.py --out /path/to/cache --data-mix openpi_libero_all \
         --tasks-per-suite 2 --episodes 6 --resolution 128 --variants 2
 
-Exit code is 0 when at least one episode was written, 1 when nothing was (a cache that
-cannot produce is a configuration error, not a slow start).
+Exit code is 0 when at least one episode was written, 3 when the run was healthy but no
+episode was accepted (that task's demonstration is not reproducible by this controller --
+see the yield table in the doc), and 1 when there was no usable task source.
 """
 from __future__ import annotations
 
@@ -208,7 +209,11 @@ def main(argv=None) -> int:
     print(f"{'suite':<14}{'task':<44}{'accepted':>10}{'yield':>8}")
     for row in report:
         print(f"{row['suite']:<14}{row['task'][:42]:<44}{row['accepted']:>10}{row['yield']:>7.0%}")
-    return 0 if total else 1
+    # 0 = episodes written, 3 = ran correctly but accepted nothing (a task whose
+    # demonstration this controller cannot reproduce), 1 = no usable task source. The
+    # wrapper turns 3 into a warning: sharding 8 tasks over 8 shards means every unfruitful
+    # task fails its own shard, and that must not mark the whole generation run failed.
+    return 0 if total else 3
 
 
 if __name__ == "__main__":

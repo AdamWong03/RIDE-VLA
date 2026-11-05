@@ -157,9 +157,18 @@ for shard in $(seq 0 $((GPUS - 1))); do
     pids+=($!)
 done
 
+# Exit code 3 means "ran fine, accepted nothing" (a task this controller cannot reproduce).
+# Sharding 8 tasks over 8 shards makes that a per-shard outcome, not a failed generation run.
 status=0
+unfruitful=0
 for pid in "${pids[@]}"; do
-    wait "${pid}" || status=$?
+    rc=0
+    wait "${pid}" || rc=$?
+    if [ "${rc}" = "3" ]; then
+        unfruitful=$((unfruitful + 1))
+        continue
+    fi
+    [ "${rc}" != "0" ] && status="${rc}"
 done
 elapsed=$(( $(date +%s) - started ))
 
@@ -191,6 +200,9 @@ else:
     raise SystemExit(1)
 PY
 
+if [ "${unfruitful}" != "0" ]; then
+    echo "${unfruitful} shard(s) ran cleanly and accepted no episode (see the task list above)" >&2
+fi
 echo "elapsed: ${elapsed}s" >&2
 if [ "${status}" != "0" ]; then
     echo "at least one shard exited non-zero; check ${OUT}/shard_*.log" >&2

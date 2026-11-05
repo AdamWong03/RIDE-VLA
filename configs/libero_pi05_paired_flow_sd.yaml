@@ -120,7 +120,11 @@ framework:
     # entirely (measured: 1.3 ms per substituted sample, versus a rollout per sample).
     # Leave null to generate online, in-process.
     cache: null
-    cache_resident: 16       # episodes kept in RAM per rank (~22 MB each at 128 px)
+    # The whole compressed cache stays resident by default (a byte budget of 4 GiB bounds
+    # it, `cache_resident` is only a count backstop). Keeping a small window of a large
+    # cache measured 330 ms per substituted sample on raw frames and 46 ms on compressed
+    # ones, because every draw was a filesystem read.
+    cache_resident: 512
     # Where the loader's own normalization lives. Generated actions must be expressed in
     # the dataset's space; the trainer writes this file into every run directory, so a
     # resumed run can also leave it null and fall back to <run_root_dir>/<run_id>/.

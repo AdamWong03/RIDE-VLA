@@ -31,6 +31,7 @@ key                     shape / meaning
 """
 from __future__ import annotations
 
+import io
 import json
 import logging
 from collections import OrderedDict
@@ -50,6 +51,43 @@ ACTION_DIM = 7
 
 
 @dataclass
+class FrameSource:
+    """One camera stream of one episode: either raw frames or a JPEG blob.
+
+    Only the frame that a sample actually uses is ever decoded, which is what turns a random
+    episode pick from a 114 MB read into a ~100 kB decode.
+    """
+
+    length_hint: int = 0
+    frames: np.ndarray | None = None
+    blob: np.ndarray | None = None
+    offsets: np.ndarray | None = None
+
+    @property
+    def length(self) -> int:
+        if self.frames is not None:
+            return int(self.frames.shape[0])
+        return int(self.offsets.shape[0] - 1) if self.offsets is not None else 0
+
+    @property
+    def nbytes(self) -> int:
+        if self.frames is not None:
+            return int(self.frames.nbytes)
+        return int(self.blob.nbytes) + int(self.offsets.nbytes)
+
+    @property
+    def encoded(self) -> bool:
+        return self.frames is None
+
+    def frame(self, index: int):
+        if self.frames is not None:
+            from PIL import Image
+
+            return Image.fromarray(self.frames[index])
+        return _decode_frame(self.blob, self.offsets, index)
+
+
+@dataclass
 class CachedEpisode:
     """One accepted rollout, as stored on disk."""
 
@@ -60,7 +98,7 @@ class CachedEpisode:
     seed: int
     proprio: np.ndarray
     actions: np.ndarray
-    images: dict[str, np.ndarray] = field(default_factory=dict)
+    images: dict[str, FrameSource] = field(default_factory=dict)
     variants: list[dict] = field(default_factory=list)
 
     @property
@@ -69,15 +107,57 @@ class CachedEpisode:
 
     @property
     def nbytes(self) -> int:
-        return sum(array.nbytes for array in self.images.values()) + sum(
-            variant["images"][key].nbytes
+        return sum(source.nbytes for source in self.images.values()) + sum(
+            source.nbytes
             for variant in self.variants
-            for key in variant["images"]
+            for source in variant["images"].values()
         )
 
 
-def write_episode(root: Path, demo, index: int) -> Path:
-    """Store one ``GeneratedDemo`` (or anything with the same fields) as ``.npz``."""
+def _encode_frames(frames: np.ndarray, quality: int) -> tuple[np.ndarray, np.ndarray]:
+    """JPEG-encode ``(T, H, W, 3)`` uint8 frames into one blob plus per-frame offsets.
+
+    Raw uint8 was a mistake worth writing down: 133 frames of two 224 px cameras plus two
+    variants is 114 MB per episode, and a training process that picks a random episode per
+    sample then re-reads ~114 MB from the network filesystem almost every step (measured:
+    333 ms/step against 1.3 ms when the working set was small). At quality 95 the same
+    episode is ~8 MB, which fits the page cache, and the training frames are AV1-decoded
+    video anyway, so this does not add a new class of artefact.
+    """
+    from PIL import Image
+
+    encoded = []
+    for frame in np.asarray(frames, dtype=np.uint8):
+        buffer = io.BytesIO()
+        Image.fromarray(frame).save(buffer, format="JPEG", quality=int(quality))
+        encoded.append(buffer.getvalue())
+    lengths = np.asarray([len(chunk) for chunk in encoded], dtype=np.int64)
+    offsets = np.concatenate([[0], np.cumsum(lengths)]).astype(np.int64)
+    blob = np.frombuffer(b"".join(encoded), dtype=np.uint8)
+    return blob, offsets
+
+
+def _decode_frame(blob: np.ndarray, offsets: np.ndarray, index: int):
+    from PIL import Image
+
+    start, end = int(offsets[index]), int(offsets[index + 1])
+    return Image.open(io.BytesIO(blob[start:end].tobytes())).convert("RGB")
+
+
+def _store_frames(payload: dict, prefix: str, frames: np.ndarray, quality: int) -> None:
+    if quality and int(quality) > 0:
+        blob, offsets = _encode_frames(frames, quality)
+        payload[f"{prefix}_blob"] = blob
+        payload[f"{prefix}_offsets"] = offsets
+    else:  # uncompressed, for tests and for anyone who wants bit-exact frames
+        payload[prefix] = np.asarray(frames, dtype=np.uint8)
+
+
+def write_episode(root: Path, demo, index: int, *, quality: int = 95) -> Path:
+    """Store one ``GeneratedDemo`` (or anything with the same fields) as ``.npz``.
+
+    ``quality=0`` stores raw uint8 frames; anything else JPEG-encodes them (default 95).
+    """
     root = Path(root)
     root.mkdir(parents=True, exist_ok=True)
     stem = f"{demo.suite}__{demo.task.replace(' ', '_')[:60]}__{demo.source}__{index:05d}"
@@ -92,10 +172,10 @@ def write_episode(root: Path, demo, index: int) -> Path:
         "n_variants": np.asarray(len(demo.perturbed_variants or [])),
     }
     for key, frames in demo.images.items():
-        payload[f"img_{key}"] = np.asarray(frames, dtype=np.uint8)
+        _store_frames(payload, f"img_{key}", frames, quality)
     for position, variant in enumerate(demo.perturbed_variants or []):
         for key, frames in variant["images"].items():
-            payload[f"var{position}_img_{key}"] = np.asarray(frames, dtype=np.uint8)
+            _store_frames(payload, f"var{position}_img_{key}", frames, quality)
         payload[f"var{position}_cat"] = np.asarray(
             str((variant.get("perturbation") or {}).get("category", "camera"))
         )
@@ -117,14 +197,31 @@ def read_episode(path: Path) -> CachedEpisode:
             raise ValueError(
                 f"{path}: actions must be ({proprio.shape[0]}, {ACTION_DIM}), got {actions.shape}"
             )
-        images = {key[len("img_"):]: np.asarray(handle[key]) for key in handle.files
-                  if key.startswith("img_")}
+        def frame_sources(prefix: str) -> dict[str, FrameSource]:
+            """Camera -> FrameSource, from either the raw or the compressed key layout."""
+            out: dict[str, FrameSource] = {}
+            marker = prefix + "img_"
+            for key in handle.files:
+                if not key.startswith(marker):
+                    continue
+                rest = key[len(marker):]
+                if rest.endswith("_offsets"):
+                    camera = rest[: -len("_offsets")]
+                    blob_key = marker + camera + "_blob"
+                    if blob_key in handle.files:
+                        out[camera] = FrameSource(blob=np.asarray(handle[blob_key]),
+                                                  offsets=np.asarray(handle[key]))
+                elif rest.endswith("_blob"):
+                    continue  # consumed together with its offsets
+                else:
+                    out.setdefault(rest, FrameSource(frames=np.asarray(handle[key])))
+            return out
+
+        images = frame_sources("")
         variants = []
         for position in range(int(handle["n_variants"])):
             prefix = f"var{position}_"
-            variant_images = {key[len(prefix) + len("img_"):]: np.asarray(handle[key])
-                              for key in handle.files
-                              if key.startswith(prefix + "img_")}
+            variant_images = frame_sources(prefix)
             if not variant_images:
                 continue
             category = str(handle[prefix + "cat"]) if prefix + "cat" in handle.files else "camera"
@@ -157,7 +254,8 @@ class EpisodeCache:
     files. Nothing here touches a simulator, and nothing here starts a thread.
     """
 
-    def __init__(self, root: Path, *, max_resident: int = 16):
+    def __init__(self, root: Path, *, max_resident: int = 512,
+                 max_bytes: int = 4 * 2**30):
         self.root = Path(root)
         if not self.root.is_dir():
             raise FileNotFoundError(
@@ -170,6 +268,12 @@ class EpisodeCache:
         if not self.paths:
             raise FileNotFoundError(f"episode cache at {self.root} holds no .npz episodes")
         self.max_resident = max(1, int(max_resident))
+        # The byte budget is the real limit; the count is a backstop. Keeping 16 of 84
+        # episodes measured 46 ms per substituted sample, because ~80% of the random draws
+        # were misses that re-read 14 MB each. The whole compressed cache is ~1 GB, so it
+        # fits -- and then a draw costs two JPEG decodes instead of a filesystem read.
+        self.max_bytes = int(max_bytes)
+        self._resident_bytes = 0
         self._resident: OrderedDict[Path, CachedEpisode] = OrderedDict()
         self.by_task: dict[str, list[Path]] = {}
         for path in self.paths:
@@ -190,21 +294,52 @@ class EpisodeCache:
         episode = self._resident.pop(path, None)
         if episode is None:
             episode = read_episode(path)
+        else:
+            # A hit must not count the same bytes twice: the first version did, which inflated
+            # the budget until it evicted episodes it had just read.
+            self._resident_bytes -= episode.nbytes
         self._resident[path] = episode
-        while len(self._resident) > self.max_resident:
+        self._resident_bytes += episode.nbytes
+        while (len(self._resident) > self.max_resident
+               or (self._resident_bytes > self.max_bytes and len(self._resident) > 1)):
             _, dropped = self._resident.popitem(last=False)
+            self._resident_bytes -= dropped.nbytes
             LOG.debug("evicted %s", dropped.path.name)
         return episode
 
+    def preload(self) -> float:
+        """Read every episode into the resident window; returns the seconds it took."""
+        import time as _time
+
+        started = _time.perf_counter()
+        for path in self.paths:
+            self.get(path)
+        return _time.perf_counter() - started
+
+    @property
+    def total_bytes(self) -> int:
+        """Size of the whole cache as stored (encoded bytes, no decode)."""
+        total = 0
+        for path in self.paths:
+            total += int(path.stat().st_size)
+        return total
+
     def sample(self, rng: np.random.Generator) -> CachedEpisode:
         return self.get(self.paths[int(rng.integers(0, len(self.paths)))])
+
+    def encoded(self) -> bool:
+        """True when frames are stored compressed (the default from write_episode)."""
+        return all(source.encoded
+                   for path in self.paths[:4]
+                   for source in self.get(path).images.values())
 
     def summary(self) -> dict:
         """Per-task episode counts, for the log."""
         counts = {task: len(paths) for task, paths in self.by_task.items()}
         return {"episodes": len(self.paths), "tasks": len(counts),
-                "per_task": counts,
-                "resident": len(self._resident)}
+                "per_task": counts, "resident": len(self._resident),
+                "resident_mib": round(self._resident_bytes / 2**20, 1),
+                "encoded": self.encoded()}
 
 
 class CachedStateSampler:
@@ -231,9 +366,28 @@ class CachedStateSampler:
         if not usable:
             raise ValueError(f"episode cache at {cache.root} holds no readable episode")
 
+    def _precompute(self) -> None:
+        """Read the cache once and keep the numbers `stats_dict` needs.
+
+        `stats_dict` is called every training step and must be O(1); the first version
+        re-read twelve episodes per call (405 ms) because it asked the cache for details it
+        could have counted once.
+        """
+        self._summary = self.cache.summary()
+        self._variant_total = sum(len(self.cache.get(path).variants)
+                                  for path in self.cache.paths)
+        self._hours = 0.0
+
     # -- lifecycle ---------------------------------------------------------
     def start(self) -> "CachedStateSampler":
-        summary = self.cache.summary()
+        # Read it all up front: the compressed cache is ~1 GB for 84 episodes, and a random
+        # pick per step must not become a filesystem read per step.
+        if self.cache.max_bytes >= self.cache.total_bytes:
+            seconds = self.cache.preload()
+            LOG.info("[state] preloaded %d episode(s), %.1f MiB in %.1fs",
+                     len(self.cache.paths), self.cache._resident_bytes / 2**20, seconds)
+        self._precompute()
+        summary = self._summary
         LOG.info(
             "[state] cached episodes: %d over %d task(s), share=%.2f, no simulator in this "
             "process (per task: %s)", summary["episodes"], summary["tasks"], self.share,
@@ -246,8 +400,6 @@ class CachedStateSampler:
 
     # -- consumer ----------------------------------------------------------
     def _sample(self) -> dict | None:
-        from PIL import Image
-
         episode = self.cache.sample(self.rng)
         horizon = self.action_horizon
         if episode.length < horizon + 1:
@@ -257,7 +409,7 @@ class CachedStateSampler:
         if not keys:
             return None
         sample = example_from_demo(
-            images=[Image.fromarray(episode.images[key][start]) for key in keys],
+            images=[episode.images[key].frame(start) for key in keys],
             state=episode.proprio[start],
             actions=episode.actions[start:start + horizon],
             instruction=episode.task,
@@ -267,9 +419,7 @@ class CachedStateSampler:
         if episode.variants:
             variant = episode.variants[int(self.rng.integers(0, len(episode.variants)))]
             images_pair = variant["images"]
-            sample["_paired_image"] = [
-                Image.fromarray(images_pair[key][start]) for key in images_pair
-            ]
+            sample["_paired_image"] = [images_pair[key].frame(start) for key in images_pair]
             sample["_paired_category"] = str(
                 (variant.get("perturbation") or {}).get("category", "camera")
             )
@@ -301,15 +451,13 @@ class CachedStateSampler:
         return self.substituted_samples / self.offered if self.offered else 0.0
 
     def stats_dict(self) -> dict:
-        summary = self.cache.summary()
+        summary = getattr(self, "_summary", None) or self.cache.summary()
         return {
             "generated_demo_success_rate": 1.0,  # only accepted episodes are stored
             "generated_sample_share": self.generated_sample_share,
             "generated_produced": summary["episodes"],
             "generated_available": summary["episodes"],
-            "generated_render_pairs": sum(
-                len(self.cache.get(path).variants) for path in self.cache.paths[:8]
-            ),
+            "generated_render_pairs": int(getattr(self, "_variant_total", 0)),
             "generated_render_variants": 0,
             "generated_refreshed": 0,
             "generated_parked": [],
