@@ -65,6 +65,9 @@ options:
                       run directory's own if it exists, else a clear error
   --state-render SPEC   Level-2 categories to re-render on generated episodes:
                       camera,lighting,background (default all three), or 'none'
+  --state-cache DIR   read episodes produced offline by tools/generate_episodes.py
+                      instead of running simulators inside training. No EGL, no producer
+                      threads, ~1.3 ms per substituted sample.
   --state-variants N  independent re-renders carried per accepted episode (default 2).
                       One accepted episode serves ~100 samples, so 1 variant would give the
                       camera axis very few distinct draws; each costs ~440 ms and ~29 MiB'
@@ -92,6 +95,7 @@ STATE_RESOLUTION="${STATE_RESOLUTION-224}"
 STATE_STATISTICS="${STATE_STATISTICS-}"
 STATE_RENDER="${STATE_RENDER-camera,lighting,background}"
 STATE_VARIANTS="${STATE_VARIANTS-2}"
+STATE_CACHE="${STATE_CACHE-}"
 STATE_YIELD_CHECK="${STATE_YIELD_CHECK-0}"
 EXTRA=()
 
@@ -119,6 +123,7 @@ while [ $# -gt 0 ]; do
         --state-statistics) STATE_STATISTICS="$2"; shift 2 ;;
         --state-render)  STATE_RENDER="$2"; shift 2 ;;
         --state-variants) STATE_VARIANTS="$2"; shift 2 ;;
+        --state-cache)   STATE_CACHE="$2"; shift 2 ;;
         --state-yield-check) STATE_YIELD_CHECK=1; shift ;;
         -h|--help)       usage; exit 0 ;;
         --)              shift; EXTRA+=("$@"); break ;;
@@ -176,6 +181,7 @@ echo "paired_flow_sd ${MODE}: ${NUM_GPUS} gpus x batch ${BATCH} = $((NUM_GPUS * 
 
 # ---- Level-1 physical-state expansion (share 0 = the arm is exactly the old one) ----
 export STATE_SHARE STATE_MIX STATE_TASKS STATE_MAX_TASKS STATE_RESOLUTION STATE_RENDER STATE_VARIANTS
+export STATE_CACHE
 export STATE_STATISTICS
 if awk "BEGIN{exit !(${STATE_SHARE} > 0)}"; then
     if ! awk "BEGIN{exit !(${STATE_SHARE} <= 1)}"; then
@@ -199,7 +205,13 @@ if awk "BEGIN{exit !(${STATE_SHARE} > 0)}"; then
     fi
     export STATE_STATISTICS
     echo "physical_state: share=${STATE_SHARE}, mix=${STATE_MIX}, tasks_per_suite=${STATE_TASKS}" \
-         "(cap ${STATE_MAX_TASKS}/rank), render=${STATE_RENDER}, stats=${STATE_STATISTICS}" >&2
+         "(cap ${STATE_MAX_TASKS}/rank), render=${STATE_RENDER}, stats=${STATE_STATISTICS}" \
+         "cache=${STATE_CACHE:-<online>}" >&2
+    if [ -n "${STATE_CACHE}" ] && [ ! -d "${STATE_CACHE}" ]; then
+        echo "--state-cache ${STATE_CACHE} does not exist; build it with" >&2
+        echo "  python tools/generate_episodes.py --out ${STATE_CACHE} --data-mix openpi_libero_all" >&2
+        exit 2
+    fi
     if [ "${STATE_YIELD_CHECK}" = "1" ]; then
         # A pool that cannot produce does not fail; it silently leaves the share unfilled.
         # Refuse to launch a share that no task can actually fill.

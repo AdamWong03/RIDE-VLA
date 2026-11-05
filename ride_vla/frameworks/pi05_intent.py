@@ -508,19 +508,22 @@ class PI05Intent(PI05):
             # Every rank builds its own pool, so each needs its own EGL device: MuJoCo reads
             # MUJOCO_EGL_DEVICE_ID once, when the first context is created, and eight ranks
             # sharing device 0 would serialise eight simulators onto one GPU's renderer.
-            rank = int(os.environ.get("LOCAL_RANK", os.environ.get("RANK", "0")))
-            if not os.environ.get("MUJOCO_EGL_DEVICE_ID"):
-                os.environ["MUJOCO_EGL_DEVICE_ID"] = str(rank)
-                logger.info(f"[PI05Intent] MUJOCO_EGL_DEVICE_ID={rank} (from LOCAL_RANK)")
+            if not cache_dir:
+                rank = int(os.environ.get("LOCAL_RANK", os.environ.get("RANK", "0")))
+                if not os.environ.get("MUJOCO_EGL_DEVICE_ID"):
+                    os.environ["MUJOCO_EGL_DEVICE_ID"] = str(rank)
+                    logger.info(f"[PI05Intent] MUJOCO_EGL_DEVICE_ID={rank} (from LOCAL_RANK)")
+            cache_dir = str(cfg.get("cache", None) or "")
             libero_home = str(cfg.get("libero_home", None) or os.environ.get("LIBERO_HOME", ""))
-            if not libero_home:
+            if not libero_home and not cache_dir:
                 raise ValueError(
                     "physical_state needs LIBERO for the bddl files and the init states: set "
-                    "LIBERO_HOME or framework.physical_state.libero_home"
+                    "LIBERO_HOME or framework.physical_state.libero_home (or point "
+                    "physical_state.cache at episodes generated offline, which needs neither)"
                 )
             bddl_root = str(
                 cfg.get("bddl_root", None)
-                or Path(libero_home) / "libero" / "libero" / "bddl_files"
+                or (Path(libero_home) / "libero" / "libero" / "bddl_files" if libero_home else ".")
             )
             sampler = build_sampler(
                 config=cfg,

@@ -481,12 +481,30 @@ def build_sampler(
     ``share: 0`` (the default) means the arm is unchanged: no simulator, no threads, no
     extra process. Everything that turns it on has a prerequisite that fails loudly rather
     than degrading into "generated samples are silently absent".
+
+    ``cache: <dir>`` switches to the offline path: episodes produced earlier by
+    ``tools/generate_episodes.py`` are read as arrays, so the training process never builds a
+    MuJoCo environment, never renders and never runs a rollout (see ``episode_cache``).
     """
     cfg = config or {}
     share = float(cfg.get("share", 0.0) or 0.0)
     if share <= 0:
         return None
     space = DatasetSpace.from_statistics(resolve_statistics(cfg, run_root_dir, run_id))
+    cache = cfg.get("cache", None)
+    if cache:
+        from ride_vla.data.episode_cache import CachedStateSampler, EpisodeCache
+
+        sampler = CachedStateSampler(
+            EpisodeCache(Path(str(cache)), max_resident=int(cfg.get("cache_resident", 16))),
+            space=space,
+            action_horizon=int(cfg.get("action_horizon", 8)),
+            seed=seed,
+            per_rank_offset=per_rank_offset,
+            share=share,
+        )
+        sampler.share = share
+        return sampler
     tasks = list(cfg.get("tasks", []) or [])
     if not tasks:
         tasks = tasks_from_data_mix(

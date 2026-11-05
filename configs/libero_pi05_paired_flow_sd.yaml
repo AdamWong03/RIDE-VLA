@@ -114,6 +114,13 @@ framework:
   # convention and the tracking gain were fixed; object_layout fails above ~1 cm.
   physical_state:
     share: 0.0
+    # Offline episodes: `python tools/generate_episodes.py --out <dir>` writes them once,
+    # and setting `cache` makes the trainer read arrays instead of running a simulator.
+    # That removes the producer threads, the EGL contexts and the per-step rollout cost
+    # entirely (measured: 1.3 ms per substituted sample, versus a rollout per sample).
+    # Leave null to generate online, in-process.
+    cache: null
+    cache_resident: 16       # episodes kept in RAM per rank (~22 MB each at 128 px)
     # Where the loader's own normalization lives. Generated actions must be expressed in
     # the dataset's space; the trainer writes this file into every run directory, so a
     # resumed run can also leave it null and fall back to <run_root_dir>/<run_id>/.

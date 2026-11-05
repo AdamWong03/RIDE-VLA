@@ -68,6 +68,7 @@ STATE_MAX_TASKS=${STATE_MAX_TASKS:-8}
 STATE_RESOLUTION=${STATE_RESOLUTION:-224}
 STATE_RENDER=${STATE_RENDER-camera,lighting,background}
 STATE_VARIANTS=${STATE_VARIANTS:-2}
+STATE_CACHE=${STATE_CACHE:-}
 STATE_STATISTICS=${STATE_STATISTICS:-}
 STATE_OVERRIDES=()
 if awk "BEGIN{exit !(${STATE_SHARE} > 0)}"; then
@@ -81,6 +82,9 @@ if awk "BEGIN{exit !(${STATE_SHARE} > 0)}"; then
         if [ -d "${vendor}" ]; then export __EGL_VENDOR_LIBRARY_DIRS="${vendor}"; break; fi
     done
     export PYTHONPATH="${LIBERO_HOME}:${REPO_ROOT}:${PYTHONPATH:-}"
+    if [ -n "${STATE_CACHE}" ]; then
+        STATE_OVERRIDES+=(--framework.physical_state.cache "${STATE_CACHE}")
+    fi
     if [ -n "${STATE_STATISTICS}" ]; then
         STATE_OVERRIDES+=(--framework.physical_state.statistics "${STATE_STATISTICS}")
     fi
