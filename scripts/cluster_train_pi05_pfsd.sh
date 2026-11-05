@@ -65,6 +65,9 @@ options:
                       run directory's own if it exists, else a clear error
   --state-render SPEC   Level-2 categories to re-render on generated episodes:
                       camera,lighting,background (default all three), or 'none'
+  --state-variants N  independent re-renders carried per accepted episode (default 2).
+                      One accepted episode serves ~100 samples, so 1 variant would give the
+                      camera axis very few distinct draws; each costs ~440 ms and ~29 MiB'
   --state-yield-check run tools/check_level1_yield.py with the same task selection
                       first and abort if no task produced a successful episode
   -h, --help          this text
@@ -88,6 +91,7 @@ STATE_MAX_TASKS="${STATE_MAX_TASKS-8}"
 STATE_RESOLUTION="${STATE_RESOLUTION-224}"
 STATE_STATISTICS="${STATE_STATISTICS-}"
 STATE_RENDER="${STATE_RENDER-camera,lighting,background}"
+STATE_VARIANTS="${STATE_VARIANTS-2}"
 STATE_YIELD_CHECK="${STATE_YIELD_CHECK-0}"
 EXTRA=()
 
@@ -114,6 +118,7 @@ while [ $# -gt 0 ]; do
         --state-resolution) STATE_RESOLUTION="$2"; shift 2 ;;
         --state-statistics) STATE_STATISTICS="$2"; shift 2 ;;
         --state-render)  STATE_RENDER="$2"; shift 2 ;;
+        --state-variants) STATE_VARIANTS="$2"; shift 2 ;;
         --state-yield-check) STATE_YIELD_CHECK=1; shift ;;
         -h|--help)       usage; exit 0 ;;
         --)              shift; EXTRA+=("$@"); break ;;
@@ -170,7 +175,7 @@ echo "paired_flow_sd ${MODE}: ${NUM_GPUS} gpus x batch ${BATCH} = $((NUM_GPUS * 
      "${MAX_STEPS} steps, sd_weight=${SD_WEIGHT}, run_id ${RUN_ID}" >&2
 
 # ---- Level-1 physical-state expansion (share 0 = the arm is exactly the old one) ----
-export STATE_SHARE STATE_MIX STATE_TASKS STATE_MAX_TASKS STATE_RESOLUTION STATE_RENDER
+export STATE_SHARE STATE_MIX STATE_TASKS STATE_MAX_TASKS STATE_RESOLUTION STATE_RENDER STATE_VARIANTS
 export STATE_STATISTICS
 if awk "BEGIN{exit !(${STATE_SHARE} > 0)}"; then
     if ! awk "BEGIN{exit !(${STATE_SHARE} <= 1)}"; then

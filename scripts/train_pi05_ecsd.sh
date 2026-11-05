@@ -67,6 +67,7 @@ STATE_TASKS=${STATE_TASKS:-2}
 STATE_MAX_TASKS=${STATE_MAX_TASKS:-8}
 STATE_RESOLUTION=${STATE_RESOLUTION:-224}
 STATE_RENDER=${STATE_RENDER-camera,lighting,background}
+STATE_VARIANTS=${STATE_VARIANTS:-2}
 STATE_STATISTICS=${STATE_STATISTICS:-}
 STATE_OVERRIDES=()
 if awk "BEGIN{exit !(${STATE_SHARE} > 0)}"; then
@@ -100,6 +101,7 @@ if awk "BEGIN{exit !(${STATE_SHARE} > 0)}"; then
     if [ "${STATE_RENDER}" = "none" ]; then
         STATE_OVERRIDES+=(--framework.physical_state.render "{}")
     else
+        STATE_OVERRIDES+=(--framework.physical_state.render.variants "${STATE_VARIANTS}")
         for category in camera lighting background; do
             probability=0.0
             case ",${STATE_RENDER}," in *",${category},"*) probability=1.0 ;; esac

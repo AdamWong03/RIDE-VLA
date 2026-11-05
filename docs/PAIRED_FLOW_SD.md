@@ -612,6 +612,7 @@ leaves the previously-trained arms exactly as they were.
 | `--state-resolution N` | `224` | render size of the generated frames |
 | `--state-statistics P` | run dir's own if present | `dataset_statistics.json` used to normalize generated actions |
 | `--state-render SPEC` | `camera,lighting,background` | Level-2 re-render categories on generated episodes, or `none` |
+| `--state-variants N` | `2` | independent re-renders carried per accepted episode (~440 ms and ~29 MiB each) |
 | `--state-yield-check` | off | run `tools/check_level1_yield.py` first and abort if no task yields |
 
 They are rendered into hydra overrides in `train_pi05_ecsd.sh` and echoed into the job log,
