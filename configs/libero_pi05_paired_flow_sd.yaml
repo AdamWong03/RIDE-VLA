@@ -121,9 +121,15 @@ framework:
     mix: {robot_init: 1.0, object_layout: 0.0}
     robot_init_scale: 0.15   # rad, clipped to the joint limits
     object_radius: 0.05      # m, free-joint displacement
-    # One accepted episode is ~100 frames x 2 cameras x 2 (clean + re-rendered) at
-    # ~224^2 x 3 B, i.e. ~60 MB; 12 resident episodes is ~0.7 GB of host RAM per rank.
-    capacity: 12             # successful episodes buffered per task
+    # Resident episodes are resampled (~1 episode serves ~100 frames), so the pool stops
+    # producing once it is full and the simulators idle instead of competing with the step.
+    # Measured: 28.7 MiB per image set (~100 frames x 2 cameras at 224^2 x 3 B), so a resident
+    # episode costs (1 clean + render.variants) sets. With 12, 2 variants and 8 tasks that is
+    # ~8.3 GiB of host RAM per rank; the startup log prints the estimate.
+    capacity: 12             # successful episodes kept resident per task
+    # Turnover: one resident episode is replaced by a newly accepted one every N steps.
+    # 500 gives 60 fresh episodes per task over a 30k arm, for ~2 minutes of simulator time.
+    refresh_every: 500
     resolution: 224
     action_horizon: 8
     # One background thread *and one MuJoCo environment* per task, per rank. `0` would mean
@@ -140,7 +146,13 @@ framework:
     # observations. Leave the block empty to keep Level 2 in the PIL domain only.
     # Measured strength (`tools/check_level2_render.py`, 224 px, MAE on 0-255):
     #   camera 7.8-15.6 | lighting 6.9-11.3 | background 14-24 | 2.1 ms per frame
+    #   Level-2 numbers above are per variant; `variants` is how many independent
+    #   perturbations an accepted episode carries. With resampling, 1 variant would give the
+    #   camera axis only ~capacity x tasks distinct draws per rank -- the reason this knob
+    #   exists. Each variant costs one extra render pass over the episode (~0.2 s per
+    #   100 frames) and one image set in RAM.
     render:
+      variants: 2
       category_probs: {camera: 0.45, lighting: 0.30, background: 0.25}
       severity_probs: {mild: 0.70, moderate: 0.30}
 

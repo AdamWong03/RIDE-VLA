@@ -171,6 +171,7 @@ class OnlineStateSampler:
         seed: int = 0,
         per_rank_offset: int = 0,
         render_config: dict | None = None,
+        refresh_every: int = 500,
     ):
         self.sources = list(sources)
         self.space = space
@@ -183,6 +184,11 @@ class OnlineStateSampler:
         # Level-2 on generated episodes: the state is known, so camera / light / scene
         # material can be changed and re-rendered without any HDF5.
         self.render_config = dict(render_config or {})
+        # One resident episode is replaced every `refresh_every` training steps: enough
+        # turnover for a 30k-step arm (60 fresh episodes per task) at a background cost of
+        # ~2 min in total, without the simulators running next to every step.
+        self.refresh_every = int(refresh_every)
+        self._substitute_calls = 0
         self.rng = np.random.default_rng(int(seed) + 1_000_003 * int(per_rank_offset))
         self.pools: list[OnlineDemoPool] = []
         self.available = False
@@ -204,6 +210,7 @@ class OnlineStateSampler:
                 record_images=True,
                 perturbation_config=self.render_config or None,
                 renderer_factory=_make_renderer if self.render_config else None,
+                render_variants=int(self.render_config.get("variants", 1) or 1),
             )
             pool.start()
             self.pools.append(pool)
@@ -270,6 +277,12 @@ class OnlineStateSampler:
         available = sum(p.available for p in self.pools)
         self.offered += len(examples)
         self.substituted_samples += filled
+        # Deliberate, paced turnover of the resident sets: see OnlineDemoPool._drain.
+        self._substitute_calls += 1
+        if filled and self.refresh_every > 0 and self._substitute_calls % self.refresh_every == 0:
+            for pool in self.pools:
+                if pool.refresh_one():
+                    break
         return out, {"requested": share, "realized": filled / len(examples),
                      "available": available, "filled": filled}
 
@@ -294,14 +307,21 @@ class OnlineStateSampler:
             space=self.space,
             source=demo.source,
         )
-        if demo.perturbed_images:
+        if demo.perturbed_variants:
             # Same state, same action chunk, re-rendered observation: the pair the method
-            # wants, built where the state is known instead of guessed.
-            sample["_paired_image"] = [
-                Image.fromarray(demo.perturbed_images[key][start])
-                for key in demo.perturbed_images
+            # wants, built where the state is known instead of guessed. A variant is drawn
+            # per sample, so one accepted episode yields as many distinct Level-2
+            # perturbations as it has variants.
+            variant = demo.perturbed_variants[
+                int(self.rng.integers(0, len(demo.perturbed_variants)))
             ]
-            sample["_paired_category"] = str((demo.perturbation or {}).get("category", "camera"))
+            images_pair = variant["images"]
+            sample["_paired_image"] = [
+                Image.fromarray(images_pair[key][start]) for key in images_pair
+            ]
+            sample["_paired_category"] = str(
+                (variant.get("perturbation") or {}).get("category", "camera")
+            )
         return sample
 
     @property
@@ -327,6 +347,10 @@ class OnlineStateSampler:
             "generated_available": sum(p.available for p in self.pools),
             "generated_by_source": by_source,
             "generated_render_pairs": sum(p.stats.render_pairs for p in self.pools),
+            "generated_render_variants": int(
+                self.render_config.get("variants", 1) or 1
+            ),
+            "generated_refreshed": sum(p.stats.refreshed for p in self.pools),
             "generated_render_errors": sum(p.stats.render_errors for p in self.pools),
         }
 
@@ -488,8 +512,15 @@ def build_sampler(
                 if queue:
                     ordered.append(queue.pop(0))
         tasks = ordered[:max_tasks]
-    LOG.info("[state] physical_state: %d task(s) per rank -> %d simulator(s), share=%.2f",
-             len(tasks), len(tasks), share)
+    # Say the resident memory out loud: an accepted episode is resampled, so the pool holds
+    # images, not just states. Measured: 28.7 MiB per image set (100 frames, two cameras at
+    # 224^2), i.e. `(1 clean + variants)` sets per resident episode.
+    variants = int((cfg.get("render", {}) or {}).get("variants", 1) or 0)
+    capacity = int(cfg.get("capacity", 12) or 12)
+    mib = len(tasks) * capacity * (1 + variants) * 28.7
+    LOG.info("[state] physical_state: %d task(s) per rank -> %d simulator(s), share=%.2f, "
+             "resident ~%.1f GiB/rank (%d x %d episodes x %d image sets)",
+             len(tasks), len(tasks), share, mib / 1024, len(tasks), capacity, 1 + variants)
     sources = load_task_sources(
         libero_root=Path(libero_root),
         bddl_root=Path(bddl_root),
@@ -514,6 +545,7 @@ def build_sampler(
         seed=seed,
         per_rank_offset=per_rank_offset,
         render_config=dict(cfg.get("render", {}) or {}),
+        refresh_every=int(cfg.get("refresh_every", 500) or 0),
     )
     sampler.share = share
     return sampler

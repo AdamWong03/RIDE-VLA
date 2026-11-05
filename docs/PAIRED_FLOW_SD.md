@@ -673,8 +673,9 @@ tasks, a smaller `--state-share`, or a different task set (see the yield table i
 
 ### 12.4 The first physical-state attempt: the data path worked, the step time did not
 
-`pfsd_state_w1.0` ran from 00:29 to 12:00 with `--state-share 0.2 --state-tasks 2` and was
-stopped at epoch 0.35 (~3k of 30000 steps). Everything the wiring is supposed to do, it did:
+The first attempt (run id `pfsd_state_w1.0`, since deleted and the id reused) ran from 00:29 to
+12:00 with `--state-share 0.2 --state-tasks 2` and was stopped at epoch 0.35 (~3k of 30000
+steps). Everything the wiring is supposed to do, it did:
 
 | metric | value | reading |
 |---|---|---|
@@ -700,7 +701,23 @@ the reuse §2.5 describes. What that buys and what it costs:
   same instant), the pair invariant (one physical state, one action chunk, two observations),
   the 80% recorded share, the optimizer, the step count.
 * **Changed**: samples inside the generated share are correlated (same episode, different
-  frames), and a Level-2 re-render is drawn once per episode rather than once per sample, so
-  there are ~96 distinct camera/light/background draws per rank instead of 30000. That is a
-  variety knob, not a correctness one; if it matters for the camera track, give each accepted
-  episode several perturbation variants rather than reverting to one rollout per sample.
+  frames). The Level-2 variety that would otherwise drop with it is restored by
+  `render.variants`: each accepted episode carries N independent camera/light/background
+  re-renders and the sampler draws one per sample, so `capacity x variants x tasks` distinct
+  perturbations per rank (12 x 2 x 8 = 192 by default) instead of one per episode.
+  Measured cost of a variant: **440 ms per 100-frame episode** (both cameras at 224 px) and
+  **28.7 MiB** of host RAM — paid once per accepted episode, in the producer thread.
+
+### 12.5 The producer is throttled, so the simulators idle between refreshes
+
+A pool that keeps replacing its resident set runs the simulator at full speed for the whole
+arm, which is the CPU contention the first attempt measured. Two changes bound it:
+
+* the hand-off queue is 4 deep, not `capacity` deep, so a satisfied pool blocks its producer
+  instead of holding twice the resident set in memory and rolling out anyway;
+* turnover is driven by the consumer: one resident episode is replaced every
+  `refresh_every` training steps (default 500, i.e. 60 fresh episodes per task over a 30k
+  arm, ~2 minutes of simulator time in total).
+
+Both are pinned by tests: a full pool stops producing, and `refresh_one()` replaces exactly
+one resident episode when a new one is waiting.

@@ -54,11 +54,14 @@ class GeneratedDemo:
     seed: int
     moved: tuple[str, ...] = ()
     steps: int = 0
-    #: The same T frames re-rendered from the same states with a Level-2 perturbation
-    #: (camera / light / scene material) applied. Present only when the pool was asked for
-    #: it; a pair of these and ``images`` is the invariant of the method -- one physical
-    #: state, one action chunk, two observations.
-    perturbed_images: dict[str, np.ndarray] | None = None
+    #: The same T frames re-rendered from the same states under Level-2 perturbations
+    #: (camera / light / scene material). One entry per variant: ``{"images", "perturbation"}``.
+    #: A pair of one of these and ``images`` is the invariant of the method -- one physical
+    #: state, one action chunk, two observations -- and several variants exist because a
+    #: resident episode is resampled many times (§12.4 of the doc): one perturbation per
+    #: accepted episode would give the camera axis ~100 distinct draws per rank instead of
+    #: ~100 per variant.
+    perturbed_variants: list[dict] = field(default_factory=list)
     perturbation: dict | None = None
 
     @property
@@ -321,6 +324,7 @@ class PoolStats:
     last_error: str = ""
     render_pairs: int = 0
     render_errors: int = 0
+    refreshed: int = 0
     #: ``source -> [produced, success]``. Per-source yield is the number that decides
     #: whether ``object_layout`` may keep its share of the mix: a source that produces
     #: nothing while the mix claims 10% is a silent fallback to recorded data.
@@ -340,6 +344,7 @@ class PoolStats:
         return {"produced": self.produced, "success": self.success, "failed": self.failed,
                 "errors": self.errors, "success_rate": round(self.success_rate, 4),
                 "render_pairs": self.render_pairs, "render_errors": self.render_errors,
+                "refreshed": self.refreshed,
                 "last_error": self.last_error[:200],
                 "by_source": {k: {"produced": v[0], "success": v[1],
                                   "rate": round(v[1] / v[0], 4) if v[0] else 0.0}
@@ -369,6 +374,7 @@ class OnlineDemoPool:
         perturbation_config: dict | None = None,
         renderer_factory: Callable[[object], object] | None = None,
         resident: int | None = None,
+        render_variants: int = 1,
     ):
         self.spec_factory = spec_factory
         self.worker_factory = worker_factory
@@ -381,6 +387,7 @@ class OnlineDemoPool:
         # from one accepted episode is what §2.5 of the doc describes, and it turns the
         # marginal cost of a generated sample into ~0 once the pool is warm.
         self.resident_capacity = int(resident) if resident else int(capacity)
+        self.render_variants = max(1, int(render_variants))
         self._resident: list[GeneratedDemo] = []
         self._replace_cursor = 0
         self.rng = np.random.default_rng(seed)
@@ -391,7 +398,11 @@ class OnlineDemoPool:
         self.perturbation_config = perturbation_config
         self.renderer_factory = renderer_factory
         self.stats = PoolStats()
-        self._queue: queue.Queue[GeneratedDemo] = queue.Queue(maxsize=self.capacity)
+        # Small queue on purpose: it is only a hand-off buffer between the producer and the
+        # resident set. A queue as large as the resident set would let the producer hold
+        # 2x capacity episodes in memory and keep rolling out long after the pool is
+        # satisfied, which is exactly the CPU load that made the first arm 11x slower.
+        self._queue: queue.Queue[GeneratedDemo] = queue.Queue(maxsize=max(2, min(self.capacity, 4)))
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
         self._error: str = ""
@@ -448,7 +459,7 @@ class OnlineDemoPool:
                 if demo.success:
                     self.stats.success += 1
                     if self.perturbation_config:
-                        self._attach_render_pair(worker, demo)
+                        self._attach_render_pairs(worker, demo)
                     try:
                         self._queue.put(demo, timeout=1.0)
                     except queue.Full:
@@ -464,12 +475,13 @@ class OnlineDemoPool:
                 worker.close()
 
     # -- consumer ----------------------------------------------------------
-    def _attach_render_pair(self, worker, demo: GeneratedDemo) -> None:
-        """Give a successful episode its perturbed-observation twin, or none at all.
+    def _attach_render_pairs(self, worker, demo: GeneratedDemo) -> None:
+        """Give a successful episode ``render_variants`` perturbed-observation twins.
 
-        A failure here must not cost the episode: an unpaired demo is still valid
-        Level-1 supervision, and dropping it would turn a rendering problem into a silent
-        loss of the whole physical-state share.
+        A failure here must not cost the episode: an unpaired demo is still valid Level-1
+        supervision, and dropping it would turn a rendering problem into a silent loss of the
+        whole physical-state share. Variants that did render are kept, so a partial failure
+        degrades to fewer variants rather than to none.
         """
         try:
             from ride_vla.data.scene_renderer import sample_perturbation
@@ -478,17 +490,30 @@ class OnlineDemoPool:
                 if self.renderer_factory is None:
                     raise RuntimeError("no renderer_factory; cannot build a render pair")
                 worker.renderer = self.renderer_factory(worker)
-            perturbation = sample_perturbation(self.rng, self.perturbation_config)
-            demo.perturbed_images = worker.render_pair(demo, perturbation)
-            demo.perturbation = perturbation.as_dict()
-            self.stats.render_pairs += 1
+            for _ in range(max(1, int(self.render_variants))):
+                perturbation = sample_perturbation(self.rng, self.perturbation_config)
+                images = worker.render_pair(demo, perturbation)
+                demo.perturbed_variants.append(
+                    {"images": images, "perturbation": perturbation.as_dict()}
+                )
+                self.stats.render_pairs += 1
+            if demo.perturbed_variants:
+                demo.perturbation = demo.perturbed_variants[0]["perturbation"]
         except Exception as exc:  # noqa: BLE001 - never lose a good episode over a render
             self.stats.render_errors += 1
             self.stats.last_error = f"render: {type(exc).__name__}: {exc}"
 
-    def _drain(self) -> None:
-        """Move finished episodes from the producer queue into the resident set."""
+    def _drain(self, *, replace: bool = False) -> None:
+        """Move finished episodes from the producer queue into the resident set.
+
+        With ``replace=False`` a full resident set stops the drain, which leaves the queue
+        full and the producer blocked: that is the backpressure that keeps the simulators
+        from burning CPU next to the training step. Turnover is then driven deliberately by
+        :meth:`refresh_one`, once every ``refresh_every`` training steps.
+        """
         while True:
+            if not replace and len(self._resident) >= self.resident_capacity:
+                return
             try:
                 demo = self._queue.get_nowait()
             except queue.Empty:
@@ -496,19 +521,31 @@ class OnlineDemoPool:
             if len(self._resident) < self.resident_capacity:
                 self._resident.append(demo)
             else:
-                # Full: replace round-robin so a task keeps moving through its episodes
-                # instead of freezing on the first few it happened to accept.
                 self._resident[self._replace_cursor % len(self._resident)] = demo
                 self._replace_cursor += 1
+
+    def refresh_one(self) -> bool:
+        """Replace one resident episode with a newly accepted one, if one is waiting."""
+        self._drain(replace=False)
+        if len(self._resident) < self.resident_capacity:
+            return False
+        try:
+            demo = self._queue.get_nowait()
+        except queue.Empty:
+            return False
+        self._resident[self._replace_cursor % len(self._resident)] = demo
+        self._replace_cursor += 1
+        self.stats.refreshed += 1
+        return True
 
     def sample(self, rng: np.random.Generator | None = None) -> GeneratedDemo | None:
         """One successful episode, which may be handed out again and again.
 
         ``None`` means nothing has been accepted yet, not that the pool is spent: the
-        consumer draws a different frame (and, with Level 2 on, a different observation
-        perturbation) from the same rollout each time.
+        consumer draws a different frame (and, with Level 2 on, a different perturbation
+        variant) from the same rollout each time.
         """
-        self._drain()
+        self._drain(replace=False)
         if not self._resident:
             return None
         chooser = rng if rng is not None else self.rng

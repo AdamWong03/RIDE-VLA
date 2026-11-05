@@ -150,10 +150,11 @@ def test_a_successful_episode_gets_a_same_state_render_pair():
     finally:
         pool.stop()
     assert demo is not None and demo.success
-    assert demo.perturbed_images is not None
-    # one perturbed frame per recorded frame: the pair is aligned in time by construction
-    assert demo.perturbed_images["agentview"].shape[0] == demo.images["agentview"].shape[0]
-    assert demo.perturbation["category"] in RENDER_CATEGORIES
+    assert demo.perturbed_variants, "an accepted episode must carry at least one twin"
+    for variant in demo.perturbed_variants:
+        # one perturbed frame per recorded frame: the pair is aligned in time by construction
+        assert variant["images"]["agentview"].shape[0] == demo.images["agentview"].shape[0]
+        assert variant["perturbation"]["category"] in RENDER_CATEGORIES
     stats = pool.stats_dict()
     assert stats["render_pairs"] >= 1 and stats["render_errors"] == 0
 
@@ -179,7 +180,7 @@ def test_a_render_failure_does_not_discard_the_episode():
     finally:
         pool.stop()
     assert demo is not None, "a good episode must not be lost to a rendering problem"
-    assert demo.perturbed_images is None
+    assert demo.perturbed_variants == []
     assert pool.stats_dict()["render_errors"] >= 1
 
 
@@ -231,3 +232,29 @@ def test_a_sample_without_a_pair_is_still_drawn_normally():
     out = toy._perturb_examples([sample])
     assert len(out[0]["image"]) == 1
     assert sampler.stats["prepaired/camera"] == 0
+
+
+def test_an_episode_carries_as_many_variants_as_configured():
+    """Resampling makes one perturbation per episode too few for the camera axis."""
+    worker = FakeWorker()
+    pool = OnlineDemoPool(
+        lambda rng: (np.zeros(79), None, "robot_init", ()),
+        lambda: worker, suite="s", task="t", capacity=2, seed=0,
+        perturbation_config=CFG, render_variants=3,
+        renderer_factory=lambda w: setattr(w, "renderer", FakeRenderer()) or w.renderer,
+    )
+    pool.start()
+    try:
+        import time
+        deadline = time.time() + 10
+        demo = None
+        while demo is None and time.time() < deadline:
+            time.sleep(0.02)
+            demo = pool.sample()
+    finally:
+        pool.stop()
+    assert demo is not None
+    assert len(demo.perturbed_variants) == 3
+    stats = pool.stats_dict()
+    assert stats["render_pairs"] >= 3 and stats["render_pairs"] % 3 == 0, \
+        "variants are counted, not episodes"

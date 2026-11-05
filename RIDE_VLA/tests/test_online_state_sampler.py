@@ -255,3 +255,62 @@ def test_the_resident_set_never_holds_a_failed_rollout():
         assert pool.stats_dict()["resident"] == 0
     finally:
         pool.stop()
+
+
+def test_a_resident_episode_yields_a_different_variant_per_sample():
+    from PIL import Image
+
+    from ride_vla.data.online_demo_generator import GeneratedDemo
+
+    sp = sampler([])
+    sp.render_config = {"variants": 2}
+    episode = demo(length=12)
+    episode.perturbed_variants = [
+        {"images": {"agentview_image": np.full((12, 2, 2, 3), value, dtype=np.uint8)},
+         "perturbation": {"category": category}}
+        for value, category in ((10, "camera"), (200, "lighting"))
+    ]
+    seen = set()
+    for _ in range(40):
+        sample = sp._example_from_demo(episode)
+        pixel = int(np.asarray(sample["_paired_image"][0])[0, 0, 0])
+        seen.add((pixel, sample["_paired_category"]))
+    # both variants are reachable, and the category travels with the one that was drawn
+    assert seen == {(10, "camera"), (200, "lighting")}
+
+
+def test_a_full_pool_stops_producing_and_refreshes_on_demand():
+    """Backpressure is what keeps the simulators off the training step's critical path."""
+    from ride_vla.data.online_demo_generator import GeneratedDemo, OnlineDemoPool
+
+    class Worker:
+        produced = 0
+
+        def rollout(self, *a, **k):
+            import time
+            time.sleep(0.02)
+            Worker.produced += 1
+            return GeneratedDemo(suite="s", task="t", source="robot_init",
+                                 states=np.zeros((12, 79)), actions=np.zeros((12, 7)),
+                                 proprio=np.zeros((12, 8)), images={}, success=True, seed=0)
+
+        def close(self):
+            pass
+
+    pool = OnlineDemoPool(lambda rng: (np.zeros(79), None, "robot_init", ()), Worker,
+                          suite="s", task="t", capacity=3, resident=3, seed=0)
+    pool.start()
+    try:
+        import time
+        deadline = time.time() + 10
+        while pool.available < 3 and time.time() < deadline:
+            time.sleep(0.02)
+        assert pool.sample() is not None
+        settled = Worker.produced
+        time.sleep(0.3)
+        # resident full + a 4-deep hand-off queue + the one in flight
+        assert Worker.produced - settled <= 5, "a full pool must stop rolling out"
+        assert pool.refresh_one() is True
+        assert pool.stats_dict()["refreshed"] == 1
+    finally:
+        pool.stop()
