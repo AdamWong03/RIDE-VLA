@@ -71,6 +71,10 @@ def parse_args(argv=None):
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--overwrite", action="store_true",
                         help="delete existing *.npz in --out first")
+    # Sharding is what makes this parallel: generation is one independent job per task, so
+    # N processes take `tasks[shard::shards]` and never touch the same episode.
+    parser.add_argument("--shard", type=int, default=0)
+    parser.add_argument("--shards", type=int, default=1)
     return parser.parse_args(argv)
 
 
@@ -109,8 +113,19 @@ def main(argv=None) -> int:
         print(f"cleared {len(stale)} stale episode(s) from {out}")
 
     bddl_root = Path(args.bddl_root or Path(args.libero_home) / "libero" / "libero" / "bddl_files")
+    tasks = task_entries(args)
+    if args.shards > 1:
+        if not 0 <= args.shard < args.shards:
+            raise SystemExit(f"--shard must be in [0, {args.shards}), got {args.shard}")
+        tasks = tasks[args.shard :: args.shards]
+        print(f"shard {args.shard}/{args.shards}: {len(tasks)} task(s) -- "
+              f"{', '.join(entry['task'][:40] for entry in tasks)}", flush=True)
+        if not tasks:
+            (Path(args.out) / "manifest.json").write_text(json.dumps(
+                {"args": vars(args), "tasks": [], "episodes": 0}, indent=2))
+            return 0
     sources = load_task_sources(libero_root=Path(args.libero_home), bddl_root=bddl_root,
-                                tasks=task_entries(args), action_horizon=8, max_episodes=4)
+                                tasks=tasks, action_horizon=8, max_episodes=4)
     if not sources:
         raise SystemExit("no usable task source (missing init_files, bddl, or episodes)")
 
@@ -185,6 +200,7 @@ def main(argv=None) -> int:
               f"{report[-1]['yield']:.0%} in {report[-1]['seconds']}s", flush=True)
 
     manifest = {"created": time.strftime("%F %T"), "args": vars(args), "tasks": report,
+                "shard": args.shard, "shards": args.shards,
                 "episodes": sum(row["accepted"] for row in report)}
     (out / "manifest.json").write_text(json.dumps(manifest, indent=2))
     total = manifest["episodes"]

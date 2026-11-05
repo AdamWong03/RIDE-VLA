@@ -164,15 +164,19 @@ class EpisodeCache:
                 f"episode cache not found: {self.root} -- build it with "
                 "`python tools/generate_episodes.py --out <dir>`"
             )
-        self.paths = sorted(self.root.glob("*.npz"))
+        # Recursive on purpose: the 8-GPU generator writes one directory per shard
+        # (`state_cache_v1/shard_00/...`), and there is nothing to merge.
+        self.paths = sorted(self.root.rglob("*.npz"))
         if not self.paths:
             raise FileNotFoundError(f"episode cache at {self.root} holds no .npz episodes")
         self.max_resident = max(1, int(max_resident))
         self._resident: OrderedDict[Path, CachedEpisode] = OrderedDict()
         self.by_task: dict[str, list[Path]] = {}
         for path in self.paths:
-            suite, task, _source, _index = path.stem.split("__", 3)
-            self.by_task.setdefault(task, []).append(path)
+            parts = path.stem.split("__")
+            if len(parts) < 3:
+                raise ValueError(f"{path}: episode name must be suite__task__source__index.npz")
+            self.by_task.setdefault(parts[1], []).append(path)
 
     def __len__(self) -> int:
         return len(self.paths)

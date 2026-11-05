@@ -145,3 +145,14 @@ def test_only_accepted_episodes_are_in_the_cache(tmp_path):
     cache = EpisodeCache(tmp_path)
     assert all(path.exists() for path in cache.paths)
     assert len(cache) == 1
+
+
+def test_cache_reads_the_sharded_layout_of_the_parallel_generator(tmp_path):
+    """`generate_episode_cache.sh` writes shard_XX/; there is deliberately nothing to merge."""
+    (tmp_path / "shard_00").mkdir()
+    (tmp_path / "shard_01").mkdir()
+    write_episode(tmp_path / "shard_00", make_demo(seed=0), 0)
+    write_episode(tmp_path / "shard_01", make_demo(seed=1), 0)
+    cache = EpisodeCache(tmp_path)
+    assert len(cache) == 2
+    assert cache.summary()["tasks"] == 1

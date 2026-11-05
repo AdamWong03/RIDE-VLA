@@ -722,3 +722,52 @@ arm, which is the CPU contention the first attempt measured. Two changes bound i
 
 Both are pinned by tests: a full pool stops producing, and `refresh_one()` replaces exactly
 one resident episode when a new one is waiting.
+
+## 14. Producing the episodes offline instead of inside the training step
+
+Both physical-state attempts paid for the coupling, and the second one still does: an
+in-process producer means 8 MuJoCo environments, 8 Python threads and ~8.1 GiB of resident
+images per rank, running next to the step that is trying to train. None of that has to be
+true at the same time as training.
+
+```
+tools/generate_episodes.py   ->   one .npz per accepted episode   ->   framework.physical_state.cache
+(EGL, rollouts, re-renders)      (proprio, actions, both cameras,        (arrays only: no EGL,
+                                  each variant, manifest)                 no threads, no rollout)
+```
+
+```bash
+# once, on any box with EGL -- this one, a workstation, a spare pod
+export LIBERO_HOME=... MUJOCO_GL=egl PYTHONPATH="$LIBERO_HOME:$(pwd)"
+python tools/generate_episodes.py --out "$RUN_ROOT_DIR/state_cache_v1" \
+    --data-mix openpi_libero_all --tasks-per-suite 2 --episodes 12 \
+    --variants 2 --resolution 224
+
+# then train, with no simulator in the training process at all
+bash scripts/cluster_train_pi05_pfsd.sh run --sd-weight 1.0 --run-id pfsd_state_cached \
+    --state-share 0.2 --state-cache "$RUN_ROOT_DIR/state_cache_v1" \
+    --state-statistics "$RUN_ROOT_DIR/pfsd_w1.0/dataset_statistics.json"
+```
+
+Measured on 2x A6000:
+
+| | online pool | offline cache |
+|---|---|---|
+per substituted sample | one rollout, ~1-2 s of simulator work | **1.26 ms** (batch 4, share 0.25) |
+process setup | 8 threads + 8 MuJoCo envs | **45 ms** to open |
+resident memory per rank | ~8.1 GiB | ~1 GiB (16 episodes, LRU) |
+training pod needs | EGL, robosuite, LIBERO, `MUJOCO_EGL_DEVICE_ID` per rank | nothing |
+episode on disk | — | 22 MB at 128 px, ~60 MB at 224 px with 2 variants |
+yield | implicit, never printed | the generator prints it per task and writes a manifest |
+
+What does *not* change: the sampler contract. Same share accounting, same random frame from
+an accepted episode, same variant draw per sample, same conversion into the loader's space
+(`dataset_space.py`). The pair invariant is unchanged — one physical state, one action chunk,
+two observations — because the generator stores the state and the command that produced it
+together. What changes is *when* the rollouts happen, and that the set becomes fixed: a cache
+is a dataset, so regenerating it is how you refresh it (`--overwrite`), and its manifest says
+exactly what went in.
+
+The yield table in §12.0 is what the generator turns from a measurement into a decision: a
+task that produces nothing simply has no files, instead of a pool that keeps rolling out for
+the whole arm. `give_up_after` (§12.5) remains for the online path.
