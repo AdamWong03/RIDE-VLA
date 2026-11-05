@@ -172,6 +172,7 @@ class OnlineStateSampler:
         per_rank_offset: int = 0,
         render_config: dict | None = None,
         refresh_every: int = 500,
+        give_up_after: int = 20,
     ):
         self.sources = list(sources)
         self.space = space
@@ -188,6 +189,7 @@ class OnlineStateSampler:
         # turnover for a 30k-step arm (60 fresh episodes per task) at a background cost of
         # ~2 min in total, without the simulators running next to every step.
         self.refresh_every = int(refresh_every)
+        self.give_up_after = int(give_up_after)
         self._substitute_calls = 0
         self.rng = np.random.default_rng(int(seed) + 1_000_003 * int(per_rank_offset))
         self.pools: list[OnlineDemoPool] = []
@@ -211,6 +213,7 @@ class OnlineStateSampler:
                 perturbation_config=self.render_config or None,
                 renderer_factory=_make_renderer if self.render_config else None,
                 render_variants=int(self.render_config.get("variants", 1) or 1),
+                give_up_after=self.give_up_after,
             )
             pool.start()
             self.pools.append(pool)
@@ -351,6 +354,7 @@ class OnlineStateSampler:
                 self.render_config.get("variants", 1) or 1
             ),
             "generated_refreshed": sum(p.stats.refreshed for p in self.pools),
+            "generated_parked": [f"{p.suite}/{p.task}" for p in self.pools if p.stats.parked],
             "generated_render_errors": sum(p.stats.render_errors for p in self.pools),
         }
 
@@ -521,6 +525,21 @@ def build_sampler(
     LOG.info("[state] physical_state: %d task(s) per rank -> %d simulator(s), share=%.2f, "
              "resident ~%.1f GiB/rank (%d x %d episodes x %d image sets)",
              len(tasks), len(tasks), share, mib / 1024, len(tasks), capacity, 1 + variants)
+    # The resident sets are host RAM, and every rank holds its own: print what the pod has,
+    # because "the step got slower after the pools warmed up" is a memory question first.
+    try:
+        import os as _os
+        meminfo = {}
+        with open("/proc/meminfo") as handle:
+            for line in handle:
+                key, _, rest = line.partition(":")
+                meminfo[key] = int(rest.split()[0]) // 1024
+        LOG.info("[state] host: %d cpu(s), MemTotal %d MiB, MemAvailable %d MiB, "
+                 "this rank will hold ~%.1f GiB of episode images",
+                 _os.cpu_count() or 0, meminfo.get("MemTotal", 0),
+                 meminfo.get("MemAvailable", 0), mib / 1024)
+    except Exception:  # noqa: BLE001 - diagnostics only
+        pass
     sources = load_task_sources(
         libero_root=Path(libero_root),
         bddl_root=Path(bddl_root),
@@ -546,6 +565,7 @@ def build_sampler(
         per_rank_offset=per_rank_offset,
         render_config=dict(cfg.get("render", {}) or {}),
         refresh_every=int(cfg.get("refresh_every", 500) or 0),
+        give_up_after=int(cfg.get("give_up_after", 20) or 20),
     )
     sampler.share = share
     return sampler

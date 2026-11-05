@@ -53,7 +53,8 @@ class RideVLATrainer(VLATrainer):
             "distill_weight", "distill_grad_ratio", "perturb_effective_rate",
             "perturb_language_rate",
             "generated_sample_share", "generated_demo_success_rate",
-            "generated_requested_share",
+            "generated_requested_share", "generated_substitute_ms", "generated_parked",
+            "generated_render_pairs",
             "goal_loss", "goal_consistency_loss", "grfd_ema_step",
         ):
             if key in output_dict:

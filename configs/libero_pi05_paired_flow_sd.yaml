@@ -130,6 +130,11 @@ framework:
     # Turnover: one resident episode is replaced by a newly accepted one every N steps.
     # 500 gives 60 fresh episodes per task over a 30k arm, for ~2 minutes of simulator time.
     refresh_every: 500
+    # A task whose demonstrations this controller cannot reproduce yields nothing (measured
+    # 0/3 on the articulated-drawer and long LIBERO-10 compositions). Left alone it rolls out
+    # -- and renders -- for the whole arm while contributing no samples, so a pool with no
+    # success after this many attempts parks itself and says so in the log.
+    give_up_after: 20
     resolution: 224
     action_horizon: 8
     # One background thread *and one MuJoCo environment* per task, per rank. `0` would mean

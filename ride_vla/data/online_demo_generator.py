@@ -325,6 +325,7 @@ class PoolStats:
     render_pairs: int = 0
     render_errors: int = 0
     refreshed: int = 0
+    parked: bool = False
     #: ``source -> [produced, success]``. Per-source yield is the number that decides
     #: whether ``object_layout`` may keep its share of the mix: a source that produces
     #: nothing while the mix claims 10% is a silent fallback to recorded data.
@@ -344,7 +345,7 @@ class PoolStats:
         return {"produced": self.produced, "success": self.success, "failed": self.failed,
                 "errors": self.errors, "success_rate": round(self.success_rate, 4),
                 "render_pairs": self.render_pairs, "render_errors": self.render_errors,
-                "refreshed": self.refreshed,
+                "refreshed": self.refreshed, "parked": self.parked,
                 "last_error": self.last_error[:200],
                 "by_source": {k: {"produced": v[0], "success": v[1],
                                   "rate": round(v[1] / v[0], 4) if v[0] else 0.0}
@@ -375,6 +376,7 @@ class OnlineDemoPool:
         renderer_factory: Callable[[object], object] | None = None,
         resident: int | None = None,
         render_variants: int = 1,
+        give_up_after: int = 20,
     ):
         self.spec_factory = spec_factory
         self.worker_factory = worker_factory
@@ -388,6 +390,8 @@ class OnlineDemoPool:
         # marginal cost of a generated sample into ~0 once the pool is warm.
         self.resident_capacity = int(resident) if resident else int(capacity)
         self.render_variants = max(1, int(render_variants))
+        self.give_up_after = max(1, int(give_up_after))
+        self._parked = False
         self._resident: list[GeneratedDemo] = []
         self._replace_cursor = 0
         self.rng = np.random.default_rng(seed)
@@ -466,6 +470,21 @@ class OnlineDemoPool:
                         pass
                 else:
                     self.stats.failed += 1
+                    # A task whose demonstrations this controller cannot reproduce produces
+                    # nothing at all (measured: 0/3 on the articulated-drawer and the long
+                    # LIBERO-10 compositions). Left alone it would roll out — and render on
+                    # the training GPU's EGL context — for the whole arm while contributing
+                    # no samples. Park it and say so.
+                    if self.stats.success == 0 and self.stats.produced >= self.give_up_after:
+                        self._parked = True
+                        self.stats.parked = True
+                        LOG.warning(
+                            "[state] %s/%s: %d rollouts, 0 accepted -- parking this task. "
+                            "The share it was meant to fill falls back to recorded data; "
+                            "check tools/check_level1_yield.py for this task.",
+                            self.suite, self.task, self.stats.produced,
+                        )
+                        return
         except Exception as exc:  # noqa: BLE001 - worker construction (EGL, bddl, ...)
             self._error = f"{type(exc).__name__}: {exc}"
             self.stats.errors += 1

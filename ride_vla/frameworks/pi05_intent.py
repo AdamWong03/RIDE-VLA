@@ -45,6 +45,7 @@ from __future__ import annotations
 import contextlib
 import copy
 import os
+import time as _time
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple
 
@@ -871,6 +872,7 @@ class PI05Intent(PI05):
         clean_examples = list(examples)
         generated_info = {"requested": 0.0, "realized": 0.0}
         sampler = self._online_state_sampler()
+        t_substitute = _time.perf_counter()
         if sampler is not None:
             # Level 1 first, then the observation transform: the physical state (and its
             # expert actions) is fixed before the pair is built, which is the ordering the
@@ -878,6 +880,9 @@ class PI05Intent(PI05):
             clean_examples, generated_info = sampler.substitute(
                 clean_examples, self.online_state_share
             )
+        # Microseconds normally; if this ever reads milliseconds the pool is on the critical
+        # path again, which is what cost the first physical-state arm 11x (doc §12.4).
+        substitute_ms = (_time.perf_counter() - t_substitute) * 1000.0
         pert_examples = self._perturb_examples(clean_examples)
         if len(pert_examples) != len(clean_examples):
             raise RuntimeError("Perturbation must be 1:1 with the batch.")
@@ -970,6 +975,10 @@ class PI05Intent(PI05):
             )
             metrics["generated_render_pairs"] = total.detach().new_tensor(
                 float(demo_stats.get("generated_render_pairs", 0))
+            )
+            metrics["generated_substitute_ms"] = total.detach().new_tensor(substitute_ms)
+            metrics["generated_parked"] = total.detach().new_tensor(
+                float(len(demo_stats.get("generated_parked", [])))
             )
         if self._pfsd_steps == 0:
             logger.info(

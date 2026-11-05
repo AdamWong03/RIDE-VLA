@@ -310,3 +310,36 @@ def test_a_full_pool_stops_producing_and_refreshes_on_demand():
         assert pool.stats_dict()["refreshed"] == 1
     finally:
         pool.stop()
+
+
+def test_a_task_that_never_succeeds_parks_itself():
+    """A 0%-yield task otherwise rolls out and renders for the whole arm, contributing zero."""
+    from ride_vla.data.online_demo_generator import GeneratedDemo, OnlineDemoPool
+
+    class Worker:
+        def rollout(self, *a, **k):
+            return GeneratedDemo(suite="s", task="drawer", source="robot_init",
+                                 states=np.zeros((12, 79)), actions=np.zeros((12, 7)),
+                                 proprio=np.zeros((12, 8)), images={}, success=False, seed=0)
+
+        def close(self):
+            pass
+
+    pool = OnlineDemoPool(lambda rng: (np.zeros(79), None, "robot_init", ()), Worker,
+                          suite="s", task="drawer", capacity=2, resident=2,
+                          give_up_after=5, seed=0)
+    pool.start()
+    try:
+        import time
+        deadline = time.time() + 10
+        while not pool.stats.parked and time.time() < deadline:
+            time.sleep(0.02)
+        stats = pool.stats_dict()
+        assert stats["parked"] is True
+        assert stats["produced"] == 5, f"parked after {stats['produced']} attempts, expected 5"
+        produced = stats["produced"]
+        time.sleep(0.3)
+        assert pool.stats.produced == produced, "a parked pool must stop rolling out"
+        assert pool.available == 0
+    finally:
+        pool.stop()
