@@ -670,3 +670,37 @@ perturb_effective_rate: 1.0000
 
 `generated_sample_share` well below the configured share means the pool is starving: fewer
 tasks, a smaller `--state-share`, or a different task set (see the yield table in §12.0).
+
+### 12.4 The first physical-state attempt: the data path worked, the step time did not
+
+`pfsd_state_w1.0` ran from 00:29 to 12:00 with `--state-share 0.2 --state-tasks 2` and was
+stopped at epoch 0.35 (~3k of 30000 steps). Everything the wiring is supposed to do, it did:
+
+| metric | value | reading |
+|---|---|---|
+| `generated_sample_share` | 0.25 | the share was filled (0.2 quantizes to 1 of 4 slots) |
+| `generated_demo_success_rate` | 0.67 | 8 tasks averaged, better than the 0.5 measured on one |
+| `perturb_effective_rate` | 1.0 | every pair differs from its clean branch |
+| `perturb_language_rate` | 1.0 | the language axis is live, unlike the 30k ECSD runs |
+| `fm_clean` / `fm_perturbed` | 0.00239 / 0.00238 | the two branches are graded, not collapsed |
+| `flow_gap` / `clean_is_better_frac` | 4.0e-05 / 0.50 | at the bf16 floor already, at 3k steps |
+| `timing/model` | **8.48 s** | against **0.745 s** for the same arm without the share |
+
+The step time is the reason it was discarded: 11x slower means 30000 steps is ~70 h instead of
+6.5. The cause was in the pool's consumer, not in the objective: `sample()` popped an episode
+off a queue and the caller used one frame of it, so every generated sample paid for a complete
+rollout (1-2 s of simulator work, on the same CPUs as the training step, 8 threads per rank).
+
+`OnlineDemoPool` now keeps accepted episodes resident and resamples them (§12.5). With
+`capacity: 12` and 8 tasks that is up to 96 episodes per rank, ~9600 distinct start frames,
+against ~30000 generated draws over the run — every frame is seen about three times, which is
+the reuse §2.5 describes. What that buys and what it costs:
+
+* **Unchanged**: the objective, the labels (actions actually executed, state/action from the
+  same instant), the pair invariant (one physical state, one action chunk, two observations),
+  the 80% recorded share, the optimizer, the step count.
+* **Changed**: samples inside the generated share are correlated (same episode, different
+  frames), and a Level-2 re-render is drawn once per episode rather than once per sample, so
+  there are ~96 distinct camera/light/background draws per rank instead of 30000. That is a
+  variety knob, not a correctness one; if it matters for the camera track, give each accepted
+  episode several perturbation variants rather than reverting to one rollout per sample.
