@@ -771,3 +771,81 @@ exactly what went in.
 The yield table in §12.0 is what the generator turns from a measurement into a decision: a
 task that produces nothing simply has no files, instead of a pool that keeps rolling out for
 the whole arm. `give_up_after` (§12.5) remains for the online path.
+
+## 15. Results: three arms, 10030 closed-loop episodes each
+
+All three arms were trained from the same `pi0.5` start, same optimizer, same 30k steps,
+and evaluated on the same 2000 LIBERO episodes and the same 10030 LIBERO-plus instances
+(48 shards, one trial per instance, the LIBERO-plus convention).
+
+| arm | objective | data | step | LIBERO | LIBERO-plus |
+|---|---|---|---|---|---|
+`pfsd_w0` | paired FM, **λ = 0** | recorded + online observation perturb | 0.774 s | 1950/2000 = 97.50% | 8806/10030 = **87.80%** |
+`pfsd_w1.0` | paired FM + action-flow SD, λ = 1.0 | same | 0.754 s | 1951/2000 = 97.55% | 8837/10030 = **88.11%** |
+`pfsd_state_cached` | paired FM + action-flow SD, λ = 1.0 | + 84 generated Robot-Init episodes (7 tasks, 20% of samples) | **0.48 s** | 1952/2000 = 97.60% | 8807/10030 = **87.81%** |
+
+Per track (successes / instances, Δ against `pfsd_w0`, two-proportion z-test):
+
+| track | w0 | w1.0 | Δ | cached | Δ | p |
+|---|---|---|---|---|---|---|
+Camera Viewpoints | 1147/1599 = 71.7% | 1148/1599 = 71.8% | +0.1 | 1174/1599 = 73.4% | **+1.7** | 0.29 |
+Robot Initial States | 1287/1550 = 83.0% | 1302/1550 = 84.0% | +1.0 | 1264/1550 = 81.5% | **−1.5** | 0.28 |
+Objects Layout | 1333/1525 = 87.4% | 1338/1525 = 87.7% | +0.3 | 1338/1525 = 87.7% | +0.3 | 0.78 |
+Light Conditions | 1120/1142 = 98.1% | 1129/1142 = 98.9% | +0.8 | 1121/1142 = 98.2% | +0.1 | 0.88 |
+Language Instructions | 1360/1537 = 88.5% | 1364/1537 = 88.7% | +0.3 | 1359/1537 = 88.4% | −0.1 | 0.96 |
+Background Textures | 1059/1076 = 98.4% | 1062/1076 = 98.7% | +0.3 | 1063/1076 = 98.8% | +0.4 | 0.46 |
+Sensor Noise | 1500/1601 = 93.7% | 1494/1601 = 93.3% | −0.4 | 1488/1601 = 92.9% | −0.7 | 0.40 |
+**All** | 87.80% | 88.11% | **+0.31** (p = 0.50) | 87.81% | **+0.01** (p = 0.98) | |
+
+LIBERO, paired by `(suite, task, episode)`. The same 2000 keys exist in every arm, so this is
+an exact McNemar:
+
+| pair | both pass | both fail | A only | B only | p |
+|---|---|---|---|---|---|
+w1.0 vs state_cached | 1925 | 22 | 26 | 27 | **1.000** |
+
+### 15.1 What this says
+
+**The self-distillation weight does not change the policy.** w1.0 vs w0 is +0.31 pt over
+10030 instances (p = 0.50), and every track moves by less than 1 pt except Robot Init
+(+1.0) and Light (+0.8), both inside noise. This is the question §3.5 said the experiment had
+to answer, and the answer is that the term — which costs a second forward per step — buys
+nothing measurable in closed loop.
+
+**The physical-state arm is exactly neutral, and on its own axis it is slightly worse.**
++0.01 pt overall (p = 0.98); Robot Init, the only axis it was given data for, moves
+**−1.5 pt** (p = 0.28) while Camera moves +1.7 (p = 0.29). Object Layout moves +0.3 —
+consistent with `mix.object_layout: 0.0` in this cache, i.e. the arm did what it was told and
+that axis had no new data.
+
+**Standard LIBERO cannot distinguish these arms at all** (McNemar p = 1.000, 27 vs 26
+discordant episodes). That is expected: the perturbations change the marginals, not the
+standard-task optimum. It also means the "LIBERO 97.5%" column carries no signal about
+robustness and should never be quoted as evidence for it.
+
+### 15.2 Why the generated data did not help, and what to check before training again
+
+Three explanations, cheapest first. None of them requires another 4-hour arm to test:
+
+1. **The labels may be off-distribution.** Generated episodes are retargeted replays: the
+   recorded action is what the OSC controller commanded while tracking a reference derived
+   from a demonstration, from a perturbed start. That is a valid action for the state, but it
+   is *controller tracking* data, not demonstration data — likely higher jerk, different
+   gripper dwell, larger corrections. Compare `|Δa|`, per-step jerk and gripper duty cycle
+   between the cache and the recorded dataset (`episode_cache` + `dataset_space` are enough;
+   no GPU). If the distributions differ, 20% of every batch is teaching a different motion
+   style, which would explain Robot Init going backwards.
+2. **Coverage is 7 of 40 tasks at 20% of the batch.** 84 episodes over ~10k frames, drawn at
+   share 0.25 for 30k steps ⇒ each frame is reused ~3 times per rank. That is a very narrow
+   slice of task space carrying a fifth of the gradient. Covering all tasks with fewer
+   episodes each is the obvious alternative, and the cache makes it a 20-minute generation
+   job rather than a training decision.
+3. **The perturbation may be the wrong size.** `robot_init_scale: 0.15` rad is the same
+   magnitude for every joint, while the Robot-Init track's own variation is larger and
+   structured. Measure the track's actual initial-state spread (liberoplus init files, no
+   simulator needed) and aim the generator's deviation at it instead of guessing.
+
+The measurement resolution also needs raising before any of this is decidable: one trial per
+instance gives ±2-5 pt per track, which is larger than every effect observed here. The Robot
+Init track at 3 seeds (1550 × 3) would resolve ~±1 pt, and it is the only track where the
+method has a specific claim.
