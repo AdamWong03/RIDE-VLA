@@ -133,7 +133,7 @@ index 9ea419c..e048970 100644
 +            normalized.append(ex)
 +        return normalized
 diff --git a/examples/simBenchmarks/LIBERO-plus/eval_files/eval_libero.py b/examples/simBenchmarks/LIBERO-plus/eval_files/eval_libero.py
-index ed72217..c7ffffe 100644
+index ed72217..7615333 100644
 --- a/examples/simBenchmarks/LIBERO-plus/eval_files/eval_libero.py
 +++ b/examples/simBenchmarks/LIBERO-plus/eval_files/eval_libero.py
 @@ -41,6 +41,11 @@ class Args:
@@ -213,6 +213,15 @@ index ed72217..c7ffffe 100644
  
              logging.info(f"\nTask: {task_description}")
  
+@@ -131,7 +160,7 @@ def eval_libero(args: Args) -> None:
+             env.reset()
+ 
+             # Set initial states
+-            obs = env.set_init_state(initial_states[episode_idx])
++            obs = _set_init_state(env, initial_states[episode_idx], task.bddl_file)
+ 
+             # Setup
+             t = 0
 @@ -179,6 +208,11 @@ def eval_libero(args: Args) -> None:
                  example_dict = {
                      "image": [observation["observation.primary"][0], observation["observation.wrist_image"][0]],
@@ -225,7 +234,7 @@ index ed72217..c7ffffe 100644
                  }
  
                  start_time = time.time()
-@@ -249,7 +283,15 @@ def eval_libero(args: Args) -> None:
+@@ -249,12 +283,62 @@ def eval_libero(args: Args) -> None:
          # Log final results
          logging.info(f"Current task success rate: {float(task_successes) / float(task_episodes)}")
          logging.info(f"Current total success rate: {float(total_successes) / float(total_episodes)}")
@@ -242,6 +251,53 @@ index ed72217..c7ffffe 100644
          json.dump(disturb_res, f)
      logging.info(f"Total success rate: {float(total_successes) / float(total_episodes)}")
      logging.info(f"Total episodes: {total_episodes}")
+ 
+ 
++def _robot_qpos_indexes(env):
++    """qpos indices that belong to the arm and its gripper, from the robot itself."""
++    robot = env.robots[0]
++    indexes = list(getattr(robot, "_ref_joint_pos_indexes", None) or [])
++    gripper = getattr(robot, "_ref_gripper_joint_pos_indexes", None)
++    if isinstance(gripper, dict):
++        gripper = [index for value in gripper.values() for index in value]
++    indexes += list(gripper or [])
++    return indexes
++
++
++def _set_init_state(env, init_state, bddl_file):
++    """Apply the episode's initial state without erasing a robot-init variant.
++
++    LIBERO-plus realises the Robot-Initial-States track inside the env wrapper: a bddl named
++    `..._view_H_V_S_R_V_initstate_N` (N != 0) swaps in a `PandaN` variant, and `env.reset()`
++    then leaves the arm at a *different* qpos -- measured up to 0.18 rad per joint against the
++    base scene. The wrapper strips `_initstate_N` when it looks up the init file, so
++    `set_init_state(base_init[t])` writes the standard robot pose over the whole sim state and
++    silently restores the start of the unperturbed task: the track ends up measuring a base
++    scene, which is why its numbers moved with noise only.
++
++    So for those tasks the benchmark's init state is applied to everything *except* the robot
++    joints, which keep what `reset()` produced. Every other track is unchanged.
++    """
++    index = _robot_qpos_indexes(env)
++    is_robot_init = "_initstate_" in str(bddl_file) and not str(bddl_file).endswith(
++        "_initstate_0.bddl")
++    if not is_robot_init or not index:
++        return env.set_init_state(init_state)
++
++    target = np.asarray(init_state, dtype=np.float64).reshape(-1).copy()
++    current = np.asarray(env.sim.get_state().flatten(), dtype=np.float64)
++    nq = int(env.sim.model.nq)
++    for offset in (1, 1 + nq):  # [time, qpos(nq), qvel(nv)]
++        for joint in index:
++            position = offset + joint
++            if position < target.size and position < current.size:
++                target[position] = current[position]
++    return env.set_init_state(target)
++
++
+ def _get_libero_env(task, resolution, seed):
+     """Initializes and returns the LIBERO environment, along with the task description."""
+     task_description = task.language
 diff --git a/examples/simBenchmarks/LIBERO/eval_files/eval_libero.py b/examples/simBenchmarks/LIBERO/eval_files/eval_libero.py
 index 6194d2e..8ff9888 100644
 --- a/examples/simBenchmarks/LIBERO/eval_files/eval_libero.py

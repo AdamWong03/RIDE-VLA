@@ -361,3 +361,23 @@ def test_the_share_is_inert_outside_the_paired_flow_variant():
     toy._physical_state_cfg = {"share": 0.2}
     # serving never calls the sampler; the arm is simply off
     assert toy.train_variant != "paired_flow_sd"
+
+
+def test_the_libero_plus_client_keeps_the_robot_init_pose():
+    """Guard the eval fix: a submodule reset must not silently restore the erasing call.
+
+    LIBERO-plus realises the Robot-Initial-States track through a `PandaN` variant whose reset
+    pose differs by up to 0.18 rad per joint; `set_init_state(base_init[t])` used to write the
+    standard pose over it, so every Robot-Init instance was measured as a base scene.
+    """
+    from pathlib import Path
+
+    client = (Path(__file__).resolve().parents[2] / "third_party" / "starVLA" / "examples"
+              / "simBenchmarks" / "LIBERO-plus" / "eval_files" / "eval_libero.py")
+    text = client.read_text()
+    assert "_set_init_state(env, initial_states[episode_idx], task.bddl_file)" in text, (
+        "the LIBERO-plus client is calling env.set_init_state directly again; re-apply "
+        "patches/starVLA-local-changes.patch"
+    )
+    assert "env.set_init_state(initial_states[episode_idx])" not in text
+    assert "_robot_qpos_indexes" in text and "_ref_gripper_joint_pos_indexes" in text
