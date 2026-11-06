@@ -67,6 +67,18 @@ def parse_args(argv=None):
     parser.add_argument("--variants", type=int, default=2, help="Level-2 re-renders per episode")
     parser.add_argument("--resolution", type=int, default=224)
     parser.add_argument("--robot-init-scale", type=float, default=0.15)
+    # Tracking law: `a = clip(pos_gain * (target - current) / pos_max, -1, 1)`.
+    # Gain 2.0 was chosen to clear a 2.95 cm residual measured *before* the gripper convention
+    # and the forward-kinematic init pairing were fixed. Re-measured after those fixes on
+    # `put the bowl on the plate` (3 episodes each):
+    #     gain 1.0 -> 3/3 accepted, jerk within 4% of the demonstrations
+    #     gain 1.5 -> 3/3, jerk +3%
+    #     gain 2.0 -> 3/3, jerk +16%
+    # so the smaller gain completes the task and the doubled one was over-driving the labels.
+    parser.add_argument("--pos-gain", type=float, default=1.0)
+    parser.add_argument("--smooth-actions", type=int, default=1,
+                        help="moving-average width applied to the stored action labels "
+                             "(1 = store the executed command unchanged)")
     parser.add_argument("--mix", default="robot_init:1.0,object_layout:0.0",
                         help="source mix, e.g. robot_init:0.5,object_layout:0.5")
     parser.add_argument("--seed", type=int, default=0)
@@ -146,7 +158,8 @@ def main(argv=None) -> int:
     for source in sources:
         started = time.time()
         worker = LiberoRolloutWorker(source.bddl_file, resolution=args.resolution,
-                                     seed=int(rng.integers(0, 2**31 - 1)))
+                                     seed=int(rng.integers(0, 2**31 - 1)),
+                                     pos_gain=args.pos_gain)
         renderer = None
         if args.variants > 0:
             objects = [getattr(obj, "name", "")
@@ -179,6 +192,13 @@ def main(argv=None) -> int:
                                       moved=moved, record_images=True)
                 if not demo.success:
                     continue
+                if args.smooth_actions > 1:
+                    width = int(args.smooth_actions)
+                    kernel = np.ones(width) / width
+                    demo.actions = np.stack(
+                        [np.convolve(demo.actions[:, dim], kernel, mode="same")
+                         for dim in range(demo.actions.shape[1])], axis=1
+                    )
                 if renderer is not None:
                     for _ in range(args.variants):
                         perturbation = sample_perturbation(rng)

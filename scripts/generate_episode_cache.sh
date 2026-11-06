@@ -23,7 +23,10 @@ usage() {
 usage: generate_episode_cache.sh --out DIR [options]
 
   --out DIR            cache root (required); shards go to DIR/shard_XX
-  --gpus N             parallel workers, one GPU each (default 8)
+  --gpus N             GPUs available (default 8)
+  --shards N           parallel workers (default = --gpus). Rollouts are CPU bound, so on a
+                       small box more shards than GPUs is the way to use the cores: shard k
+                       renders on GPU k % gpus.
   --episodes N         accepted episodes per task (default 12)
   --variants N         Level-2 re-renders per episode (default 2)
   --resolution N       render size (default 224; 128 is ~3x cheaper and ~4x smaller)
@@ -32,6 +35,7 @@ usage: generate_episode_cache.sh --out DIR [options]
   --attempts N         rollouts per task before giving up (default 6 x --episodes)
   --mix SPEC           source mix, default robot_init:1.0,object_layout:0.0
   --seed N             default 0
+  --pos-gain F         reference tracking gain for the generator (default 1.0)
   --shard-only K       run shard K alone (the script does this internally)
   --dry-run            print the resolved command per shard and exit
   -h, --help           this text
@@ -40,6 +44,8 @@ EOF
 
 OUT=""
 GPUS=8
+SHARDS=""
+POS_GAIN=1.0
 EPISODES=12
 VARIANTS=2
 RESOLUTION=224
@@ -55,6 +61,8 @@ while [ $# -gt 0 ]; do
     case "$1" in
         --out) OUT="$2"; shift 2 ;;
         --gpus) GPUS="$2"; shift 2 ;;
+        --shards) SHARDS="$2"; shift 2 ;;
+        --pos-gain) POS_GAIN="$2"; shift 2 ;;
         --episodes) EPISODES="$2"; shift 2 ;;
         --variants) VARIANTS="$2"; shift 2 ;;
         --resolution) RESOLUTION="$2"; shift 2 ;;
@@ -71,6 +79,7 @@ while [ $# -gt 0 ]; do
 done
 
 [ -n "${OUT}" ] || { usage; exit 2; }
+[ -n "${SHARDS}" ] || SHARDS="${GPUS}"
 REPO_ROOT="${REPO}"
 
 # Machine paths: same .env the training scripts read.
@@ -105,9 +114,9 @@ run_shard() {
     local log="${OUT}/shard_$(printf '%02d' "${shard}").log"
     local extra=()
     [ "${ATTEMPTS}" != "0" ] && extra+=(--attempts "${ATTEMPTS}")
-    echo "[shard ${shard}] GPU ${shard} -> ${shard_dir} (log ${log})" >&2
-    MUJOCO_EGL_DEVICE_ID="${shard}" \
-    CUDA_VISIBLE_DEVICES="${shard}" \
+    echo "[shard ${shard}] GPU $(( shard % GPUS )) -> ${shard_dir} (log ${log})" >&2
+    MUJOCO_EGL_DEVICE_ID="$(( shard % GPUS ))" \
+    CUDA_VISIBLE_DEVICES="$(( shard % GPUS ))" \
     "${REPO_ROOT}/.venv/bin/python" "${REPO_ROOT}/tools/generate_episodes.py" \
         --out "${shard_dir}" \
         --libero-home "${LIBERO_HOME}" \
@@ -120,7 +129,8 @@ run_shard() {
         --resolution "${RESOLUTION}" \
         --mix "${MIX}" \
         --seed "${SEED}" \
-        --shards "${GPUS}" --shard "${shard}" \
+        --pos-gain "${POS_GAIN}" \
+        --shards "${SHARDS}" --shard "${shard}" \
         --overwrite \
         ${extra[@]+"${extra[@]}"} >"${log}" 2>&1
 }
@@ -131,9 +141,9 @@ if [ -n "${SHARD_ONLY}" ]; then
 fi
 
 if [ "${DRYRUN}" = "1" ]; then
-    echo "would launch ${GPUS} shard(s): ${EPISODES} episodes/task x ${TASKS_PER_SUITE} tasks/suite" >&2
+    echo "would launch ${SHARDS} shard(s) on ${GPUS} GPU(s): ${EPISODES} episodes/task x ${TASKS_PER_SUITE} tasks/suite" >&2
     echo "  out=${OUT} variants=${VARIANTS} resolution=${RESOLUTION} mix=${MIX}" >&2
-    echo "  MUJOCO_EGL_DEVICE_ID=0..$((GPUS - 1)), LIBERO_HOME=${LIBERO_HOME}" >&2
+    echo "  MUJOCO_EGL_DEVICE_ID=0..$((GPUS - 1)) (shard k -> k % ${GPUS}), pos-gain ${POS_GAIN}" >&2
     exit 0
 fi
 
@@ -148,11 +158,11 @@ if [ "${GPUS}" -gt "${available}" ]; then
     exit 2
 fi
 nvidia-smi --query-gpu=index,name,memory.total --format=csv,noheader | head -"${GPUS}"
-echo "=== generating: ${GPUS} shard(s), ${EPISODES} episodes/task, ${TASKS_PER_SUITE} task(s)/suite ===" >&2
+echo "=== generating: ${SHARDS} shard(s) on ${GPUS} GPU(s), ${EPISODES} episodes/task, ${TASKS_PER_SUITE} task(s)/suite, pos-gain ${POS_GAIN} ===" >&2
 started=$(date +%s)
 
 pids=()
-for shard in $(seq 0 $((GPUS - 1))); do
+for shard in $(seq 0 $((SHARDS - 1))); do
     run_shard "${shard}" &
     pids+=($!)
 done
