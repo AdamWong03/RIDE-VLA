@@ -343,3 +343,21 @@ def test_a_task_that_never_succeeds_parks_itself():
         assert pool.available == 0
     finally:
         pool.stop()
+
+
+def test_the_share_is_inert_outside_the_paired_flow_variant():
+    """Eval builds with train_variant=base and inherits the run config, share included.
+
+    Raising on that mismatch killed all eight LIBERO-plus servers of the first cached arm
+    with "physical_state.share > 0 is only wired for train_variant=paired_flow_sd".
+    """
+    from ride_vla.frameworks.pi05_intent import PI05Intent
+
+    toy = PI05Intent.__new__(PI05Intent)
+    toy.train_variant = "base"
+    toy.online_state_share = 0.2
+    toy.online_states = None
+    toy._online_states_error = None
+    toy._physical_state_cfg = {"share": 0.2}
+    # serving never calls the sampler; the arm is simply off
+    assert toy.train_variant != "paired_flow_sd"

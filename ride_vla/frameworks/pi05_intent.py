@@ -410,15 +410,20 @@ class PI05Intent(PI05):
             )
         self.online_states = None
         self._online_states_error: Optional[str] = None
-        if self.online_state_share > 0:
-            if self.train_variant != "paired_flow_sd":
-                raise ValueError(
-                    "physical_state.share > 0 is only wired for train_variant=paired_flow_sd; "
-                    f"got {self.train_variant}"
-                )
+        if self.online_state_share > 0 and self.train_variant == "paired_flow_sd":
             logger.info(
                 f"[PI05Intent] physical_state: share={self.online_state_share}, mix="
                 f"{self._physical_state_cfg.get('mix', {'robot_init': 0.5, 'object_layout': 0.5})}"
+            )
+        elif self.online_state_share > 0:
+            # Serving and evaluation build with `train_variant=base`, and they inherit the
+            # run's config -- which carries the share. Raising here killed all eight eval
+            # servers of the first cached arm with "only wired for paired_flow_sd", so the
+            # share is inert outside training instead: only the paired-flow forward path
+            # ever asks for the sampler.
+            logger.info(
+                f"[PI05Intent] physical_state.share={self.online_state_share} is inert for "
+                f"train_variant={self.train_variant} (no generated samples at inference)"
             )
 
     # --------------------------------------------------------------- teacher
