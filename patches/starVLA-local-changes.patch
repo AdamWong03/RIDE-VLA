@@ -133,22 +133,31 @@ index 9ea419c..e048970 100644
 +            normalized.append(ex)
 +        return normalized
 diff --git a/examples/simBenchmarks/LIBERO-plus/eval_files/eval_libero.py b/examples/simBenchmarks/LIBERO-plus/eval_files/eval_libero.py
-index ed72217..7615333 100644
+index ed72217..51b99dc 100644
 --- a/examples/simBenchmarks/LIBERO-plus/eval_files/eval_libero.py
 +++ b/examples/simBenchmarks/LIBERO-plus/eval_files/eval_libero.py
-@@ -41,6 +41,11 @@ class Args:
+@@ -41,6 +41,20 @@ class Args:
      )
      num_steps_wait: int = 10  # Number of steps to wait for objects to stabilize i n sim
      num_trials_per_task: int = 50  # Number of rollouts per task
++    # Actions executed open-loop before the policy is queried again. 0 = the model's own chunk
++    # (8 here). LIBERO-plus's issue thread reports pi0 at 13.1% vs 17.3% on the Camera track for
++    # intervals 10 vs 5, so this decides whether a number is comparable with the leaderboard.
++    action_chunk_size: int = 0
 +    max_tasks: int = -1  # If > 0, limit the number of tasks evaluated (smoke / quick check). -1 = run all.
 +    task_start: int = 1  # First task id (1-based) to evaluate, so a suite can be sharded across GPUs.
++    # Comma-separated perturbation categories to evaluate ("Robot Initial States"). Empty = all.
++    # The tracks are scattered across a suite's ids, so a single track cannot be isolated with
++    # --task-start/--max-tasks; without this, re-measuring one track costs a full 8.3 h pass over
++    # all 10030 instances instead of the 1550 that track actually holds.
++    categories: str = ""
 +
 +    # Dataset key for un-normalization. None = auto (only if model trained on a single dataset).
 +    unnorm_key: str | None = None
  
      #################################################################################################################
      # Utils
-@@ -86,11 +91,21 @@ def eval_libero(args: Args) -> None:
+@@ -86,30 +100,56 @@ def eval_libero(args: Args) -> None:
      else:
          raise ValueError(f"Unknown task suite: {args.task_suite_name}")
  
@@ -160,6 +169,7 @@ index ed72217..7615333 100644
          port=args.port,
          image_size=args.resize_size,
 +        unnorm_key=args.unnorm_key,
++        action_chunk_size=args.action_chunk_size or None,
 +    )
 +
 +    first_task = max(args.task_start - 1, 0)
@@ -171,25 +181,42 @@ index ed72217..7615333 100644
      )
  
      disturb_res = {}
-@@ -102,6 +117,8 @@ def eval_libero(args: Args) -> None:
+     LIBERO_HOME = os.environ.get("LIBERO_HOME", "path_to_LIBERO-plus_home")
+     with open(os.path.join(LIBERO_HOME, "libero/libero/benchmark/task_classification.json")) as f:
+         TASK_MAPPING = json.load(f)[args.task_suite_name]
++    wanted = {name.strip() for name in str(args.categories).split(",") if name.strip()}
++    wanted_ids = {item["id"] for item in TASK_MAPPING if not wanted or item["category"] in wanted}
++    if wanted and not wanted_ids:
++        raise SystemExit(f"no task in {args.task_suite_name} matches categories {sorted(wanted)}")
+     ID2CATEGORY = {}
+     for item in TASK_MAPPING:
          category = item["category"]
          item_name = item["name"]
          ID2CATEGORY[item["id"]] = (category, item_name)
 +        if item["id"] < first_task + 1 or item["id"] > first_task + n_eval_tasks:
 +            continue
++        if item["id"] not in wanted_ids:
++            continue
          if category not in disturb_res:
              disturb_res[category] = {"total_count": 0, "success_count": 0}
          disturb_res[category]["total_count"] += 1
-@@ -109,7 +126,7 @@ def eval_libero(args: Args) -> None:
++    evaluated = len([i for i in range(first_task + 1, first_task + n_eval_tasks + 1) if i in wanted_ids])
++    logging.info(
++        "category filter %s -> %d of %d task(s) in this shard",
++        sorted(wanted) if wanted else "none (all)", evaluated, n_eval_tasks,
++    )
+ 
      # Start evaluation
  
      total_episodes, total_successes = 0, 0
 -    for task_id in tqdm.tqdm(range(num_tasks_in_suite)):
 +    for task_id in tqdm.tqdm(range(first_task, first_task + n_eval_tasks)):
++        if (task_id + 1) not in wanted_ids:
++            continue
  
          # Get task
          task = task_suite.get_task(task_id)
-@@ -120,9 +137,21 @@ def eval_libero(args: Args) -> None:
+@@ -120,9 +160,21 @@ def eval_libero(args: Args) -> None:
          # Initialize LIBERO environment and task description
          env, task_description = _get_libero_env(task, LIBERO_ENV_RESOLUTION, args.seed)
  
@@ -213,7 +240,7 @@ index ed72217..7615333 100644
  
              logging.info(f"\nTask: {task_description}")
  
-@@ -131,7 +160,7 @@ def eval_libero(args: Args) -> None:
+@@ -131,7 +183,7 @@ def eval_libero(args: Args) -> None:
              env.reset()
  
              # Set initial states
@@ -222,7 +249,7 @@ index ed72217..7615333 100644
  
              # Setup
              t = 0
-@@ -179,6 +208,11 @@ def eval_libero(args: Args) -> None:
+@@ -179,6 +231,11 @@ def eval_libero(args: Args) -> None:
                  example_dict = {
                      "image": [observation["observation.primary"][0], observation["observation.wrist_image"][0]],
                      "lang": observation["instruction"][0],
@@ -234,7 +261,7 @@ index ed72217..7615333 100644
                  }
  
                  start_time = time.time()
-@@ -249,12 +283,62 @@ def eval_libero(args: Args) -> None:
+@@ -249,12 +306,62 @@ def eval_libero(args: Args) -> None:
          # Log final results
          logging.info(f"Current task success rate: {float(task_successes) / float(task_episodes)}")
          logging.info(f"Current total success rate: {float(total_successes) / float(total_episodes)}")
@@ -375,6 +402,32 @@ index 6194d2e..8ff9888 100644
      logging.info(f"Total episodes: {total_episodes}")
  
  
+diff --git a/examples/simBenchmarks/LIBERO/eval_files/model2libero_interface.py b/examples/simBenchmarks/LIBERO/eval_files/model2libero_interface.py
+index 178cdbf..f321d5f 100644
+--- a/examples/simBenchmarks/LIBERO/eval_files/model2libero_interface.py
++++ b/examples/simBenchmarks/LIBERO/eval_files/model2libero_interface.py
+@@ -39,11 +39,20 @@ class ModelClient:
+         host: str = "0.0.0.0",
+         port: int = 10095,
+         image_size: Sequence[int] = (224, 224),
++        action_chunk_size: Optional[int] = None,
+     ) -> None:
+         # Connect & receive handshake metadata (action_chunk_size, etc.)
+         self.client = WebsocketClientPolicy(host, port)
+         meta = self.client.get_server_metadata()
+-        self.action_chunk_size = int(meta["action_chunk_size"])
++        advertised = int(meta["action_chunk_size"])
++        # How many predicted actions are executed before the policy is queried again. The model
++        # predicts `advertised` (8) and cannot produce more, so an override can only shorten the
++        # open-loop window. LIBERO-plus varies exactly this (their issue thread compares 10 and 5
++        # for pi0, worth several points), so any headline number needs its chunk length stated.
++        if action_chunk_size is not None and int(action_chunk_size) > 0:
++            self.action_chunk_size = min(int(action_chunk_size), advertised)
++        else:
++            self.action_chunk_size = advertised
+         self._server_metadata = meta
+ 
+         self.image_size: tuple = tuple(image_size)
 diff --git a/starVLA/dataloader/gr00t_lerobot/datasets.py b/starVLA/dataloader/gr00t_lerobot/datasets.py
 index 848b0e6..d097702 100644
 --- a/starVLA/dataloader/gr00t_lerobot/datasets.py

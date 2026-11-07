@@ -849,3 +849,100 @@ The measurement resolution also needs raising before any of this is decidable: o
 instance gives ±2-5 pt per track, which is larger than every effect observed here. The Robot
 Init track at 3 seeds (1550 × 3) would resolve ~±1 pt, and it is the only track where the
 method has a specific claim.
+
+## 16. The v2 arm, the corrected Robot-Init track, and a protocol caveat that swamps both
+
+### 16.1 The arm
+
+`pfsd_state_v2` is `pfsd_w1.0`'s objective (λ = 1.0) with the regenerated cache: 193 episodes
+over 33 of 40 tasks (against 84 episodes over 7), generated at `pos_gain 1.0` so the labels sit
+within 6% of the demonstrations' jerk instead of 26% above it, two Level-2 variants each. Same
+start, same optimizer, same 30k steps, 0.47 s/step, `generated_sample_share` 0.25 throughout.
+
+| arm | data | LIBERO | paired vs `pfsd_w1.0` |
+|---|---|---|---|
+`pfsd_w0` | recorded + observation perturb | 1950/2000 = 97.50% | — |
+`pfsd_w1.0` | same, λ = 1.0 | 1951/2000 = 97.55% | — |
+`pfsd_state_cached` | + 84 episodes / 7 tasks, gain 2.0 | 1952/2000 = 97.60% | 26 vs 27, p = 1.000 |
+`pfsd_state_v2` | + 193 episodes / 33 tasks, gain 1.0 | **1955/2000 = 97.75%** | 25 vs 29, **p = 0.683** |
+
+Standard LIBERO still cannot separate four arms that differ in objective *and* in a quarter of
+their training data. That is the same conclusion as §15.1 and it stays a design prediction, not
+a result: this suite has no room left to show anything.
+
+### 16.2 The Robot-Init track was measuring a base scene, and fixing that moves it 21 points
+
+`patches/starVLA-local-changes.patch` now keeps the robot's qpos from `env.reset()` on tasks
+whose bddl ends in `_initstate_N`. Re-measured on all 1550 Robot-Init instances per arm, with
+everything else identical:
+
+| arm | old client (perturbation erased) | fixed client |
+|---|---|---|
+`pfsd_w0` | 1287/1550 = 83.0% | **972/1550 = 62.7%** |
+`pfsd_w1.0` | 1302/1550 = 84.0% | **959/1550 = 61.9%** |
+
+Two readings, both needed:
+
+* **The old column was an artefact.** LIBERO-plus realises the track with 1000 registered
+  `OnTheGroundPandaN` robot classes, each carrying its own `init_qpos` (max |Δq| per joint:
+  median 0.201 rad, p90 0.344, max 0.472). The env wrapper maps `..._initstate_N` to that
+  variant, but the init-file lookup strips `_initstate_N`, so `set_init_state(base_init[t])`
+  wrote the standard pose over it and every instance of a task became the same base episode.
+  Measured displacement of the start end-effector once the variant survives: 2.0-9.1 cm.
+* **λ still does nothing** on the axis it was supposed to help: −0.8 pt, p = 0.63.
+
+### 16.3 The evaluation protocol, stated once
+
+LIBERO-plus's own README says the evaluation is "almost identical to LIBERO" and that the only
+required change is `num_trials_per_task` 50 -> 1. So the protocol is LIBERO's, and the client here
+matches `examples/simBenchmarks/LIBERO/eval_files/eval_libero.py` line for line except where the
+benchmark's mechanics force a difference (below). Every reported number uses these settings:
+
+| parameter | value | source |
+|---|---|---|
+trials per instance | 1 | LIBERO-plus README |
+initial wait steps | 10, holding `[0,0,0,0,0,0,-1]` | LIBERO client |
+max steps | 220 spatial/object, 300 goal, 520 libero_10, 400 libero_90 | LIBERO client |
+seed | 7 (`np.random.seed` + `env.seed`) | LIBERO client |
+action execution | the model's own chunk (8 actions) open-loop, then re-query | shared `ModelClient` |
+preprocessing | `obs[::-1, ::-1]` 180° rotation, resize 224 | LIBERO client |
+action normalization | un-normalized server-side with the training transform (`unnorm_key franka`) | this repo |
+success | `env.step` -> `done` | LIBERO client |
+
+One deviation, forced by the benchmark: `_set_init_state`. LIBERO-plus realises its Robot-Initial-
+States track with 1000 registered `OnTheGroundPandaN` classes carrying their own `init_qpos`, and
+its env wrapper maps `..._initstate_N` to that variant. Because the init-file lookup then strips
+`_initstate_N`, the stock `env.set_init_state(initial_states[t])` writes the standard pose over the
+variant and the track degrades into the base scene — which is exactly what our earlier table
+measured (83-84% instead of 62%). The client therefore applies the benchmark's init state to
+everything *except* the robot joints, which keep what `env.reset()` produced. Other tracks are
+untouched (verified: identical state on a base-class task).
+
+Two knobs exist and both default to the official behaviour: `--categories` (default: all seven
+tracks) and `--action-chunk-size` (default 0 = the model's chunk). The chunk length is worth
+stating because it is not free: on the 21 Robot-Init instances of `libero_object` 240-269 the same
+checkpoint scores 16/21 = 76.2% with the model's chunk and 10/21 = 47.6% replanning every step.
+Numbers from different chunk lengths are not comparable, which is also what LIBERO-plus's own issue
+thread shows for pi0 (13.1% vs 17.3% on the Camera track at intervals 10 vs 5).
+
+Run-to-run spread on that 21-instance slice is one instance (15 vs 16 of 21) because flow sampling
+is not seeded per episode; the 1550-instance track is the smallest unit that means anything.
+
+What may and may not be claimed with these numbers:
+
+* **Internal comparisons are valid** — same client, same chunk, same success check for every arm,
+  so w0 vs w1.0 vs the physical-state arms mean what §15 and §16.2 say.
+* **Absolute numbers are ours, not the leaderboard's.** Published Robot-Init values run 3.5%
+  (OpenVLA) to 46.2% (UniVLA) with pi0 at 6.0%; our 62% sits above all of them, on a π0.5
+  fine-tune, and we cannot reproduce their harness byte for byte (chunk length, and whether their
+  instance generation perturbs the robot the same way). Quote the relative result — 84% -> 62%
+  from the start pose alone — and label the absolute one as "this protocol".
+
+### 16.4 What the perturbation measurements say about the next cache
+
+The generator perturbs arm joints uniformly with `robot_init_scale 0.15`: max |Δq| 0.15 rad, L2
+median 0.227. The benchmark's variants are larger — median max |Δq| 0.201, p90 0.344 — so v2's
+generated half of the batch covers the *mild* half of the track it is meant to prepare for. A v3
+cache should use `--robot-init-scale 0.25`, and nothing else needs to change: coverage (33/40
+tasks), label fidelity (jerk within 6% of the demonstrations) and the offline pipeline are
+already where they should be.

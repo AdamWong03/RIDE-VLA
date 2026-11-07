@@ -110,10 +110,17 @@ mkdir -p "${LOG_DIR}"
 # The eval client / policy wrapper fixes (state into the payload, per-key state
 # normalization, action-horizon lookup for a flat pi0.5 config, --args.task-start) live
 # inside the pinned submodule, so keep them as a patch and apply once per checkout.
-EVAL_PATCH="${REPO_ROOT}/patches/starVLA-pi05-eval.patch"
-if [ -f "${EVAL_PATCH}" ] && ! git -C "${STARVLA_DIR}" apply --reverse --check "${EVAL_PATCH}" 2>/dev/null; then
-    git -C "${STARVLA_DIR}" apply "${EVAL_PATCH}"
-    echo "applied $(basename "${EVAL_PATCH}")"
+# The superset snapshot; the older per-topic patches were subsets of it and stopped
+# applying once the shared files gained further changes.
+EVAL_PATCH="${REPO_ROOT}/patches/starVLA-local-changes.patch"
+if [ -f "${EVAL_PATCH}" ]; then
+    if [ -n "$(git -C "${STARVLA_DIR}" status --porcelain)" ]; then
+        # Dirty submodule: the tree is already newer than the recorded patch (or under edit).
+        echo "third_party/starVLA has uncommitted changes; using them as-is (patch not applied)" >&2
+    elif ! git -C "${STARVLA_DIR}" apply --reverse --check "${EVAL_PATCH}" 2>/dev/null; then
+        git -C "${STARVLA_DIR}" apply "${EVAL_PATCH}"
+        echo "applied $(basename "${EVAL_PATCH}")"
+    fi
 fi
 
 # The policy server reads the checkpoint's config.yaml, which stores the paraphrase bank

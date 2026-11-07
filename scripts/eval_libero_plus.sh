@@ -35,6 +35,16 @@
 #   --batch-window-ms N  how long the server waits to batch concurrent requests (default 15)
 #   --compile 0|1        compile the denoise step (default 1)
 #   --base-port N        first server port (default 6694)
+#   --action-chunk-size K
+#                        actions executed open-loop before re-querying the policy
+#                        (default 0 = the model's own chunk, 8 = the official behaviour).
+#                        LIBERO-plus's issue thread compares 5 and 10 for pi0 and moves several
+#                        points, so state it whenever a number is quoted.
+#   --tag NAME           write into results/libero_plus_<NAME>/ instead of rotating the
+#                        existing ones (use it for a per-category re-evaluation)
+#   --categories LIST    comma-separated perturbation tracks to evaluate, e.g.
+#                        "Robot Initial States" (default: all seven). One track is 15-17% of
+#                        the instances, so re-measuring Robot-Init costs ~1.3 h, not 8.3 h.
 #   --reduced-shape 0|1  serve 2 camera views + 150-token prompt (default 1, numerically inert)
 #   --keep-old-results   do not archive previous *.json / *.log in the result dir
 #   --dry-run            print the plan and exit
@@ -79,6 +89,9 @@ RENDER=${RENDER:-gpu}
 FIRST_TASK=1
 MAX_TASKS=-1
 BASE_PORT=${BASE_PORT:-6694}
+CATEGORIES=${CATEGORIES:-}
+TAG=${TAG:-}
+ACTION_CHUNK_SIZE=${ACTION_CHUNK_SIZE:-0}
 DRYRUN=${DRYRUN:-0}
 SUITE_GIVEN=0
 KEEP_OLD_RESULTS=${KEEP_OLD_RESULTS:-0}
@@ -100,6 +113,9 @@ while [ "$#" -gt 0 ]; do
         --batch-window-ms) BATCH_WINDOW_MS=$2; shift 2 ;;
         --compile) COMPILE=$2; shift 2 ;;
         --base-port) BASE_PORT=$2; shift 2 ;;
+        --categories) CATEGORIES=$2; shift 2 ;;
+        --tag) TAG=$2; shift 2 ;;
+        --action-chunk-size) ACTION_CHUNK_SIZE=$2; shift 2 ;;
         --framework-name) FRAMEWORK_NAME=$2; shift 2 ;;
         --reduced-shape) REDUCED_SHAPE=$2; shift 2 ;;
         --keep-old-results) KEEP_OLD_RESULTS=1; shift ;;
@@ -120,9 +136,17 @@ if [ -z "${CKPT}" ] || [ -z "${LIBERO_HOME}" ]; then
 fi
 
 # Keep the client-side patches applied (idempotent, same convention as upstream).
-for PATCH in "${REPO_ROOT}/patches/starVLA-pi05-eval.patch" \
-             "${REPO_ROOT}/third_party/patches/libero-plus-eval-client.patch"; do
-    if [ -f "${PATCH}" ] && ! git -C "${STARVLA_DIR}" apply --reverse --check "${PATCH}" 2>/dev/null; then
+# One snapshot instead of the older per-topic patches: those were strict subsets and stopped
+# applying once the same files gained the category filter and the robot-init fix.
+for PATCH in "${REPO_ROOT}/patches/starVLA-local-changes.patch"; do
+    [ -f "${PATCH}" ] || continue
+    if [ -n "$(git -C "${STARVLA_DIR}" status --porcelain)" ]; then
+        # A dirty submodule means the tree is already newer than the recorded patch (or under
+        # active edit). Applying on top fails and looks like a corrupt patch, so leave it alone.
+        echo "third_party/starVLA has uncommitted changes; using them as-is (patch not applied)" >&2
+    elif git -C "${STARVLA_DIR}" apply --reverse --check "${PATCH}" 2>/dev/null; then
+        :  # already applied
+    else
         git -C "${STARVLA_DIR}" apply "${PATCH}"
         echo "applied $(basename "${PATCH}")"
     fi
@@ -157,7 +181,13 @@ export OMP_NUM_THREADS=${OMP_NUM_THREADS:-2}
 
 MODEL_ROOT=$(echo "${CKPT}" | awk -F'/checkpoints/' '{print $1}')
 FOLDER_NAME=$(echo "${CKPT}" | awk -F'/' '{print $(NF-2)"_"$(NF-1)"_"$NF}')
-LOG_DIR="${MODEL_ROOT}/results/libero_plus/logs/${FOLDER_NAME}"
+TAG_SUFFIX=""
+[ -n "${TAG}" ] && TAG_SUFFIX="_${TAG}"
+# `--tag` puts a run in its own result directory instead of archiving the previous one. A
+# category re-evaluation (see --categories) is a *different* measurement of the same
+# checkpoint, and rotating the full-run JSONs into `prev_*/` while re-aggregating is a way to
+# report two half-states; a tag keeps them apart.
+LOG_DIR="${MODEL_ROOT}/results/libero_plus${TAG_SUFFIX}/logs/${FOLDER_NAME}"
 mkdir -p "${LOG_DIR}"
 
 # A previous run's JSONs would otherwise be summed into this run's summary.
@@ -345,6 +375,8 @@ for entry in "${PLAN[@]}"; do
                 --args.task-suite-name "${suite}" \
                 --args.task-start "${s}" \
                 --args.max-tasks "${mask}" \
+                --args.categories "${CATEGORIES}" \
+                --args.action-chunk-size "${ACTION_CHUNK_SIZE}" \
                 --args.num-trials-per-task "${NUM_TRIALS_PER_TASK}" \
                 --args.num-steps-wait 10 \
                 --args.seed "${SEED}" \

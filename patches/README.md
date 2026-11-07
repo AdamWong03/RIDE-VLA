@@ -5,6 +5,18 @@ fork this project owns), but it carries local working-tree edits that the report
 depend on. They are recorded here instead of being committed into the submodule, so the parent
 repository is reproducible without rewriting someone else's git remote.
 
+`starVLA-pi05-eval.patch`, `starVLA-pi05-speedups.patch` and
+`third_party/patches/libero-plus-eval-client.patch` are **historical**: each is a strict subset
+of `starVLA-local-changes.patch`, kept so old experiment notes keep their references, and they
+no longer apply once the shared files gained later changes. Apply the snapshot instead — the
+eval scripts do exactly that, idempotently.
+
+> **If `git submodule update --init` cannot find `third_party/starVLA`'s recorded commit**, that
+> is expected: the parent records a commit that exists only in the authoring clone (this remote
+> is upstream `starVLA/starVLA`, which cannot be pushed to). Fall back to the patch — it is
+> byte-identical to that commit's diff, verified with
+> `diff <(git -C third_party/starVLA diff 985c223 4e28c85) patches/starVLA-local-changes.patch`:
+
 ```bash
 # reproduce the working tree the reported runs were made with
 git -C third_party/starVLA checkout 985c223
