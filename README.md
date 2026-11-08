@@ -33,6 +33,8 @@ ride_vla/
     frameworks/ecsd_core.py    # memory construction, DiT evidence capture, shared-flow supervision
     frameworks/pi05_intent.py  # the same recipe on pi0.5 (joint-attention evidence locus)
     frameworks/ride_perturbation.py  # task-preserving paired perturbation sampler
+    data/teacher_rollout.py    # certified self-distillation: teacher attempts perturbed starts
+    data/sim_adapter.py        # what an environment must provide (docs/CERTIFIED_SD.md)
     data/dataset_space.py      # simulator rollout -> the loader's normalized state/action space
     data/trajectory_retargeter.py    # Level-1 states + reference eef paths (no HDF5 needed)
     data/online_demo_generator.py    # MuJoCo rollout worker + bounded success pool

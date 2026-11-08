@@ -15,6 +15,8 @@ rollout never lands inside a forward pass.
 """
 from __future__ import annotations
 
+import os
+
 import logging
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -492,6 +494,30 @@ def build_sampler(
         return None
     space = DatasetSpace.from_statistics(resolve_statistics(cfg, run_root_dir, run_id))
     cache = cfg.get("cache", None)
+    certified = dict(cfg.get("certified", None) or {})
+    if certified:
+        if not cache:
+            raise ValueError("physical_state.certified needs physical_state.cache (the actors' output)")
+        from ride_vla.data.episode_cache import CertifiedStateSampler, EpisodeCache
+
+        world = max(int(os.environ.get("WORLD_SIZE", "1")), 1)
+        return CertifiedStateSampler(
+            EpisodeCache(
+                Path(str(cache)),
+                max_resident=int(cfg.get("cache_resident", 100_000)),
+                max_bytes=int(float(cfg.get("cache_max_gib", 16)) * 2**30),
+                shard=(per_rank_offset % world, world),
+            ),
+            space=space,
+            teacher_id=str(certified["teacher_id"]),
+            clean_view_prob=float(certified.get("clean_view_prob", 0.4)),
+            render_prob=float(certified.get("render_prob", 0.7)),
+            rescan_every=int(certified.get("rescan_every", 0)),
+            action_horizon=int(cfg.get("action_horizon", 8)),
+            seed=seed,
+            per_rank_offset=per_rank_offset,
+            share=share,
+        )
     if cache:
         from ride_vla.data.episode_cache import CachedStateSampler, EpisodeCache
 

@@ -302,7 +302,13 @@ class BatchedPolicyServer:
                     _Pending(
                         examples=list(examples),
                         kwargs=kwargs,
-                        key=(kwargs.get("unnorm_key"), bool(kwargs.get("use_ddim", True)), int(kwargs.get("num_ddim_steps", 10) or 10)),
+                        key=(
+                            kwargs.get("unnorm_key"),
+                            bool(kwargs.get("use_ddim", True)),
+                            int(kwargs.get("num_ddim_steps", 10) or 10),
+                            # A batch shares one sampler call, so one noise scale.
+                            float(kwargs.get("noise_scale", 1.0) or 1.0),
+                        ),
                         future=future,
                         request_id=msg.get("request_id", "default"),
                     )

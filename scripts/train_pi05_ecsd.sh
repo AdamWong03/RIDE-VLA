@@ -271,4 +271,5 @@ fi
     --run_root_dir "${RUN_ROOT_DIR}" \
     --run_id "${RUN_ID}" \
     ${STATE_OVERRIDES[@]+"${STATE_OVERRIDES[@]}"} \
+    ${TRAIN_EXTRA_ARGS:-} \
     "${WANDB_ARGS[@]}"

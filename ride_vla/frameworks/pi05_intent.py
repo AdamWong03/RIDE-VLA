@@ -73,7 +73,7 @@ from ride_vla.frameworks.ride_perturbation import PairedPerturbationSampler
 
 logger = initialize_overwatch(__name__)
 
-TRAIN_VARIANTS = frozenset({"base", "aug_only", "output_consistency", "ecsd", "paired_flow_sd"})
+TRAIN_VARIANTS = frozenset({"base", "aug_only", "output_consistency", "ecsd", "paired_flow_sd", "certified_sd"})
 
 #: Sentinel for "not resolved yet" so ``None`` can keep meaning "no real-dim restriction".
 _UNSET = object()
@@ -378,7 +378,12 @@ class PI05Intent(PI05):
         self.register_buffer("teacher_ready", torch.zeros((), dtype=torch.long))
 
         self.ecsd_teacher = None
-        if self.train_variant == "ecsd":
+        certified_cfg = dict((fw.get("physical_state", {}) or {}).get("certified", None) or {})
+        self.certified_teacher_velocity = bool(certified_cfg.get("teacher_velocity", True))
+        self._certified_steps = 0
+        if self.train_variant == "ecsd" or (
+            self.train_variant == "certified_sd" and self.certified_teacher_velocity
+        ):
             teacher = nn.ModuleDict(
                 {
                     "vlm": copy.deepcopy(self.vlm),
@@ -410,7 +415,7 @@ class PI05Intent(PI05):
             )
         self.online_states = None
         self._online_states_error: Optional[str] = None
-        if self.online_state_share > 0 and self.train_variant == "paired_flow_sd":
+        if self.online_state_share > 0 and self.train_variant in ("paired_flow_sd", "certified_sd"):
             logger.info(
                 f"[PI05Intent] physical_state: share={self.online_state_share}, mix="
                 f"{self._physical_state_cfg.get('mix', {'robot_init': 0.5, 'object_layout': 0.5})}"
@@ -1018,6 +1023,102 @@ class PI05Intent(PI05):
             )
         return metrics
 
+    def _forward_certified_sd(self, examples: Sequence[dict]) -> Dict[str, torch.Tensor]:
+        """Student regression on demonstrations and on the teacher's certified rollouts.
+
+        ``docs/CERTIFIED_SD.md``. A rollout sample carries the teacher's executed chunk at a
+        state no demonstration visited. Its target is the teacher's velocity at the standard
+        view where every unmodified repeat from that start succeeded, and the flow label of
+        the successful chunk everywhere else (see ``CertifiedStateSampler.is_trusted``).
+
+        One loss, one scale: padded channels keep the flow label, so a sample's target has the
+        same units whichever way it was decided, and no weight has to be tuned between them.
+        """
+        sampler = self._online_state_sampler()
+        if sampler is None:
+            raise RuntimeError("train_variant=certified_sd needs physical_state.share > 0 and a cache")
+        self._sync_teacher_from_student()
+
+        mixed, generated_info = sampler.substitute(list(examples), self.online_state_share)
+        demos = [ex for ex in mixed if "_certified" not in ex]
+        rollouts = [ex for ex in mixed if "_certified" in ex]
+        n = len(demos)
+        student_rollouts = self._perturb_examples(rollouts) if rollouts else []
+
+        observation, actions = self._prepare_batch(demos + student_rollouts)
+        noise, time = self._sample_shared_flow(actions)
+        _, velocity, _ = self._policy_forward(
+            self.vlm, self.action_head, observation, actions, noise, time, frozenset()
+        )
+        _, u_t, _, _ = self.action_head.prepare_flow_targets(actions, noise=noise, time=time)
+        target = u_t.detach().float().clone()
+        dim = self._resolve_sd_real_dim()
+        real = slice(None, dim)
+
+        trusted = (
+            [i for i, ex in enumerate(rollouts) if ex["_certified"].get("trust")]
+            if self.certified_teacher_velocity
+            else []
+        )
+        teacher_label_gap = target.new_zeros(())
+        if trusted:
+            positions = torch.as_tensor([n + i for i in trusted], device=actions.device)
+            obs_teacher, actions_teacher = self._prepare_batch([rollouts[i] for i in trusted])
+            self._assert_same_actions(actions_teacher, actions[positions])
+            with torch.no_grad():
+                _, v_teacher, _ = self._policy_forward(
+                    self.ecsd_teacher["vlm"],
+                    self.ecsd_teacher["action_head"],
+                    obs_teacher,
+                    actions_teacher,
+                    noise[positions],
+                    time[positions],
+                    frozenset(),
+                    no_grad=True,
+                )
+                # Clone: compiled CUDA-graph layers reuse their output buffers on the next call.
+                v_teacher = v_teacher.detach().float().clone()
+                teacher_label_gap = (v_teacher[..., real] - target[positions][..., real]).pow(2).mean()
+            target[positions, :, :dim] = v_teacher[..., real]
+
+        per_sample = (velocity.float() - target).pow(2).mean(dim=(1, 2))
+        total = per_sample.mean()
+        fm_demo = per_sample[:n].mean() if n else total.detach().new_zeros(())
+        rollout_loss = per_sample[n:].mean() if rollouts else total.detach().new_zeros(())
+
+        metrics = {
+            "loss": total,
+            "action_loss": total.detach(),
+            "fm_demo": fm_demo.detach(),
+            "rollout_loss": rollout_loss.detach(),
+            "trust_frac": total.detach().new_tensor(len(trusted) / max(len(rollouts), 1)),
+            "teacher_label_gap": teacher_label_gap,
+            "clean_view_frac": total.detach().new_tensor(
+                sum(ex.get("_paired_category") == "clean" for ex in rollouts) / max(len(rollouts), 1)
+            ),
+            "generated_sample_share": total.detach().new_tensor(sampler.generated_sample_share),
+            "generated_requested_share": total.detach().new_tensor(float(generated_info.get("requested", 0.0))),
+            "perturb_effective_rate": total.detach().new_tensor(self.perturb_sampler.effective_perturbation_rate),
+            "perturb_language_rate": total.detach().new_tensor(self.perturb_sampler.language_perturbation_rate),
+            "action_loss_teacher": total.detach().new_zeros(()),
+            "distill_loss": rollout_loss.detach(),
+            "output_consistency_loss": total.detach().new_zeros(()),
+        }
+        if n and rollouts and self._sd_calib_left > 0 and not self._sd_calib_disabled:
+            self._sd_calib_left -= 1
+            ratio = self._distill_grad_ratio(fm_demo, rollout_loss)
+            if ratio is not None:
+                metrics["distill_grad_ratio"] = ratio
+                logger.info(f"[csd] ||d rollout|| / ||d demo|| = {float(ratio):.4f}")
+        self._certified_steps += 1
+        if self._certified_steps % 100 == 1:
+            logger.info(
+                f"[csd] step {self._certified_steps}: demo={float(fm_demo):.4f} rollout={float(rollout_loss):.4f} "
+                f"n_demo={n} n_rollout={len(rollouts)} trusted={len(trusted)} "
+                f"teacher_label_gap={float(teacher_label_gap):.5f}"
+            )
+        return metrics
+
     def _forward_ecsd(self, examples) -> Dict[str, torch.Tensor]:
         """Evidence-coupled self-distillation on action-expert states."""
         assert self.ecsd_teacher is not None, "ecsd variant requires the EMA teacher."
@@ -1124,6 +1225,8 @@ class PI05Intent(PI05):
             return self._forward_output_consistency(examples)
         if self.train_variant == "paired_flow_sd":
             return self._forward_paired_flow_sd(examples)
+        if self.train_variant == "certified_sd":
+            return self._forward_certified_sd(examples)
         return self._forward_ecsd(examples)
 
     # --------------------------------------------------------------------- EMA
@@ -1143,7 +1246,10 @@ class PI05Intent(PI05):
         the local EMA in :func:`ema_update_modules` is safe; under ZeRO-3 it
         fails closed instead of silently updating shards.
         """
-        if self.ecsd_teacher is None:
+        # The certified teacher is the checkpoint that generated the data. It must stay that
+        # checkpoint: an average drifting towards the student would no longer be the policy
+        # whose rollouts the task predicate certified.
+        if self.ecsd_teacher is None or self.train_variant == "certified_sd":
             return
         decay = self._current_ema_decay()
         ema_update_modules(self.ecsd_teacher["vlm"], self.vlm, decay)
@@ -1211,6 +1317,13 @@ class PI05Intent(PI05):
         ``policy_norm_processor.unapply_actions`` (asserts the width matches its
         q99 statistics).
         """
+        noise_scale = float(kwargs.pop("noise_scale", 1.0) or 1.0)
+        if noise_scale != 1.0 and kwargs.get("noise") is None:
+            # Widens the sampler's prior. The rollouts this produces only ever become data
+            # after the task predicate accepts them.
+            batch = len(examples) if isinstance(examples, list) else 1
+            device = self.action_head.action_in_proj.weight.device
+            kwargs["noise"] = noise_scale * torch.randn(batch, int(self.action_horizon), int(self.action_dim), device=device)
         out = super().predict_action(examples=examples, **kwargs)
         actions = out["normalized_actions"]
         dim = self.output_action_dim()

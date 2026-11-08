@@ -56,6 +56,7 @@ class RideVLATrainer(VLATrainer):
             "generated_requested_share", "generated_substitute_ms", "generated_parked",
             "generated_render_pairs",
             "goal_loss", "goal_consistency_loss", "grfd_ema_step",
+            "fm_demo", "rollout_loss", "trust_frac", "teacher_label_gap", "clean_view_frac",
         ):
             if key in output_dict:
                 metrics[key] = float(output_dict[key])

@@ -100,6 +100,8 @@ class CachedEpisode:
     actions: np.ndarray
     images: dict[str, FrameSource] = field(default_factory=dict)
     variants: list[dict] = field(default_factory=list)
+    #: Provenance of a teacher rollout (``tau``, ``wins``, ``repeats``, ``sigma``, ``teacher_id``).
+    certified: dict = field(default_factory=dict)
 
     @property
     def length(self) -> int:
@@ -171,6 +173,9 @@ def write_episode(root: Path, demo, index: int, *, quality: int = 95) -> Path:
         "seed": np.asarray(int(demo.seed)),
         "n_variants": np.asarray(len(demo.perturbed_variants or [])),
     }
+    certified = getattr(demo, "certified", None)
+    if certified:
+        payload["certified"] = np.asarray(json.dumps(certified, sort_keys=True))
     for key, frames in demo.images.items():
         _store_frames(payload, f"img_{key}", frames, quality)
     for position, variant in enumerate(demo.perturbed_variants or []):
@@ -243,6 +248,7 @@ def read_episode(path: Path) -> CachedEpisode:
             actions=actions,
             images=images,
             variants=variants,
+            certified=json.loads(str(handle["certified"])) if "certified" in handle.files else {},
         )
 
 
@@ -255,8 +261,9 @@ class EpisodeCache:
     """
 
     def __init__(self, root: Path, *, max_resident: int = 512,
-                 max_bytes: int = 4 * 2**30):
+                 max_bytes: int = 4 * 2**30, shard: tuple[int, int] = (0, 1)):
         self.root = Path(root)
+        self.shard = (int(shard[0]), max(int(shard[1]), 1))
         if not self.root.is_dir():
             raise FileNotFoundError(
                 f"episode cache not found: {self.root} -- build it with "
@@ -264,7 +271,7 @@ class EpisodeCache:
             )
         # Recursive on purpose: the 8-GPU generator writes one directory per shard
         # (`state_cache_v1/shard_00/...`), and there is nothing to merge.
-        self.paths = sorted(self.root.rglob("*.npz"))
+        self.paths = self._discover()
         if not self.paths:
             raise FileNotFoundError(f"episode cache at {self.root} holds no .npz episodes")
         self.max_resident = max(1, int(max_resident))
@@ -276,11 +283,38 @@ class EpisodeCache:
         self._resident_bytes = 0
         self._resident: OrderedDict[Path, CachedEpisode] = OrderedDict()
         self.by_task: dict[str, list[Path]] = {}
-        for path in self.paths:
+        self._index(self.paths)
+
+    def _discover(self) -> list[Path]:
+        """This rank's slice of the episodes on disk, in a stable order.
+
+        Every rank holding the whole cache would multiply its memory by the rank count; a
+        slice keeps it all resident, which is what makes a draw two JPEG decodes instead of a
+        filesystem read.
+        """
+        index, count = self.shard
+        return sorted(self.root.rglob("*.npz"))[index::count]
+
+    def _index(self, paths: list[Path]) -> None:
+        for path in paths:
             parts = path.stem.split("__")
             if len(parts) < 3:
                 raise ValueError(f"{path}: episode name must be suite__task__source__index.npz")
             self.by_task.setdefault(parts[1], []).append(path)
+
+    def refresh(self) -> int:
+        """Pick up episodes an actor wrote since the last scan; returns how many are new.
+
+        Appending to a sorted-then-sliced list would reassign episodes between ranks, so new
+        files are sliced by themselves: rank membership of a file never changes once seen.
+        """
+        known = set(self.paths)
+        index, count = self.shard
+        new = [path for path in sorted(self.root.rglob("*.npz"))[index::count] if path not in known]
+        if new:
+            self.paths.extend(new)
+            self._index(new)
+        return len(new)
 
     def __len__(self) -> int:
         return len(self.paths)
@@ -466,3 +500,73 @@ class CachedStateSampler:
             "generated_by_source": {},
         }
 
+
+
+#: The two cameras in the policy's order. A variant's dict is keyed by name, and the policy
+#: reads a positional list, so the order is stated rather than inherited from a file.
+POLICY_CAMERAS = ("agentview_image", "robot0_eye_in_hand_image")
+
+
+class CertifiedStateSampler(CachedStateSampler):
+    """Draw teacher-completed frames, each with the view the student is shown.
+
+    A substituted sample holds the *standard* view in ``image`` (what the teacher sees) and
+    the student's view in ``_paired_image``; ``_certified`` carries the sample's provenance.
+
+    ``clean_view_prob`` is not a nuisance knob. The Robot-Init test keeps the standard camera,
+    so a student shown only perturbed views would never practise that exact situation.
+    A sample that is neither clean nor re-rendered leaves ``_paired_image`` unset, which sends
+    it to the PIL sampler (sensor noise, appearance, verified paraphrases).
+    """
+
+    def __init__(self, cache: EpisodeCache, *, space: DatasetSpace, teacher_id: str,
+                 clean_view_prob: float = 0.4, render_prob: float = 0.7, rescan_every: int = 0, **kwargs):
+        super().__init__(cache, space=space, **kwargs)
+        self.teacher_id = str(teacher_id)
+        self.clean_view_prob = float(clean_view_prob)
+        self.render_prob = float(render_prob)
+        self.rescan_every = int(rescan_every)
+        self._draws = 0
+        self.trusted_samples = 0
+        self.certified_samples = 0
+
+    def is_trusted(self, certified: dict) -> bool:
+        """Believe the teacher's velocity field only where its *unselected* behaviour succeeds.
+
+        ``v_T`` is the teacher's average behaviour, failures included. Where every repeat at
+        the unmodified noise scale succeeded, the successful actions are drawn from that same
+        distribution and ``v_T`` is a lower-variance version of the label. Anywhere else it
+        would point back at what selection threw away. A sample from another generation has
+        no matching teacher in this run, so it keeps its label too.
+        """
+        return (float(certified.get("tau", -1.0)) == 1.0
+                and int(certified.get("wins", -1)) == int(certified.get("repeats", -2))
+                and str(certified.get("teacher_id", "")) == self.teacher_id)
+
+    def _sample(self) -> dict | None:
+        self._draws += 1
+        if self.rescan_every and self._draws % self.rescan_every == 0:
+            self.cache.refresh()
+        episode = self.cache.sample(self.rng)
+        horizon = self.action_horizon
+        if episode.length < horizon + 1:
+            return None
+        start = int(self.rng.integers(0, episode.length - horizon))
+        clean = [episode.images[key].frame(start) for key in POLICY_CAMERAS]
+        sample = example_from_demo(images=clean, state=episode.proprio[start],
+                                   actions=episode.actions[start:start + horizon],
+                                   instruction=episode.task, space=self.space, source=episode.source)
+        roll = float(self.rng.random())
+        if roll < self.clean_view_prob:
+            sample["_paired_image"] = list(clean)
+            sample["_paired_category"] = "clean"
+        elif episode.variants and float(self.rng.random()) < self.render_prob:
+            variant = episode.variants[int(self.rng.integers(0, len(episode.variants)))]
+            sample["_paired_image"] = [variant["images"][key].frame(start) for key in POLICY_CAMERAS]
+            sample["_paired_category"] = str((variant.get("perturbation") or {}).get("category", "camera"))
+        trust = self.is_trusted(episode.certified)
+        sample["_certified"] = {"trust": trust, **episode.certified}
+        self.certified_samples += 1
+        self.trusted_samples += int(trust)
+        self.share_by_task[episode.task] = self.share_by_task.get(episode.task, 0) + 1
+        return sample
