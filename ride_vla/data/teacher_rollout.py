@@ -10,7 +10,7 @@ Everything here is independent of LIBERO and of the policy's transport: it sees 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Protocol, Sequence
+from typing import Mapping, Protocol, Sequence
 
 import numpy as np
 
@@ -143,6 +143,7 @@ def attempt_instance(adapter: SimAdapter, policy: TeacherPolicy, *, state: np.nd
 class Bucket:
     task_index: int
     sigma: float
+    radius: float
     quota: int
     attempt_cap: int
     successes: int = 0
@@ -156,11 +157,20 @@ class Bucket:
 
 
 class BucketPlanner:
-    """Fill ``task x sigma`` buckets evenly, so easy starts cannot crowd out hard ones."""
+    """Fill one bucket per task and magnitude evenly, so easy starts cannot crowd out hard ones.
 
-    def __init__(self, task_indices: Sequence[int], sigmas: Sequence[float], *, quota: int, cap_factor: float):
-        self.buckets = [Bucket(int(task), float(sigma), int(quota), int(round(quota * cap_factor)))
+    A bucket perturbs the arm (``sigma``) or the objects (``radius``), not both: the two axes
+    are separate benchmark tracks, and a cross product would multiply the data for no track.
+    ``radii`` maps a task to the layout radii it may use.
+    """
+
+    def __init__(self, task_indices: Sequence[int], sigmas: Sequence[float], *, quota: int, cap_factor: float,
+                 radii: Mapping[int, Sequence[float]] | None = None):
+        cap = int(round(quota * cap_factor))
+        self.buckets = [Bucket(int(task), float(sigma), 0.0, int(quota), cap)
                         for task in task_indices for sigma in sigmas]
+        self.buckets += [Bucket(int(task), 0.0, float(radius), int(quota), cap)
+                         for task in task_indices for radius in (radii or {}).get(int(task), ())]
 
     def next(self) -> Bucket | None:
         """The open bucket furthest from its quota, or ``None`` when all are done or capped."""
@@ -175,5 +185,5 @@ class BucketPlanner:
         bucket.instances += 1
 
     def summary(self) -> list[dict]:
-        return [{"task_index": b.task_index, "sigma": b.sigma, "successes": b.successes,
+        return [{"task_index": b.task_index, "sigma": b.sigma, "radius": b.radius, "successes": b.successes,
                  "attempts": b.attempts, "instances": b.instances, "quota": b.quota} for b in self.buckets]

@@ -27,23 +27,24 @@ def classify(wins: int, repeats: int) -> str:
 
 
 def summarize(records):
-    """``(sigma, tau) -> counts`` from manifest records."""
+    """``(sigma, radius, tau) -> counts`` from manifest records."""
     instances = {}
     stages = defaultdict(Counter)
     for record in records:
-        key = (record["task_position"], record["sigma"], record["instance"], record["tau"])
+        radius = record.get("radius", 0.0)
+        key = (record["task_position"], record["sigma"], radius, record["instance"], record["tau"])
         instances[key] = (record["wins"], record["repeats"])
-        stages[(record["sigma"], record["tau"])][record["stage"]] += 1
+        stages[(record["sigma"], radius, record["tau"])][record["stage"]] += 1
     table = defaultdict(Counter)
-    for (_, sigma, _, tau), (wins, repeats) in instances.items():
-        table[(sigma, tau)][classify(wins, repeats)] += 1
+    for (_, sigma, radius, _, tau), (wins, repeats) in instances.items():
+        table[(sigma, radius, tau)][classify(wins, repeats)] += 1
     report = []
-    for (sigma, tau), counts in sorted(table.items()):
+    for (sigma, radius, tau), counts in sorted(table.items()):
         total = sum(counts.values())
         report.append({
-            "sigma": sigma, "tau": tau, "instances": total,
+            "sigma": sigma, "radius": radius, "tau": tau, "instances": total,
             **{name: counts[name] / total for name in ("always", "sometimes", "never")},
-            "stages": dict(stages[(sigma, tau)]),
+            "stages": dict(stages[(sigma, radius, tau)]),
         })
     return report
 
@@ -60,10 +61,10 @@ def main(argv=None) -> int:
         print(f"no manifest records under {args.out}")
         return 1
     report = summarize(records)
-    print(f"{'sigma':>6} {'tau':>5} {'starts':>7} {'always':>7} {'sometimes':>10} {'never':>7}  failure stages")
+    print(f"{'sigma':>6} {'radius':>6} {'tau':>5} {'starts':>7} {'always':>7} {'sometimes':>10} {'never':>7}  failure stages")
     for row in report:
         stages = {k: v for k, v in row["stages"].items() if k != "success"}
-        print(f"{row['sigma']:>6.2f} {row['tau']:>5.2f} {row['instances']:>7d} {row['always']:>7.2f} "
+        print(f"{row['sigma']:>6.2f} {row['radius']:>6.2f} {row['tau']:>5.2f} {row['instances']:>7d} {row['always']:>7.2f} "
               f"{row['sometimes']:>10.2f} {row['never']:>7.2f}  {stages}")
     if args.json:
         Path(args.json).write_text(json.dumps(report, indent=1))

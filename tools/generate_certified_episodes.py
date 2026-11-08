@@ -51,6 +51,11 @@ def parse_args(argv=None):
     parser.add_argument("--shards", type=int, default=1)
     parser.add_argument("--sigmas", default="0.05,0.10,0.15,0.20,0.25",
                         help="per-joint offset bound in radians, one bucket each")
+    parser.add_argument("--radii", default="0.03,0.06,0.10",
+                        help="object layout shift in metres, one bucket each; empty disables")
+    parser.add_argument("--spatial-radius-cap", type=float, default=0.05,
+                        help="libero_spatial names objects by their neighbours ('the bowl next to the "
+                             "ramekin'), so a larger shift can make the instruction point at another object")
     parser.add_argument("--repeats", type=int, default=3)
     parser.add_argument("--taus", default="1.0,1.25,1.5")
     parser.add_argument("--quota", type=int, default=30, help="successes per task x sigma")
@@ -149,10 +154,10 @@ def restore_progress(planner, manifest: Path) -> int:
     if not manifest.exists():
         return 0
     stored = 0
-    by_key = {(b.task_index, b.sigma): b for b in planner.buckets}
+    by_key = {(b.task_index, b.sigma, b.radius): b for b in planner.buckets}
     for line in manifest.read_text().splitlines():
         record = json.loads(line)
-        bucket = by_key.get((record["task_position"], record["sigma"]))
+        bucket = by_key.get((record["task_position"], record["sigma"], record.get("radius", 0.0)))
         if bucket is not None:
             planner.report(bucket, successes=int(record["success"]), attempts=1)
         stored += int(record.get("stored", False))
@@ -173,7 +178,12 @@ def main(argv=None) -> int:
     out.mkdir(parents=True, exist_ok=True)
     manifest = out / "manifest.jsonl"
     policy = ServerPolicy(args.host, args.port, args.unnorm_key)
-    planner = BucketPlanner(positions, sigmas, quota=args.quota, cap_factor=args.cap_factor)
+    radii = [float(x) for x in args.radii.split(",") if x]
+    task_radii = {
+        position: [r for r in radii if all_tasks[position]["suite"] != "libero_spatial" or r <= args.spatial_radius_cap]
+        for position in positions
+    }
+    planner = BucketPlanner(positions, sigmas, quota=args.quota, cap_factor=args.cap_factor, radii=task_radii)
     stored = restore_progress(planner, manifest)
 
     adapters: dict[int, LiberoAdapter] = {}
@@ -191,23 +201,26 @@ def main(argv=None) -> int:
                 adapter = LiberoAdapter(task["bddl"], seed=args.seed)
                 adapters[bucket.task_index] = adapter
 
-            rng = np.random.default_rng([args.seed, bucket.task_index, int(bucket.sigma * 1000), bucket.instances])
+            rng = np.random.default_rng([args.seed, bucket.task_index, int(bucket.sigma * 1000),
+                                         int(bucket.radius * 1000), bucket.instances])
             init_index = int(rng.integers(len(task["init_states"])))
             base = task["init_states"][init_index]
             key = (bucket.task_index, init_index)
             if key not in baselines:
                 adapter.reset_to(base)
-                baselines[key] = adapter.robot_contacts()
+                baselines[key] = (adapter.robot_contacts(), adapter.object_positions())
 
-            state = adapter.perturb_robot(base, rng, bucket.sigma)
+            adapter.remember_base(base)
+            state = adapter.perturb_objects(adapter.perturb_robot(base, rng, bucket.sigma), rng, bucket.radius)
             adapter.reset_to(state)
-            if adapter.robot_contacts() - baselines[key]:
+            contacts, settled = baselines[key]
+            if adapter.robot_contacts() - contacts or not adapter.objects_stayed(state, settled):
                 # An impossible start, not a failure of the teacher. It must still advance the
                 # bucket's random stream, or the next draw would be this same start.
                 bucket.instances += 1
                 bucket.rejected += 1
                 if bucket.rejected >= 200 and bucket.attempts == 0:
-                    print(f"[shard {args.shard}] task {task['language']!r} sigma={bucket.sigma}: "
+                    print(f"[shard {args.shard}] task {task['language']!r} sigma={bucket.sigma} radius={bucket.radius}: "
                           "200 starts in a row collide, closing this bucket", flush=True)
                     bucket.attempts = bucket.attempt_cap
                 continue
@@ -237,13 +250,13 @@ def main(argv=None) -> int:
             for attempt in attempts:
                 will_store = attempt.success and not args.probe
                 if will_store:
-                    attempt.certified.update({"sigma": bucket.sigma, "teacher_id": args.teacher_id,
+                    attempt.certified.update({"sigma": bucket.sigma, "radius": bucket.radius, "teacher_id": args.teacher_id,
                                               "init_index": init_index})
                     write_episode(out, attempt, stored, quality=args.quality)
                     stored += 1
                 log.write(json.dumps({
                     "task_position": bucket.task_index, "suite": task["suite"], "task": task["language"],
-                    "sigma": bucket.sigma, "init_index": init_index, "instance": bucket.instances,
+                    "sigma": bucket.sigma, "radius": bucket.radius, "init_index": init_index, "instance": bucket.instances,
                     "tau": attempt.certified["tau"], "wins": attempt.certified["wins"],
                     "repeats": attempt.certified["repeats"], "success": attempt.success,
                     "stage": attempt.stage, "steps": attempt.length, "stored": will_store,

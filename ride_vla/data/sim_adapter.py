@@ -22,7 +22,7 @@ import numpy as np
 from PIL import Image
 
 from ride_vla.data.online_demo_generator import DEFAULT_CAMERAS, DUMMY_ACTION, proprio_from_observation
-from ride_vla.data.trajectory_retargeter import discover_joint_slots, robot_init_variants
+from ride_vla.data.trajectory_retargeter import JointSlot, discover_joint_slots
 
 #: What the evaluation client renders at, before resizing to the policy's input.
 RENDER_RESOLUTION = 256
@@ -30,17 +30,64 @@ POLICY_RESOLUTION = 224
 SETTLE_STEPS = 10
 #: Geoms that belong to the robot in robosuite's naming.
 ROBOT_GEOM_PREFIXES = ("robot0_", "gripper0_", "mount0_")
+#: ``sim.get_state().flatten()`` is ``[time, qpos..., qvel...]``, so a ``qposadr`` or a
+#: ``JointSlot.qveladr`` addresses the flattened row one place too early.
+FLAT_STATE_OFFSET = 1
+#: An object that ends this far from where it was put did not stay there (metres).
+OBJECT_SETTLE_TOLERANCE = 0.02
 
 
 class SimAdapter(Protocol):
     def reset_to(self, state: np.ndarray): ...
     def perturb_robot(self, state: np.ndarray, rng: np.random.Generator, sigma: float) -> np.ndarray: ...
+    def perturb_objects(self, state: np.ndarray, rng: np.random.Generator, radius: float) -> np.ndarray: ...
     def step(self, action: np.ndarray): ...
     def is_success(self) -> bool: ...
     def policy_input(self, obs) -> tuple[list[np.ndarray], np.ndarray]: ...
     def get_state(self) -> np.ndarray: ...
     def robot_contacts(self) -> set: ...
     def object_positions(self) -> np.ndarray: ...
+
+
+def offset_arm_joints(state: np.ndarray, slots: Sequence[JointSlot], rng: np.random.Generator,
+                      sigma: float) -> np.ndarray:
+    """Add ``U(-sigma, sigma)`` to every arm joint of a flattened state, at rest and within limits."""
+    out = np.array(state, dtype=np.float64, copy=True)
+    for slot in slots:
+        if not (slot.is_robot and slot.kind == "hinge"):
+            continue
+        address = slot.qposadr + FLAT_STATE_OFFSET
+        value = out[address] + rng.uniform(-float(sigma), float(sigma))
+        out[address] = np.clip(value, slot.low, slot.high) if slot.high > slot.low else value
+        out[slot.qveladr + FLAT_STATE_OFFSET] = 0.0
+    return out
+
+
+def shift_objects(state: np.ndarray, slots: Sequence[JointSlot], rng: np.random.Generator,
+                  radius: float) -> np.ndarray:
+    """Move every free object horizontally by an independent draw from a disk of ``radius``.
+
+    Drawing the distance uniformly in ``[radius/2, radius]`` keeps a bucket's magnitude
+    meaningful: a uniform disk would put many draws close to the original layout.
+    """
+    out = np.array(state, dtype=np.float64, copy=True)
+    for slot in slots:
+        if not slot.is_object:
+            continue
+        angle = rng.uniform(0.0, 2.0 * np.pi)
+        distance = rng.uniform(0.5 * float(radius), float(radius))
+        address = slot.qposadr + FLAT_STATE_OFFSET
+        out[address:address + 2] += distance * np.array([np.cos(angle), np.sin(angle)])
+        if slot.qveladr >= 0:
+            out[slot.qveladr + FLAT_STATE_OFFSET: slot.qveladr + FLAT_STATE_OFFSET + 6] = 0.0
+    return out
+
+
+def object_positions_in(state: np.ndarray, slots: Sequence[JointSlot]) -> np.ndarray:
+    """``(N, 3)`` object positions recorded in a flattened state."""
+    rows = [state[slot.qposadr + FLAT_STATE_OFFSET: slot.qposadr + FLAT_STATE_OFFSET + 3]
+            for slot in slots if slot.is_object]
+    return np.stack(rows) if rows else np.zeros((0, 3))
 
 
 def to_policy_frame(frame: np.ndarray, size: int = POLICY_RESOLUTION) -> np.ndarray:
@@ -91,7 +138,28 @@ class LiberoAdapter:
     def perturb_robot(self, state: np.ndarray, rng: np.random.Generator, sigma: float) -> np.ndarray:
         if sigma <= 0:
             return np.array(state, dtype=np.float64, copy=True)
-        return robot_init_variants(state, self.slots, rng, 1, scale=float(sigma))[0]
+        return offset_arm_joints(state, self.slots, rng, sigma)
+
+    def perturb_objects(self, state: np.ndarray, rng: np.random.Generator, radius: float) -> np.ndarray:
+        if radius <= 0:
+            return np.array(state, dtype=np.float64, copy=True)
+        return shift_objects(state, self.slots, rng, radius)
+
+    def objects_stayed(self, state: np.ndarray, reference: np.ndarray) -> bool:
+        """Did the objects come to rest about where ``state`` put them, after settling?
+
+        ``reference`` is the settled position of the unmoved layout: settling always moves
+        things a little, and only what goes beyond that means an object collided or fell.
+        """
+        placed = object_positions_in(state, self.slots)
+        current = self.object_positions()
+        if not placed.size:
+            return True
+        natural = reference - object_positions_in(self._base_state, self.slots)
+        return bool(np.linalg.norm(current - (placed + natural), axis=1).max() <= OBJECT_SETTLE_TOLERANCE)
+
+    def remember_base(self, state: np.ndarray) -> None:
+        self._base_state = np.array(state, dtype=np.float64, copy=True)
 
     def step(self, action: np.ndarray):
         obs, _, done, _ = self.env.step(np.asarray(action, dtype=np.float64).tolist())

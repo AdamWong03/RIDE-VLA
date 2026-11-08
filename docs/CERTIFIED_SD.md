@@ -24,8 +24,9 @@ there is no label at all, so that is where the teacher is needed.
 | layer | what varies | where |
 |---|---|---|
 | start | per-joint offset `U(-σ, σ)`, σ ∈ {0.05 … 0.25}, starts that collide are discarded | `LiberoAdapter.perturb_robot` |
+| layout | every free object moved horizontally by 0.5r–r, r ∈ {0.03, 0.06, 0.10} m (≤ 0.05 for `libero_spatial`); layouts where an object does not stay put are discarded | `LiberoAdapter.perturb_objects` |
 | sampler | prior scale τ: `noise = τ·N(0, I)`, raised only after a whole τ wins nothing | `attempt_instance`, `PI05Intent.predict_action` |
-| coverage | `task × σ` buckets with a quota and an attempt cap | `BucketPlanner` |
+| coverage | one bucket per task and magnitude, with a quota and an attempt cap | `BucketPlanner` |
 
 Each start is tried K times per τ (default 3), so every stored episode knows `wins/K`.
 
@@ -98,9 +99,9 @@ earlier generations have no matching teacher and keep their labels.
 
 **Another environment:** implement `SimAdapter`. Nothing downstream knows about LIBERO.
 
-## 5. Two defects in the previous generator
+## 5. Three defects in the previous generator
 
-Found while validating this path. Both affect `tools/generate_episodes.py`, and therefore the
+Found while validating this path. All affect `tools/generate_episodes.py`, and therefore the
 `pfsd_state_cached` and `pfsd_state_v2` arms. The old code is left as it was, so those runs stay
 reproducible.
 
@@ -112,6 +113,12 @@ reproducible.
    camera move changes the frame by MAE 0.0 with a renderer built before the reset, and 18.0 with
    one built after. `tools/check_level2_render.py` builds it after the reset, which is why it
    reported healthy numbers.
+
+3. **State surgery is off by one.** `sim.get_state().flatten()` is `[time, qpos, qvel]`, and
+   `robot_init_variants` indexes it with bare `qposadr`. Measured: the time field is changed, only
+   joints 1–6 move, joint 7 does not, and the "zero velocity" step writes into the last `qpos`
+   entry and the wrong velocities. `object_layout_variants` shifts the wrong coordinates the same
+   way, which likely contributed to `object_layout` producing nothing.
 
 To confirm (2) on an existing cache, compare an episode's `img_*` with its `var*_img_*`: mean
 absolute differences near 0–4 on camera variants mean the variant is the unperturbed scene.
@@ -127,4 +134,6 @@ absolute differences near 0–4 on camera variants mean the variant is the unper
   so the difference is target variance. That arm exists to measure it.
 * Per-instance camera and joint magnitudes on the LIBERO-plus side still have to be extracted
   to report results by extrapolation bin.
-* Object layout is only reached through the states the teacher visits; no pair moves objects.
+* The layout shifts are a stand-in for LIBERO-plus's Objects Layout track, whose exact sampling
+  was not reproduced. Moved objects are checked for stability and task success, not for whether
+  the instruction still describes them as well as before.

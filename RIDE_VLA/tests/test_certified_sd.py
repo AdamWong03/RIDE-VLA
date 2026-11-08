@@ -26,7 +26,14 @@ from ride_vla.data.camera_families import (
 )
 from ride_vla.data.dataset_space import DatasetSpace
 from ride_vla.data.episode_cache import CertifiedStateSampler, EpisodeCache, read_episode, write_episode
-from ride_vla.data.sim_adapter import policy_gripper_to_sim, to_policy_frame
+from ride_vla.data.sim_adapter import (
+    object_positions_in,
+    offset_arm_joints,
+    policy_gripper_to_sim,
+    shift_objects,
+    to_policy_frame,
+)
+from ride_vla.data.trajectory_retargeter import JointSlot
 from ride_vla.data.teacher_rollout import Attempt, BucketPlanner, attempt_instance, failure_stage, rollout
 from ride_vla.frameworks.pi05_intent import _UNSET, PI05Intent
 from tools.summarize_teacher_probe import classify, summarize
@@ -54,6 +61,38 @@ def test_policy_frame_is_resized():
 def test_gripper_matches_the_evaluation_client():
     assert policy_gripper_to_sim(0.9) == -1.0   # open
     assert policy_gripper_to_sim(0.1) == 1.0    # close
+
+
+# ---------------------------------------------------------------- state surgery
+#: A two-joint arm and one free object: nq = 9, nv = 8, flat = [time, qpos*9, qvel*8].
+SLOTS = [
+    JointSlot("robot0_joint1", 0, "hinge", -3.0, 3.0, 1, 9),
+    JointSlot("robot0_joint2", 1, "hinge", -3.0, 3.0, 1, 10),
+    JointSlot("bowl_joint0", 2, "free", 0.0, 0.0, 7, 11),
+]
+
+
+def flat_state():
+    return np.concatenate([[7.0], np.arange(1.0, 10.0), np.full(8, 5.0)])
+
+
+def test_joint_offset_addresses_qpos_not_time():
+    out = offset_arm_joints(flat_state(), SLOTS, np.random.default_rng(0), 0.2)
+    base = flat_state()
+    assert out[0] == 7.0, "index 0 of a flattened state is the simulation time"
+    assert (out[1:3] != base[1:3]).all() and (np.abs(out[1:3] - base[1:3]) <= 0.2).all()
+    assert (out[3:10] == base[3:10]).all(), "objects stay where they are"
+    assert (out[10:12] == 0.0).all() and (out[12:] == 5.0).all(), "only the arm's own velocities are cleared"
+
+
+def test_object_shift_moves_only_the_horizontal_position():
+    out = shift_objects(flat_state(), SLOTS, np.random.default_rng(0), 0.1)
+    base = flat_state()
+    delta = out - base
+    assert 0.05 <= np.linalg.norm(delta[3:5]) <= 0.1
+    assert out[0] == base[0] and (delta[1:3] == 0).all() and (delta[5:10] == 0).all()
+    assert (out[12:18] == 0.0).all(), "the object starts at rest"
+    assert object_positions_in(out, SLOTS)[0].tolist() == out[3:6].tolist()
 
 
 # ------------------------------------------------------------------------ rollout
@@ -162,6 +201,12 @@ def test_planner_fills_buckets_evenly_and_respects_the_cap():
     for bucket in planner.buckets:
         bucket.attempts = bucket.attempt_cap
     assert planner.next() is None
+
+
+def test_arm_and_layout_buckets_are_separate_axes():
+    planner = BucketPlanner([0, 1], [0.1], quota=2, cap_factor=2.0, radii={0: [0.03, 0.06], 1: [0.03]})
+    assert {(b.task_index, b.sigma, b.radius) for b in planner.buckets} == {
+        (0, 0.1, 0.0), (1, 0.1, 0.0), (0, 0.0, 0.03), (0, 0.0, 0.06), (1, 0.0, 0.03)}
 
 
 def test_probe_classes():
