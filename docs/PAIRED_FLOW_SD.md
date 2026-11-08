@@ -778,24 +778,31 @@ All three arms were trained from the same `pi0.5` start, same optimizer, same 30
 and evaluated on the same 2000 LIBERO episodes and the same 10030 LIBERO-plus instances
 (48 shards, one trial per instance, the LIBERO-plus convention).
 
+> **Revised.** The Robot-Initial-States column below was measured by a client that erased the
+> benchmark's perturbation (§16.2), so the LIBERO-plus totals in this section were inflated by
+> ~3.4 points and the column itself was measuring a base scene. `pfsd_w0` and `pfsd_w1.0` have
+> been re-measured on that track with the fixed client (§16.5); their totals here are the
+> corrected ones. `pfsd_state_cached` has *not* been re-measured, so its total is left as it was
+> and is marked accordingly — do not compare it with the other two.
+
 | arm | objective | data | step | LIBERO | LIBERO-plus |
 |---|---|---|---|---|---|
-`pfsd_w0` | paired FM, **λ = 0** | recorded + online observation perturb | 0.774 s | 1950/2000 = 97.50% | 8806/10030 = **87.80%** |
-`pfsd_w1.0` | paired FM + action-flow SD, λ = 1.0 | same | 0.754 s | 1951/2000 = 97.55% | 8837/10030 = **88.11%** |
-`pfsd_state_cached` | paired FM + action-flow SD, λ = 1.0 | + 84 generated Robot-Init episodes (7 tasks, 20% of samples) | **0.48 s** | 1952/2000 = 97.60% | 8807/10030 = **87.81%** |
+`pfsd_w0` | paired FM, **λ = 0** | recorded + online observation perturb | 0.774 s | 1950/2000 = 97.50% | 8491/10030 = **84.66%** |
+`pfsd_w1.0` | paired FM + action-flow SD, λ = 1.0 | same | 0.754 s | 1951/2000 = 97.55% | 8494/10030 = **84.69%** |
+`pfsd_state_cached` | paired FM + action-flow SD, λ = 1.0 | + 84 generated Robot-Init episodes (7 tasks, 20% of samples) | **0.48 s** | 1952/2000 = 97.60% | 8807/10030 = 87.81% *(Robot-Init column void, not re-measured)* |
 
 Per track (successes / instances, Δ against `pfsd_w0`, two-proportion z-test):
 
 | track | w0 | w1.0 | Δ | cached | Δ | p |
 |---|---|---|---|---|---|---|
 Camera Viewpoints | 1147/1599 = 71.7% | 1148/1599 = 71.8% | +0.1 | 1174/1599 = 73.4% | **+1.7** | 0.29 |
-Robot Initial States | 1287/1550 = 83.0% | 1302/1550 = 84.0% | +1.0 | 1264/1550 = 81.5% | **−1.5** | 0.28 |
+Robot Initial States | 972/1550 = 62.7% | 959/1550 = 61.9% | −0.8 | 1264/1550 = 81.5% *(void)* | — | 0.63 |
 Objects Layout | 1333/1525 = 87.4% | 1338/1525 = 87.7% | +0.3 | 1338/1525 = 87.7% | +0.3 | 0.78 |
 Light Conditions | 1120/1142 = 98.1% | 1129/1142 = 98.9% | +0.8 | 1121/1142 = 98.2% | +0.1 | 0.88 |
 Language Instructions | 1360/1537 = 88.5% | 1364/1537 = 88.7% | +0.3 | 1359/1537 = 88.4% | −0.1 | 0.96 |
 Background Textures | 1059/1076 = 98.4% | 1062/1076 = 98.7% | +0.3 | 1063/1076 = 98.8% | +0.4 | 0.46 |
 Sensor Noise | 1500/1601 = 93.7% | 1494/1601 = 93.3% | −0.4 | 1488/1601 = 92.9% | −0.7 | 0.40 |
-**All** | 87.80% | 88.11% | **+0.31** (p = 0.50) | 87.81% | **+0.01** (p = 0.98) | |
+**All** | 84.66% | 84.69% | **+0.03** (p = 0.95) | 87.81% *(void)* | — | |
 
 LIBERO, paired by `(suite, task, episode)`. The same 2000 keys exist in every arm, so this is
 an exact McNemar:
@@ -946,3 +953,48 @@ generated half of the batch covers the *mild* half of the track it is meant to p
 cache should use `--robot-init-scale 0.25`, and nothing else needs to change: coverage (33/40
 tasks), label fidelity (jerk within 6% of the demonstrations) and the offline pipeline are
 already where they should be.
+
+### 16.5 v2 on all 10030 instances, and what three nulls add up to
+
+`pfsd_state_v2` ran the full LIBERO-plus with the fixed client, so this is the first table in the
+document where every column is measured the same way as its comparison. `w0` and `w1.0` are the
+merged figures from §16.2 (their six unaffected tracks from the original run, the Robot-Init track
+re-measured). Same 10030 instances per arm, one trial each, chunk of 8.
+
+| track | w0 | w1.0 | v2 | v2 − w1.0 | p |
+|---|---|---|---|---|---|
+Camera Viewpoints | 1147/1599 = 71.73% | 1148/1599 = 71.79% | **1192/1599 = 74.55%** | **+2.75** | 0.079 |
+Robot Initial States | 972/1550 = 62.71% | 959/1550 = 61.87% | 915/1550 = **59.03%** | **−2.84** | 0.106 |
+Objects Layout | 1333/1525 = 87.41% | 1338/1525 = 87.74% | 1325/1525 = 86.89% | −0.85 | 0.48 |
+Light Conditions | 1120/1142 = 98.07% | 1129/1142 = 98.86% | 1129/1142 = 98.86% | 0.00 | 1.00 |
+Language Instructions | 1360/1537 = 88.48% | 1364/1537 = 88.74% | 1360/1537 = 88.48% | −0.26 | 0.82 |
+Background Textures | 1059/1076 = 98.42% | 1062/1076 = 98.70% | 1059/1076 = 98.42% | −0.28 | 0.59 |
+Sensor Noise | 1500/1601 = 93.69% | 1494/1601 = 93.32% | 1486/1601 = 92.82% | −0.50 | 0.58 |
+**All** | 8491/10030 = 84.66% | 8494/10030 = 84.69% | **8466/10030 = 84.41%** | **−0.28** | 0.58 |
+
+Fixing the Robot-Init column cost 3.4 points of the headline (88.11% -> 84.69% for w1.0) and in
+doing so removed most of the anomaly: the previous table sat 8.5 points above the best published
+LIBERO-plus total (OpenVLA-OFT+ at 79.6%), the corrected one sits 5 points above it, which is
+plausible for a π0.5 fine-tune with a stated protocol rather than evidence of a broken harness.
+
+Three things this table settles:
+
+1. **The physical-state leg is null, and now on the axis it was built for.** v2 adds 193
+   generated episodes over 33 of 40 tasks, with labels within 6% of the demonstrations' jerk
+   (§16.1), and scores **−2.84 pt** on Robot-Init (p = 0.106) and −0.28 pt overall (p = 0.58).
+   With the earlier arm (7 tasks, gain 2.0) at +0.01 pt overall, and the `cached` arm's
+   Robot-Init column also pointing down, that is three attempts in the same direction: the
+   generated data as currently produced does not teach the policy to recover from a displaced
+   start. The likely reasons are unchanged from §15.2 and now measurable: 5x replay of a 33-task
+   slice, and a perturbation (0.15 rad) milder than the benchmark's median variant (0.201 rad,
+   §16.4), i.e. the training distribution covers the easy end of the test distribution.
+2. **The distillation weight remains worthless.** w1.0 vs w0 on the corrected totals: +0.03 pt,
+   p = 0.95. Four measurements (standard LIBERO p = 1.000, plus total p = 0.95, Robot-Init
+   p = 0.63, and the earlier partial table) all say the second forward changes nothing.
+3. **The only trace of a gain is on Camera Viewpoints**, where the two arms that trained with
+   paired camera re-renders sit above the arms that did not: v2 +2.75 pt (p = 0.079) and `cached`
+   +1.7 pt (p = 0.29) against their respective λ-matched baselines, same direction twice. That is
+   the one hypothesis in this document with a signal behind it, and it matches the published
+   Cross-View Action Consistency result — but two borderline comparisons are not a result, and the
+   honest next step is a repeat with the camera track as the pre-registered endpoint, not another
+   nine-hour full run.
