@@ -79,3 +79,7 @@ venv/
 
 # Python packaging
 *.egg-info/
+
+# opsd runs and the pinned openpi checkout (scripts/opsd/setup.sh)
+/runs/
+/third_party/openpi/

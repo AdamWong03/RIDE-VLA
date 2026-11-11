@@ -1,5 +1,12 @@
 # RIDE-VLA
 
+> **Branch `opsd` (2026-11-11): current direction.** On-policy self-distillation for pi0.5 on
+> openpi: the policy's own grouped LIBERO rollouts, and a same-weights teacher that sees a
+> frame of a successful trajectory (privileged reference) supervising the student's own
+> flow states, compared against RL on the same interactions. Method, arms and protocol:
+> [docs/OPSD.md](docs/OPSD.md); code in `opsd/` and `scripts/opsd/`. Nothing below this note
+> is used by it.
+
 **Evidence-Coupled Self-Distillation (ECSD) for robust Vision-Language-Action models.**
 
 > **Status (2026-10-21): research prototype.** CPU unit tests pass, and a 1-GPU 20-step LIBERO smoke run passed (frozen VLM, batch 1): finite loss, EMA step == optimizer step, checkpoint reload with 0 missing keys, and `predict_action` returns finite actions. **8-GPU distributed training and closed-loop LIBERO rollout results are not validated yet.** Do not treat it as an experimentally validated method.
