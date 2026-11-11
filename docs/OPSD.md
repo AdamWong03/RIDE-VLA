@@ -136,3 +136,28 @@ initial state it ships.
   index (`lerobot_dataset.py` `_get_query_indices`), which breaks any `episodes=` subset.
 * Throughput: one policy query per actor at a time, one server per GPU, no request batching.
   If the servers saturate, raise `GPUS` or add batching to `opsd/serve.py`.
+
+## 7. Same-setting results to compare against (few-shot pi0.5, 40 trajectories, LIBERO)
+
+All start from a few-shot SFT pi0.5; numbers as reported, 4-suite average.
+
+| work | how it improves | SFT start | result | note |
+|---|---|---|---|---|
+| piRL (arXiv 2510.25889) | online PPO / GRPO, 64 envs, RLinf | 77.1 | PPO 97.9 (Flow-SDE) / 98.3 (Flow-Noise), GRPO 91.5 | SFT steps unpublished; checkpoint `RLinf/RLinf-Pi05-LIBERO-SFT` |
+| pi-StepNFT (arXiv 2603.02083) | critic-free online RL, step-wise contrastive | 77.1 (piRL's checkpoint) | 94.0 | OOD only on ManiSkill |
+| Q-VGM (arXiv 2606.08015) | off-policy RL from own rollouts, then online | 79.0 or 75.0 (versions differ) | 92.5 offline, 98.4 online | |
+| VLA-MOPD (arXiv 2611.12286), Multi-Teacher OPD (arXiv 2610.21522) | distillation from external expert teachers | full SFT | - | not a few-shot setting; teacher is not the policy itself |
+
+What this means for the claims. PPO is already at 97.9-98.3 on the clean LIBERO average, so a
+higher final average is not a realistic headline. The defensible ones are: (1) success at a
+matched number of environment steps (`opsd.summarize` reports `env_steps`; piRL's budget is
+64 envs x 8 rollout epochs per update x hundreds of updates, far above three rounds of 3200
+episodes); (2) LIBERO-10, where GRPO stops at 77.6 and pi-StepNFT at 79.8; (3) LIBERO-Plus,
+which none of these report. No 2026 work found uses a privileged same-weights teacher on a
+VLA in this setting; the closest are ROAD-VLA (text references failed, falls back to
+advantages) and FIRE-VLA (driving, future trajectory, token outputs).
+
+A second Stage 0 would start exactly where these papers start: piRL's released SFT checkpoint,
+plus a short reference-channel SFT on the demonstrations (the `sft` arm then controls for that
+extra training). Not implemented: the checkpoint's format and its 40 demonstration IDs are not
+documented on its model card.

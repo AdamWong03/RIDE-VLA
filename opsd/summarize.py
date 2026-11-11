@@ -36,6 +36,10 @@ def summarize(rows: list[dict], *, groups: bool = False) -> dict:
         by_suite[row["suite"]][0] += int(row["success"])
         by_suite[row["suite"]][1] += 1
     out = {"suites": {s: {"success": a, "episodes": n, "rate": a / n} for s, (a, n) in sorted(by_suite.items())}}
+    # Interaction budget, for success-vs-environment-steps comparisons with RL: policy steps per
+    # episode plus the 10 settle steps every fresh episode runs.
+    out["env_steps"] = int(sum(int(row.get("steps", 0)) + 10 for row in rows))
+    out["episodes"] = len(rows)
     if by_suite:
         out["average_of_suites"] = sum(v["rate"] for v in out["suites"].values()) / len(by_suite)
         out["pooled"] = sum(a for a, _ in by_suite.values()) / sum(n for _, n in by_suite.values())

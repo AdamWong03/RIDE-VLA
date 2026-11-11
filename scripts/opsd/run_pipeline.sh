@@ -55,9 +55,20 @@ COMMON=(--norm-stats "${RUN}/assets/physical-intelligence/libero" --demo-selecti
         --batch "${BATCH}")
 if [ ! -f "${RUN}/round0/sft/final/model.safetensors" ]; then
     bash scripts/opsd/train.sh --objective sft --init "${BASE_CKPT}" "${COMMON[@]}" --steps "${STAGE0_STEPS}" \
-        --warmup 1000 --out "${RUN}/round0/sft"
+        --warmup 1000 --save-every 1000 --out "${RUN}/round0/sft"
 fi
 evaluate "${RUN}/round0/sft/final" "${RUN}/round0/eval"
+# piRL's few-shot pi0.5 starts at 77.1% (its SFT step count is unpublished). A Stage 0 far from
+# that makes every comparison with piRL / pi-StepNFT / Q-VGM start from a different place:
+# evaluate RUN/round0/sft/step_* and adjust STAGE0_STEPS before running the rounds.
+"${LIBERO_PY}" - "${RUN}/round0/eval/summary.json" <<'PY'
+import json, sys
+s = json.load(open(sys.argv[1]))
+avg = s.get("average_of_suites", 0.0)
+print(f"Stage 0 average {avg:.1%} (piRL few-shot SFT: 77.1%)")
+if abs(avg - 0.771) > 0.08:
+    print("WARNING: Stage 0 is more than 8 points from piRL's starting point; consider adjusting STAGE0_STEPS")
+PY
 
 # ---- rounds
 prev="${RUN}/round0/sft/final"
