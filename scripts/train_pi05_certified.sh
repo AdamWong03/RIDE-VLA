@@ -49,12 +49,15 @@ if [ "${SMOKE}" = "1" ]; then
     # Not the launcher's `smoke` mode: that forces batch 1, and half of one sample rounds to
     # no rollout at all, so the branch under test would never run. Backbone frozen to fit a
     # single card; the teacher forward, the target rule and the checkpoint save still run.
+    # Append `_smoke` to the run id: a 20-step run in the same directory as a real one leaves
+    # a checkpoint the real run would resume from, and this one is written with frozen
+    # modules (no backbone weights) and can be truncated by the teardown.
+    RUN_ID=${RUN_ID}_smoke
     NUM_GPUS=1 BATCH=2 MAX_STEPS=20 SAVE_INTERVAL=20
     if [ "${ARM}" = "teacher" ]; then export FREEZE_MODULES=ecsd_teacher,vlm; else export FREEZE_MODULES=vlm; fi
 fi
 
-export RUN_ID STATE_CACHE=${CACHE} STATE_STATISTICS=${STATISTICS} STATE_SHARE=0.5 STATE_RENDER=none
-export TRAIN_EXTRA_ARGS="--framework.physical_state.certified.teacher_id ${TEACHER_ID} --framework.physical_state.certified.teacher_velocity ${VELOCITY}"
+export RUN_ID STATE_CACHE=${CACHE} STATE_STATISTICS=${STATISTICS} STATE_SHARE=0.5 STATE_RENDER=noneexport TRAIN_EXTRA_ARGS="--framework.physical_state.certified.teacher_id ${TEACHER_ID} --framework.physical_state.certified.teacher_velocity ${VELOCITY}"
 echo "certified_sd arm=${ARM} teacher=${TEACHER_ID} cache=${CACHE} run=${RUN_ID}: ${NUM_GPUS}x${BATCH}, ${MAX_STEPS} steps" >&2
 
 if [ "${CLUSTER}" = "1" ]; then

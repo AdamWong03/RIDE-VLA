@@ -67,8 +67,11 @@ certified, so `update_ema` is a no-op on this path.
 ## 4. Running it
 
 ```bash
-# once: make the release checkpoint servable, and evaluate it as the baseline
-python tools/prepare_teacher_run.py --checkpoint $PI05_CKPT \
+# once: make the *trained* teacher servable. It must be a checkpoint that can do the task --
+# the pipeline certifies its completions, so a checkpoint that cannot complete rollouts
+# certifies nothing. The release conversion (`$PI05_CKPT`) is a training initialisation, not a
+# policy: measured 0/10 on LIBERO-spatial, against 10/10 for a 30k fine-tune from it.
+python tools/prepare_teacher_run.py --checkpoint $RUN_ROOT_DIR/pfsd_w0/checkpoints/steps_30000_pytorch_model.pt \
     --template-run $RUN_ROOT_DIR/pfsd_w0 --out $RUN_ROOT_DIR/teacher_gen1
 
 # measure what the teacher can do (writes no episodes)
@@ -127,11 +130,17 @@ absolute differences near 0–4 on camera variants mean the variant is the unper
 
 * No real teacher has run through this; the integration test used a stand-in policy.
 * The training branch has only run on a closed-form toy model, never on real pi0.5 weights.
+* Both are now answered by [the 2026-11-10 record](experiments/2026-11-10-libero-plus-certified-sd.md)
+  (real teacher, real pi0.5 weights, 4619 certified episodes, both arms trained and evaluated).
 * Whether selection has leverage depends on how many starts are "sometimes" successful. The
   probe measures that.
 * The failure stages in the probe are coarse (gripper command and object motion).
-* Whether `teacher` beats `label` is open: the two share a population optimum where trust holds,
-  so the difference is target variance. That arm exists to measure it.
+* Whether `teacher` beats `label` was the open question this arm existed to measure. It does
+  not: 84.56% against 87.34% pooled LIBERO-plus, McNemar p < 0.001
+  ([record](experiments/2026-11-10-libero-plus-certified-sd.md)). `v_T` is the teacher's mean
+  velocity, and a mean over several grasp modes is a trajectory through none of them; the
+  successful chunk is one mode. **Use `label`.** The certified data itself is worth +2.68
+  points over the paired-FM control from the same base weights.
 * Per-instance camera and joint magnitudes on the LIBERO-plus side still have to be extracted
   to report results by extrapolation bin.
 * The layout shifts are a stand-in for LIBERO-plus's Objects Layout track, whose exact sampling

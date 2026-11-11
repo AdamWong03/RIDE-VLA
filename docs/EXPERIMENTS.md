@@ -49,3 +49,5 @@ stay on the shared filesystems and are referenced by path.
 | 2026-10-30 | `LIBERO_pi05_ecsd` | 30000 | LIBERO | 98.20% average (4 suites) | [2026-10-30-libero-pi05-ecsd-steps30000.md](experiments/2026-10-30-libero-pi05-ecsd-steps30000.md) |
 | 2026-10-30 | `LIBERO_pi05_ecsd` | 30000 | LIBERO-plus | 86.84% pooled over 4 suites (10030 tasks) | [2026-10-30-libero-plus-pi05-ecsd-steps30000.md](experiments/2026-10-30-libero-plus-pi05-ecsd-steps30000.md) |
 | 2026-11-03 | `LIBERO_pi05_ecsd_v2_visual` | 30000 | LIBERO-plus | 86.39% pooled (10030 tasks), -0.45 vs the hidden-state arm, McNemar p=0.072 | [2026-11-03-libero-plus-pi05-ecsd-v2-visual-steps30000.md](experiments/2026-11-03-libero-plus-pi05-ecsd-v2-visual-steps30000.md) |
+| 2026-11-10 | `csd_ft_label` | 30000 | LIBERO-plus | **87.34%** pooled (10030 tasks), +2.68 vs `pfsd_w0`; certified-SD `label` arm | [2026-11-10-libero-plus-certified-sd.md](experiments/2026-11-10-libero-plus-certified-sd.md) |
+| 2026-11-10 | `csd_ft_teacher` | 30000 | LIBERO-plus | 84.56% pooled, **-2.78 vs the `label` arm** (McNemar p<0.001): `v_T` cancels the certified-data gain | same record |

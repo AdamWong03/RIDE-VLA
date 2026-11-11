@@ -103,6 +103,24 @@ def main() -> int:
         print(f"FATAL: {len(missing)} model tensors would stay randomly initialised: {missing[:10]}")
         return 1
 
+    # LeRobot stores `lm_head.weight` and `embed_tokens.weight` as one tied tensor (the tie is
+    # recorded in the source safetensors metadata). safetensors refuses to save two names that
+    # share storage -- "Some tensors share memory, this will lead to duplicate memory on disk"
+    # -- so clone the later occurrence of each shared block. The values are identical by
+    # construction, and the StarVLA model does not re-tie them, so nothing changes numerically.
+    seen, deduplicated, tied = {}, {}, []
+    for key, tensor in converted.items():
+        pointer = tensor.untyped_storage().data_ptr()
+        if pointer in seen:
+            tied.append((seen[pointer], key))
+            tensor = tensor.clone()
+        else:
+            seen[pointer] = key
+        deduplicated[key] = tensor
+    converted = deduplicated
+    if tied:
+        print(f"tied tensors          : {len(tied)} cloned {tied}")
+
     args.output.parent.mkdir(parents=True, exist_ok=True)
     from safetensors.torch import save_file
 

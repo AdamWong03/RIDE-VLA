@@ -6,6 +6,16 @@
 #   bash scripts/eval_libero.sh --ckpt ... --gpus 4 --shards 5 --trials 50
 #   bash scripts/eval_libero.sh --ckpt ... --gpus 8 --shards 5 --dry-run      # plan only
 #   bash scripts/eval_libero.sh --ckpt ... --suites libero_spatial --trials 1 # smoke
+#   bash scripts/eval_libero.sh --ckpt ... --gpus 8 --shards 5 --queue          # work queue
+#
+# `--queue` replaces the static split (each suite pinned to GPUS_PER_SUITE GPUs, each GPU a
+# contiguous task range) with a shared queue of (suite, task-start, count) chunks that any
+# worker claims when it is free, so a GPU that finishes its range early keeps working instead
+# of idling. The static split is lopsided because the suites cost very different amounts:
+# libero_10 episodes are ~2x the steps of libero_spatial, so with 8 GPUs the spatial pair is
+# done long before the libero_10 pair finishes. `--chunk N` sets how many consecutive tasks a
+# claim covers (default 1: perfect balance, but one client start -- ~12 s of imports -- per
+# task; raise it for suites with hundreds of tasks).
 #
 # One episode is a serial loop of env.step() (MuJoCo + EGL render, ~30 ms/step) plus one
 # policy call per 8 steps, so a single shard leaves the GPU idle; shards run *episodes* in
@@ -54,6 +64,8 @@ COMPILE=${COMPILE:-1}
 COMPILE_MODE=${COMPILE_MODE:-reduce-overhead}
 SUITES=${SUITES:-"libero_spatial libero_object libero_goal libero_10"}
 NUM_TRIALS_PER_TASK=50
+QUEUE=${QUEUE:-0}
+CHUNK=${CHUNK:-1}
 SEED=${SEED:-7}
 FRAMEWORK_NAME=${FRAMEWORK_NAME:-PI05Intent}
 REDUCED_SHAPE=${REDUCED_SHAPE:-1}
@@ -71,6 +83,8 @@ while [ "$#" -gt 0 ]; do
         --compile) COMPILE=$2; shift 2 ;;
         --suites) SUITES=$2; shift 2 ;;
         --trials) NUM_TRIALS_PER_TASK=$2; shift 2 ;;
+        --queue) QUEUE=1; shift ;;
+        --chunk) CHUNK=$2; shift 2 ;;
         --framework-name) FRAMEWORK_NAME=$2; shift 2 ;;
         --reduced-shape) REDUCED_SHAPE=$2; shift 2 ;;
         --base-port) BASE_PORT=$2; shift 2 ;;
@@ -163,6 +177,18 @@ GPUS_PER_SUITE=$(( NUM_GPUS / NUM_SUITES ))
 
 PLAN=()
 plan_episodes=0
+if [ "${QUEUE}" = "1" ]; then
+    # One suite-agnostic server per GPU; every task of every requested suite goes into one
+    # queue that the workers drain. The server does not care which task it is asked about, so
+    # nothing else changes downstream (EGL preflight, summariser, result layout).
+    for g in $(seq 0 $((NUM_GPUS - 1))); do
+        PLAN+=("queue ${g} $((BASE_PORT + g)) 0 0")
+    done
+    for SUITE in "${SUITE_ARR[@]}"; do
+        plan_episodes=$(( plan_episodes + $(n_tasks "${SUITE}") * NUM_TRIALS_PER_TASK ))
+    done
+    NUM_PLACED=${NUM_SUITES}   # every requested suite is in the queue
+else
 gpu=0
 for SUITE in "${SUITE_ARR[@]}"; do
     total=$(n_tasks "${SUITE}")
@@ -179,6 +205,7 @@ for SUITE in "${SUITE_ARR[@]}"; do
         break
     fi
 done
+fi
 [ "${#PLAN[@]}" -eq 0 ] && { echo "empty plan" >&2; exit 1; }
 if [ "${NUM_PLACED:-0}" -lt "${NUM_SUITES}" ]; then
     echo "WARNING: ${NUM_GPUS} GPU(s) cannot cover all ${NUM_SUITES} suites at ${GPUS_PER_SUITE} GPU(s) each;" >&2
@@ -186,7 +213,11 @@ if [ "${NUM_PLACED:-0}" -lt "${NUM_SUITES}" ]; then
     echo "         (e.g. --gpus $(( NUM_GPUS / GPUS_PER_SUITE )) --suite <remaining suite>)." >&2
 fi
 
+if [ "${QUEUE}" = "1" ]; then
+    echo "plan: ${#PLAN[@]} GPU(s), ${SHARDS} worker(s)/GPU, shared queue (chunk ${CHUNK}), ${NUM_TRIALS_PER_TASK} trial(s)/task"
+else
 echo "plan: ${#PLAN[@]} GPU group(s), ${SHARDS} shard(s)/GPU, ${GPUS_PER_SUITE} GPU(s) per suite, ${NUM_TRIALS_PER_TASK} trial(s)/task"
+fi
 echo "      suites: ${SUITES}"
 echo "      logs:   ${LOG_DIR}"
 
@@ -198,6 +229,11 @@ if [ "${DRYRUN}" = "1" ]; then
     echo "trials/task ${NUM_TRIALS_PER_TASK}   seed ${SEED}"
     for entry in "${PLAN[@]}"; do
         read -r suite g port per_gpu my_start <<< "${entry}"
+        if [ "${QUEUE}" = "1" ]; then
+            printf '%-14s GPU %-2s port %-5s | shared queue, %s worker(s)/GPU\n' \
+                "queue" "${g}" "${port}" "${SHARDS}"
+            continue
+        fi
         chunk=$(( (per_gpu + SHARDS - 1) / SHARDS ))
         printf '%-14s GPU %-2s port %-5s | tasks %s..%s |' "${suite}" "${g}" "${port}" \
             "${my_start}" "$((my_start + per_gpu - 1))"
@@ -287,6 +323,75 @@ for idx in "${!PLAN[@]}"; do
 done
 
 # ---- phase 3: shards -------------------------------------------------------
+if [ "${QUEUE}" = "1" ]; then
+    QUEUE_FILE="${LOG_DIR}/queue.tsv"
+    COUNTER="${LOG_DIR}/queue.counter"
+    LOCK="${LOG_DIR}/queue.lock"
+    : > "${QUEUE_FILE}"
+    for suite in "${SUITE_ARR[@]}"; do
+        total=$(n_tasks "${suite}")
+        for ((start = 1; start <= total; start += CHUNK)); do
+            count=$(( total - start + 1 ))
+            [ "${count}" -gt "${CHUNK}" ] && count=${CHUNK}
+            printf '%s\t%s\t%s\n' "${suite}" "${start}" "${count}" >> "${QUEUE_FILE}"
+        done
+    done
+    QUEUE_LEN=$(wc -l < "${QUEUE_FILE}")
+    echo 0 > "${COUNTER}"
+    WORKERS=$(( ${#PLAN[@]} * SHARDS ))
+    echo "=== queue: ${QUEUE_LEN} chunk(s) over ${#PLAN[@]} GPU(s) x ${SHARDS} worker(s) = ${WORKERS} ==="
+    for w in $(seq 0 $((WORKERS - 1))); do
+        g=$(( w % ${#PLAN[@]} ))
+        port=$(( BASE_PORT + g ))
+        (
+            # A worker must never die on a bookkeeping hiccup: with `set -e` inherited from the
+            # script, a failed `cat`/`find` in the claim loop silently removes one worker for the
+            # rest of the run (measured once: one of 20 chunks never ran). The client's own exit
+            # status is checked explicitly below instead.
+            set +e
+            while :; do
+                # mkdir is the mutex; a 5-minute-old lock is left over from a dead worker.
+                until mkdir "${LOCK}" 2>/dev/null; do
+                    if [ -n "$(find "${LOCK}" -maxdepth 0 -mmin +5 -print -quit 2>/dev/null)" ]; then
+                        rmdir "${LOCK}" 2>/dev/null
+                    fi
+                    sleep 0.1
+                done
+                claimed=$(cat "${COUNTER}" 2>/dev/null)
+                case "${claimed}" in ''|*[!0-9]*) rmdir "${LOCK}" 2>/dev/null; sleep 0.1; continue ;; esac
+                if [ "${claimed}" -ge "${QUEUE_LEN}" ]; then rmdir "${LOCK}" 2>/dev/null; break; fi
+                echo $(( claimed + 1 )) > "${COUNTER}"
+                rmdir "${LOCK}" 2>/dev/null
+                line=$(sed -n "$(( claimed + 1 ))p" "${QUEUE_FILE}" 2>/dev/null)
+                IFS=$'\t' read -r suite start count <<< "${line}"
+                if [ -z "${suite:-}" ] || [ -z "${start:-}" ]; then
+                    echo "[worker ${w} gpu${g}] claim ${claimed} unreadable: '${line}'" >&2
+                    continue
+                fi
+                out_dir="${MODEL_ROOT}/results/${suite}/${FOLDER_NAME}/queue_gpu${g}_from${start}"
+                mkdir -p "${out_dir}"
+                (
+                    cd "${STARVLA_DIR}" && MUJOCO_EGL_DEVICE_ID="${g}" \
+                        "${LIBERO_PYTHON}" ./examples/simBenchmarks/LIBERO/eval_files/eval_libero.py \
+                        --args.pretrained-path "${CKPT}" \
+                        --args.host 127.0.0.1 --args.port "${port}" \
+                        --args.task-suite-name "${suite}" \
+                        --args.task-start "${start}" \
+                        --args.max-tasks "${count}" \
+                        --args.num-trials-per-task "${NUM_TRIALS_PER_TASK}" \
+                        --args.num-steps-wait 10 \
+                        --args.seed "${SEED}" \
+                        --args.unnorm-key franka \
+                        --args.video-out-path "${out_dir}"
+                ) >> "${LOG_DIR}/${suite}_from${start}.log" 2>&1
+                client_status=$?
+                rate=$(grep -o 'Total success rate: [0-9.]*' "${LOG_DIR}/${suite}_from${start}.log" 2>/dev/null | tail -1)
+                echo "[worker ${w} gpu${g}] ${suite} from${start} x${count}: ${rate:-NO RESULT (exit ${client_status})}"
+            done
+        ) &
+        CLIENT_PIDS+=($!); ALL_PIDS+=($!)
+    done
+else
 for entry in "${PLAN[@]}"; do
     read -r suite g port per_gpu my_start <<< "${entry}"
     chunk=$(( (per_gpu + SHARDS - 1) / SHARDS ))
@@ -314,6 +419,7 @@ for entry in "${PLAN[@]}"; do
         CLIENT_PIDS+=($!); ALL_PIDS+=($!)
     done
 done
+fi
 
 echo
 echo "=== waiting for ${#CLIENT_PIDS[@]} client shard(s) (logs in ${LOG_DIR}) ==="

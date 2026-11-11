@@ -67,6 +67,28 @@ except Exception:  # pragma: no cover - very old websockets
 _BUCKETS = (1, 2, 4, 8, 16, 32)
 
 
+#: Gripper conventions in checkpoints this stack serves. Every client we have
+#: (``eval_libero.py``'s ``_binarize_gripper_open`` and
+#: ``sim_adapter.policy_gripper_to_sim``) reads a ``[0, 1]`` channel with ``1 = open``.
+#: A checkpoint trained in LeRobot's LIBERO convention emits ``[-1, +1]`` with
+#: ``-1 = open``. Mapping at the server keeps the clients free of a per-checkpoint
+#: branch and makes the convention a property of the checkpoint, next to its stats.
+GRIPPER_CONVENTIONS = ("unsigned", "signed")
+
+
+def apply_gripper_convention(actions: "np.ndarray", convention: str, index: int = 6):
+    """``unsigned``: unchanged. ``signed``: ``-1 = open, +1 = close`` -> ``1 = open, 0 = close``."""
+    if convention == "unsigned":
+        return actions
+    if convention != "signed":
+        raise ValueError(f"unknown gripper convention {convention!r}; expected one of {GRIPPER_CONVENTIONS}")
+    if actions.shape[-1] <= index:
+        raise ValueError(f"cannot remap gripper: action width {actions.shape[-1]} <= {index}")
+    remapped = np.array(actions, dtype=np.float64, copy=True)
+    remapped[..., index] = (1.0 - remapped[..., index]) / 2.0
+    return remapped
+
+
 def _bucket(n: int) -> int:
     for b in _BUCKETS:
         if n <= b:
@@ -204,8 +226,10 @@ class BatchedPolicyServer:
         window_ms: float = 4.0,
         idle_timeout: int = 1800,
         stats_interval: float = 60.0,
+        gripper_convention: str = "unsigned",
     ) -> None:
         self._policy = policy
+        self._gripper_convention = str(gripper_convention)
         self._host = host
         self._port = port
         self._metadata = dict(metadata or {})
@@ -377,7 +401,7 @@ class BatchedPolicyServer:
         self.stats["batches"] += 1
         self.stats["rows"] += len(rows)
         self.stats["infer_seconds"] += time.monotonic() - started
-        actions = np.asarray(out["actions"])
+        actions = apply_gripper_convention(np.asarray(out["actions"]), self._gripper_convention)
 
         cursor = 0
         for pending in group:
@@ -517,6 +541,12 @@ def build_argparser() -> argparse.ArgumentParser:
                              "first use.")
     parser.add_argument("--verify_compile", type=int, default=1,
                         help="1 = log max|compiled - eager| action delta at startup")
+    parser.add_argument(
+        "--gripper_convention", type=str, default=None, choices=GRIPPER_CONVENTIONS,
+        help="Gripper channel of the checkpoint's action space. `unsigned` (default) = [0,1] with "
+             "1 = open, which is what every client assumes; `signed` = [-1,+1] with -1 = open "
+             "(LeRobot's LIBERO datasets, e.g. lerobot/pi05_libero_finetuned_quantiles_v044). "
+             "Unset reads `framework.gripper_convention` from the checkpoint config, else unsigned.")
     return parser
 
 
@@ -554,6 +584,18 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
 
     metadata = dict(wrapper.metadata)
     metadata["seed"] = args.seed
+    # The gripper convention is a property of the checkpoint, so it is read from the run
+    # config when the flag is absent. Resolving it here (rather than in the client) keeps
+    # one implementation for the eval and the generation paths.
+    gripper_convention = args.gripper_convention
+    if gripper_convention is None:
+        from starVLA.model.framework.share_tools import read_mode_config
+
+        ckpt_cfg, _ = read_mode_config(args.ckpt_path)
+        framework_cfg = (ckpt_cfg or {}).get("framework", {}) or {}
+        gripper_convention = str(framework_cfg.get("gripper_convention", "unsigned") or "unsigned")
+        logger.info("gripper convention from checkpoint config: %s", gripper_convention)
+    metadata["gripper_convention"] = gripper_convention
     metadata.update(
         {
             "batched_server": True,
@@ -571,6 +613,7 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
         window_ms=args.batch_window_ms,
         idle_timeout=args.idle_timeout,
         stats_interval=args.stats_interval,
+        gripper_convention=gripper_convention,
     )
 
     examples = _dummy_examples(wrapper, {})

@@ -47,6 +47,9 @@
 #                        the instances, so re-measuring Robot-Init costs ~1.3 h, not 8.3 h.
 #   --reduced-shape 0|1  serve 2 camera views + 150-token prompt (default 1, numerically inert)
 #   --keep-old-results   do not archive previous *.json / *.log in the result dir
+#   --queue              drain one shared task queue instead of a static per-suite split
+#   --chunk N            tasks per queue claim (default 20; 1 = finest balance, but each
+#                        claim pays ~12 s of client start-up)
 #   --dry-run            print the plan and exit
 set -euo pipefail
 
@@ -92,6 +95,8 @@ BASE_PORT=${BASE_PORT:-6694}
 CATEGORIES=${CATEGORIES:-}
 TAG=${TAG:-}
 ACTION_CHUNK_SIZE=${ACTION_CHUNK_SIZE:-0}
+QUEUE=${QUEUE:-0}
+CHUNK=${CHUNK:-20}
 DRYRUN=${DRYRUN:-0}
 SUITE_GIVEN=0
 KEEP_OLD_RESULTS=${KEEP_OLD_RESULTS:-0}
@@ -119,6 +124,8 @@ while [ "$#" -gt 0 ]; do
         --framework-name) FRAMEWORK_NAME=$2; shift 2 ;;
         --reduced-shape) REDUCED_SHAPE=$2; shift 2 ;;
         --keep-old-results) KEEP_OLD_RESULTS=1; shift ;;
+        --queue) QUEUE=1; shift ;;
+        --chunk) CHUNK=$2; shift 2 ;;
         --dry-run) DRYRUN=1; shift ;;
         *) echo "unknown option: $1 (see the header of this script)" >&2; exit 2 ;;
     esac
@@ -268,6 +275,11 @@ if [ "${DRYRUN}" = "1" ]; then
     echo "trials/task ${NUM_TRIALS_PER_TASK}   seed ${SEED}   render ${RENDER}"
     for entry in "${PLAN[@]}"; do
         read -r suite g port per_gpu my_start <<< "${entry}"
+        if [ "${QUEUE}" = "1" ]; then
+            printf '%-14s GPU %-2s port %-5s | shared queue (chunk %s), %s worker(s)/GPU\n' \
+                "queue" "${g}" "${port}" "${CHUNK}" "${SHARDS}"
+            continue
+        fi
         chunk=$(( (per_gpu + SHARDS - 1) / SHARDS ))
         printf '%-14s GPU %-2s port %-5s | tasks %s..%s |' "${suite}" "${g}" "${port}" \
             "${my_start}" "$((my_start + per_gpu - 1))"
@@ -359,6 +371,76 @@ for idx in "${!PLAN[@]}"; do
 done
 
 # ---- phase 3: shards --------------------------------------------------------
+if [ "${QUEUE}" = "1" ]; then
+    QUEUE_FILE="${LOG_DIR}/queue.tsv"
+    COUNTER="${LOG_DIR}/queue.counter"
+    LOCK="${LOG_DIR}/queue.lock"
+    : > "${QUEUE_FILE}"
+    for SUITE in "${SUITE_ARR[@]}"; do
+        total=$(n_tasks "${SUITE}")
+        start_from=${FIRST_TASK}; [ "${start_from}" -lt 1 ] && start_from=1
+        remaining=$(( total - start_from + 1 ))
+        [ "${MAX_TASKS}" -gt 0 ] && [ "${MAX_TASKS}" -lt "${remaining}" ] && remaining=${MAX_TASKS}
+        last=$(( start_from + remaining - 1 ))
+        for ((start = start_from; start <= last; start += CHUNK)); do
+            count=$(( last - start + 1 ))
+            [ "${count}" -gt "${CHUNK}" ] && count=${CHUNK}
+            printf '%s\t%s\t%s\n' "${SUITE}" "${start}" "${count}" >> "${QUEUE_FILE}"
+        done
+    done
+    QUEUE_LEN=$(wc -l < "${QUEUE_FILE}")
+    echo 0 > "${COUNTER}"
+    WORKERS=$(( ${#PLAN[@]} * SHARDS ))
+    echo "=== queue: ${QUEUE_LEN} chunk(s) of <=${CHUNK} task(s) over ${#PLAN[@]} GPU(s) x ${SHARDS} worker(s) = ${WORKERS} ==="
+    for w in $(seq 0 $((WORKERS - 1))); do
+        g=$(( w % ${#PLAN[@]} ))
+        port=$(( BASE_PORT + g ))
+        (
+            # `set +e` in the worker: a bookkeeping hiccup must not remove a worker for the
+            # rest of the run (that is exactly one chunk of the benchmark never evaluated).
+            set +e
+            while :; do
+                until mkdir "${LOCK}" 2>/dev/null; do
+                    if [ -n "$(find "${LOCK}" -maxdepth 0 -mmin +5 -print -quit 2>/dev/null)" ]; then
+                        rmdir "${LOCK}" 2>/dev/null
+                    fi
+                    sleep 0.1
+                done
+                claimed=$(cat "${COUNTER}" 2>/dev/null)
+                case "${claimed}" in ''|*[!0-9]*) rmdir "${LOCK}" 2>/dev/null; sleep 0.1; continue ;; esac
+                if [ "${claimed}" -ge "${QUEUE_LEN}" ]; then rmdir "${LOCK}" 2>/dev/null; break; fi
+                echo $(( claimed + 1 )) > "${COUNTER}"
+                rmdir "${LOCK}" 2>/dev/null
+                line=$(sed -n "$(( claimed + 1 ))p" "${QUEUE_FILE}" 2>/dev/null)
+                IFS=$'\t' read -r suite start count <<< "${line}"
+                if [ -z "${suite:-}" ] || [ -z "${start:-}" ]; then
+                    echo "[worker ${w} gpu${g}] claim ${claimed} unreadable: '${line}'" >&2
+                    continue
+                fi
+                (
+                    cd "${STARVLA_DIR}" && MUJOCO_EGL_DEVICE_ID="${g}" \
+                        "${LIBERO_PYTHON}" ./examples/simBenchmarks/LIBERO-plus/eval_files/eval_libero.py \
+                        --args.pretrained-path "${CKPT}" \
+                        --args.host 127.0.0.1 --args.port "${port}" \
+                        --args.task-suite-name "${suite}" \
+                        --args.task-start "${start}" \
+                        --args.max-tasks "${count}" \
+                        --args.categories "${CATEGORIES}" \
+                        --args.action-chunk-size "${ACTION_CHUNK_SIZE}" \
+                        --args.num-trials-per-task "${NUM_TRIALS_PER_TASK}" \
+                        --args.num-steps-wait 10 \
+                        --args.seed "${SEED}" \
+                        --args.unnorm-key franka \
+                        --args.log-path "${LOG_DIR}" \
+                        --args.video-out-path "${LOG_DIR}/videos/${suite}_from${start}"
+                ) > "${LOG_DIR}/${suite}_from${start}.log" 2>&1
+                status=$?
+                echo "[worker ${w} gpu${g}] ${suite} from${start} x${count}: exit ${status}"
+            done
+        ) &
+        CLIENT_PIDS+=($!); ALL_PIDS+=($!)
+    done
+else
 for entry in "${PLAN[@]}"; do
     read -r suite g port per_gpu my_start <<< "${entry}"
     chunk=$(( (per_gpu + SHARDS - 1) / SHARDS ))
@@ -387,6 +469,7 @@ for entry in "${PLAN[@]}"; do
         CLIENT_PIDS+=($!); ALL_PIDS+=($!)
     done
 done
+fi
 
 echo
 echo "=== waiting for ${#CLIENT_PIDS[@]} shard(s) ==="
