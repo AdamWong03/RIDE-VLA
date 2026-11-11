@@ -71,10 +71,13 @@ def main(argv=None) -> int:
 
     if args.no_store:
         return 0
-    starts = dataset.episode_data_index["from"].tolist()
-    ends = dataset.episode_data_index["to"].tolist()
-    for episode, start, end in zip(episodes, starts, ends):
-        frames = [dataset[i] for i in range(int(start), int(end))]
+    # Rows grouped by episode in load order (see DemoDataset on LeRobot's subset indexing).
+    row_episode = np.asarray(columns["episode_index"]).reshape(-1)
+    for episode in episodes:
+        rows = np.flatnonzero(row_episode == episode)
+        if len(rows) == 0 or np.any(np.diff(rows) != 1):
+            raise ValueError(f"episode {episode}: rows missing or not contiguous")
+        frames = [dataset[int(i)] for i in rows]
         arrays = {
             "base": np.stack([_uint8_hwc(f["image"]) for f in frames]),
             "wrist": np.stack([_uint8_hwc(f["wrist_image"]) for f in frames]),

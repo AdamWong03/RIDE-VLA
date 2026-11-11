@@ -34,10 +34,15 @@ ACTION_DIM_REAL = 7
 
 def model_config(action_horizon: int = 10, *, paligemma_variant: str = "gemma_2b",
                  action_expert_variant: str = "gemma_300m", dtype: str = "bfloat16") -> pi0_config.Pi0Config:
-    """openpi's ``pi05_libero`` model: horizon 10, state not in the prompt, max_token_len 200."""
+    """openpi's ``pi05_libero`` model: horizon 10, state not in the prompt, max_token_len 200.
+
+    ``pytorch_compile_mode=None``: openpi's default ("max-autotune") wraps ``sample_actions`` in
+    ``torch.compile``; nothing here calls it (``flow.sample_with_path`` replaces it), and the
+    compile would only cost start-up time in the tests that compare against it.
+    """
     return pi0_config.Pi0Config(pi05=True, action_horizon=action_horizon, discrete_state_input=False,
                                 paligemma_variant=paligemma_variant, action_expert_variant=action_expert_variant,
-                                dtype=dtype)
+                                dtype=dtype, pytorch_compile_mode=None)
 
 
 @dataclasses.dataclass(frozen=True)

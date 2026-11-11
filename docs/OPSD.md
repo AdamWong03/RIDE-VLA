@@ -41,7 +41,8 @@ are computed on those demonstrations only.
 
 Round r = 1..R:
 
-1. **Collect** (`opsd.collect`). For each task and initial state, G = 8 rollouts of the
+1. **Collect** (`opsd.collect`). For each task and initial state (default the first 10 of
+   LIBERO's 50 per task, `TRAIN_INIT_IDS`), G = 8 rollouts of the
    current policy from the same start (GRPO's group). Each query records the observation,
    the flattened MuJoCo state, the initial noise, every flow state x_t the Euler sampler
    visited (`flow.sample_with_path`), and the sampled chunk.
@@ -50,7 +51,8 @@ Round r = 1..R:
 3. **Train** (`opsd.train`), from the round's starting weights, one forward per step over
    rows of three kinds:
    * demo rows: FM on the demonstrations (the anchor), hindsight reference with dropout;
-   * success rows: FM on the chunks of successful rollouts, same hindsight reference;
+   * success rows: FM on what successful rollouts actually executed (the next 10 raw
+     actions from the query on, normalised like demo actions), same hindsight reference;
    * distill rows: at a recorded (observation, x_t, t) of the student,
      `|| v_S(o, x_t, t) - sg[v_T(o + ref, x_t, t)] ||^2` on the 7 real action channels,
      teacher = frozen copy of the round's starting weights (`--teacher snapshot`; `current`
@@ -107,8 +109,8 @@ python -m opsd.summarize RUN/*/round*/eval   # or per directory
 ```
 
 Knobs (environment): `RUN`, `GPUS`, `ACTORS_PER_GPU`, `PER_TASK`, `STAGE0_STEPS` (5000),
-`ROUNDS` (3), `ROUND_STEPS` (2000), `BATCH` (64), `GROUP_SIZE` (8), `TRAIN_INIT_IDS`,
-`EVAL_INIT_IDS`, `TRAIN_EXTRA` (passed to `opsd.train`, e.g. `--lambda-distill 0.5`).
+`ROUNDS` (3), `ROUND_STEPS` (2000), `BATCH` (64), `GROUP_SIZE` (8), `TRAIN_INIT_IDS` (0-9),
+`EVAL_INIT_IDS` (0-49), `TRAIN_EXTRA` (passed to `opsd.train`, e.g. `--lambda-distill 0.5`).
 
 LIBERO-plus: install LIBERO-plus into the actor venv in place of LIBERO and run
 `with_servers.sh CKPT opsd.collect --eval --suites ...`; every task is tried once per
@@ -127,5 +129,10 @@ initial state it ships.
 * Nothing here has run yet. `tests/opsd/test_store_reference.py` (numpy) passes;
   `tests/opsd/test_flow.py` checks `velocity`/`sample_with_path` against openpi's
   `forward`/`sample_actions` on a small model and must be run in the openpi venv.
+* Storage: two 224x224 frames per query, ~15 MB per episode, ~50 GB per round at the
+  defaults. All 50 starts per task would be ~240 GB per round.
+* Demonstration windows are built in `DemoDataset`, not with LeRobot's `delta_timestamps`:
+  the LeRobot revision openpi pins indexes a subset's episode bounds with the global episode
+  index (`lerobot_dataset.py` `_get_query_indices`), which breaks any `episodes=` subset.
 * Throughput: one policy query per actor at a time, one server per GPU, no request batching.
   If the servers saturate, raise `GPUS` or add batching to `opsd/serve.py`.

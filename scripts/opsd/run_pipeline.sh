@@ -23,7 +23,8 @@ STAGE0_STEPS=${STAGE0_STEPS:-5000}
 ROUND_STEPS=${ROUND_STEPS:-2000}
 BATCH=${BATCH:-64}
 GROUP_SIZE=${GROUP_SIZE:-8}
-TRAIN_INIT_IDS=${TRAIN_INIT_IDS:-0-49}  # starts used for rollouts
+TRAIN_INIT_IDS=${TRAIN_INIT_IDS:-0-9}   # starts used for rollouts: 40 tasks x 10 x GROUP_SIZE 8 = 3200
+                                        # episodes/round, ~50 GB (two 224 frames per query)
 EVAL_INIT_IDS=${EVAL_INIT_IDS:-0-49}    # the official protocol evaluates all 50
 SUITES=${SUITES:-"libero_spatial libero_object libero_goal libero_10"}
 TRAIN_EXTRA=${TRAIN_EXTRA:-}

@@ -12,8 +12,8 @@ Sources:
 ``DemoDataset``      few-shot demonstrations, FM, reference = the demo's own future frame
                      (hindsight), switched on with probability ``1 - ref_dropout``. This is
                      what teaches the teacher channel.
-``SuccessDataset``   the student's successful rollouts, FM on the chunk it sampled, hindsight
-                     reference with the same dropout. (rejection-sampling / RFT data)
+``SuccessDataset``   the student's successful rollouts, FM on the actions it executed,
+                     hindsight reference with the same dropout. (rejection-sampling / RFT data)
 ``DistillDataset``   states the student visited, at the flow states it visited; the reference
                      is a successful trajectory of the same task (``reference.py``), shown only
                      to the teacher.
@@ -28,7 +28,7 @@ from typing import Sequence
 import numpy as np
 import torch
 
-from opsd.inputs import ACTION_DIM_REAL, input_transform, norm_stats_digest
+from opsd.inputs import input_transform, norm_stats_digest
 from opsd.reference import ReferenceLibrary, hindsight_index
 from opsd.store import StoredEpisode
 
@@ -49,14 +49,6 @@ def _finalize(model_input: dict, *, kind: int, horizon: int, action_dim: int, ac
     out["x_t"] = zeros if x_t is None else np.asarray(x_t, dtype=np.float32)
     out["t"] = np.float32(t)
     return out
-
-
-def _model_space_chunk(chunk: np.ndarray, horizon: int, action_dim: int) -> np.ndarray:
-    """A sampled chunk as an FM target: the padded channels are zero in every demo target, so
-    they are zero here too rather than whatever the sampler left in them."""
-    target = np.zeros((horizon, action_dim), dtype=np.float32)
-    target[:, :ACTION_DIM_REAL] = np.asarray(chunk, dtype=np.float32)[:horizon, :ACTION_DIM_REAL]
-    return target
 
 
 # ----------------------------------------------------------------------------- demonstrations
@@ -92,39 +84,55 @@ def load_demo_selection(path: str | Path) -> list[int]:
 
 
 class DemoDataset(torch.utils.data.Dataset):
+    """Frames of the selected demonstrations, with openpi's action window and a hindsight frame.
+
+    The windows are built here rather than with LeRobot's ``delta_timestamps``: in the LeRobot
+    revision openpi pins (0cf8648), ``_get_query_indices`` indexes the *subset's*
+    ``episode_data_index`` with the *global* episode index, so any ``episodes=`` subset gets
+    wrong (or out-of-range) windows. Same semantics as openpi otherwise: the action chunk is the
+    next ``H`` actions, clamped to the last one at the episode end.
+    """
+
     def __init__(self, repo_id: str, episodes: Sequence[int], model_cfg, norm_stats, *,
                  ref_offsets: Sequence[int], ref_dropout: float):
         from lerobot.common.datasets.lerobot_dataset import LeRobotDataset, LeRobotDatasetMetadata
 
         meta = LeRobotDatasetMetadata(repo_id)
-        self.offsets = [0, *[int(o) for o in ref_offsets]]
-        horizon = model_cfg.action_horizon
-        self.dataset = LeRobotDataset(repo_id, episodes=list(episodes), delta_timestamps={
-            "actions": [t / meta.fps for t in range(horizon)],
-            # frame 0 is the current view; the rest are hindsight candidates (clamped at the end
-            # of the episode by LeRobot, i.e. the goal frame).
-            "image": [o / meta.fps for o in self.offsets],
-        })
+        self.offsets = [int(o) for o in ref_offsets]
+        self.horizon, self.action_dim = model_cfg.action_horizon, model_cfg.action_dim
+        self.dataset = LeRobotDataset(repo_id, episodes=sorted(int(e) for e in episodes))
+        columns = self.dataset.hf_dataset.with_format("numpy")
+        self.actions = np.stack(columns["actions"]).astype(np.float32)
+        episode_index = np.asarray(columns["episode_index"]).reshape(-1)
+        # Episode bounds from the rows themselves, so they cannot disagree with the row order.
+        change = np.flatnonzero(np.diff(episode_index)) + 1
+        starts = np.concatenate([[0], change])
+        ends = np.concatenate([change, [len(episode_index)]])
+        if len(starts) != len(set(episode_index.tolist())):
+            raise ValueError("demonstration rows are not grouped by episode")
+        self.end_of_row = np.repeat(ends, ends - starts)
         self.tasks = meta.tasks
         self.transform = input_transform(model_cfg, norm_stats)
         self.ref_dropout = float(ref_dropout)
-        self.horizon, self.action_dim = horizon, model_cfg.action_dim
 
     def __len__(self) -> int:
         return len(self.dataset)
 
     def __getitem__(self, index: int) -> dict:
         rng = _rng(index)
-        item = self.dataset[int(index)]
-        frames = np.asarray(item["image"])  # (1 + len(offsets), C, H, W) float in [0, 1]
-        choice = int(rng.integers(1, len(self.offsets)))
+        index = int(index)
+        last = int(self.end_of_row[index]) - 1
+        item = self.dataset[index]
+        window = np.minimum(np.arange(index, index + self.horizon), last)
+        offset = self.offsets[int(rng.integers(len(self.offsets)))]
+        reference = self.dataset[min(index + offset, last)]["image"]  # past the end: the goal frame
         sample = {
-            "observation/image": frames[0],
+            "observation/image": np.asarray(item["image"]),
             "observation/wrist_image": np.asarray(item["wrist_image"]),
             "observation/state": np.asarray(item["state"]),
-            "observation/reference": frames[choice],
+            "observation/reference": np.asarray(reference),
             "observation/reference_on": bool(rng.random() >= self.ref_dropout),
-            "actions": np.asarray(item["actions"]),
+            "actions": self.actions[window],
             "prompt": self.tasks[int(item["task_index"])],
         }
         model_input = self.transform(sample)
@@ -163,12 +171,25 @@ class _RolloutBase(torch.utils.data.Dataset):
 
 
 class SuccessDataset(_RolloutBase):
-    """FM on the chunks of successful student rollouts (every query of every success)."""
+    """FM on successful student rollouts, every query of every success.
+
+    The target is what the robot actually executed from that query on (the next ``H`` raw
+    actions, across consecutive queries, clamped at the end), i.e. the part of the behaviour
+    the success certifies, normalised by the same transform as a demonstration's actions.
+    The sampled chunk's unexecuted tail (with replan 5, half of it) is never a target.
+    """
 
     def __init__(self, episodes, model_cfg, norm_stats, *, ref_offsets: Sequence[int], ref_dropout: float):
-        super().__init__([e for e in episodes if e.success], model_cfg, norm_stats)
+        super().__init__([e for e in episodes if e.success and e.has("executed")], model_cfg, norm_stats)
         self.ref_offsets, self.ref_dropout = [int(o) for o in ref_offsets], float(ref_dropout)
         self.rows = [(i, d) for i, e in enumerate(self.episodes) for d in range(e.length)]
+
+    def _executed_window(self, episode: StoredEpisode, d: int) -> np.ndarray:
+        executed = np.asarray(episode["executed"][d:])  # (queries left, replan, 7)
+        flat = executed.reshape(-1, executed.shape[-1])[: self.horizon]
+        if len(flat) < self.horizon:
+            flat = np.concatenate([flat, np.repeat(flat[-1:], self.horizon - len(flat), axis=0)])
+        return flat.astype(np.float32)
 
     def __getitem__(self, index: int) -> dict:
         rng = _rng(index)
@@ -178,9 +199,10 @@ class SuccessDataset(_RolloutBase):
         offset = self.ref_offsets[int(rng.integers(len(self.ref_offsets)))]
         sample["observation/reference"] = np.asarray(episode["base"][hindsight_index(episode["step"], d, offset)])
         sample["observation/reference_on"] = bool(rng.random() >= self.ref_dropout)
+        sample["actions"] = self._executed_window(episode, d)
         model_input = self.transform(sample)
-        target = _model_space_chunk(episode["chunk"][d], self.horizon, self.action_dim)
-        return _finalize(model_input, kind=FM, horizon=self.horizon, action_dim=self.action_dim, actions=target)
+        return _finalize(model_input, kind=FM, horizon=self.horizon, action_dim=self.action_dim,
+                         actions=model_input["actions"])
 
 
 class DistillDataset(_RolloutBase):
@@ -204,19 +226,22 @@ class DistillDataset(_RolloutBase):
         rng = np.random.default_rng(seed)
         self.tiers = defaultdict(int)
         for i, episode in enumerate(self.episodes):
-            for d in range(episode.length):
-                if ref_mode == "none":
-                    self.rows.append((i, d, None, -1))
-                    continue
-                found = library.lookup(str(episode.meta["prompt"]), np.asarray(episode["state"][d]),
-                                       int(episode["step"][d]), ref_offset, rng, mode=ref_mode,
-                                       group=episode.meta.get("group"), exclude_key=episode.key)
-                if found is None:
-                    self.tiers["missing"] += 1
-                    continue
-                _, ref_key, ref_index, tier = found
-                self.tiers[tier] += 1
-                self.rows.append((i, d, ref_key, ref_index))
+            rows = range(episode.length)
+            if ref_mode == "none":
+                self.rows += [(i, d, None, -1) for d in rows]
+                continue
+            # One reference trajectory per episode (the teacher sees one solution, as in
+            # ``OnlineReference``); the frame within it follows the student's state.
+            reference, tier = library.choose(str(episode.meta["prompt"]), rng, mode=ref_mode,
+                                             group=episode.meta.get("group"), exclude_key=episode.key)
+            if reference is None:
+                self.tiers["missing"] += episode.length
+                continue
+            self.tiers[tier] += episode.length
+            states, steps = np.asarray(episode["state"]), np.asarray(episode["step"])
+            for d in rows:
+                index = library.frame_index(reference, states[d], int(steps[d]), ref_offset, mode=ref_mode)
+                self.rows.append((i, d, reference.key, index))
         for episodes_ in library.by_prompt.values():
             for reference in episodes_:
                 self.references[reference.key] = reference
