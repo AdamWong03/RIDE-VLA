@@ -1,0 +1,21 @@
+[project]
+name = "opsd"
+version = "0.1.0"
+description = "On-policy self-distillation for pi0.5 on openpi (LIBERO)"
+readme = "README.md"
+requires-python = ">=3.11"
+# Runtime dependencies (torch, jax, openpi, lerobot) live in openpi's own venv, created by
+# scripts/opsd/setup.sh. This file only describes the CPU-side tooling.
+dependencies = []
+
+[dependency-groups]
+dev = ["numpy>=1.26", "pytest>=8.3", "ruff>=0.8"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# the test package is tests/opsd, so without this pytest would resolve `import opsd` to it
+pythonpath = ["."]
