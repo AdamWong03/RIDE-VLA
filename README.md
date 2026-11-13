@@ -140,6 +140,100 @@ which is harmless (the claim list keeps the card busy) but does not make evaluat
 time, which is also roughly what the simulators need for 32 actors, so eight A100s with
 `ACTORS_PER_GPU=4` is balanced.
 
+## Results
+
+One full run of the protocol in `docs/OPSD.md` §2-3, on eight A100-80G. Stage 0 is
+`pi05_base` -> 3000-step few-shot SFT on 40 demonstrations (1 per task), batch 64, `--precision
+amp`. Every arm then starts from that checkpoint, shares the same 480 round-1 rollouts
+(`TRAIN_INIT_IDS=0-2`, `GROUP_SIZE=8`, two suites) and trains 2 x 2000 steps.
+
+Stage 0, `libero_spatial` against fine-tuning steps -- it saturates at 2000:
+
+| steps | 221 | 1000 | 2000 | 3000 |
+|---|---|---|---|---|
+| success | 25% | 54% | 67% | 67% |
+
+Stage 0 across the four suites, 100 episodes each (10 tasks x 10 initial states):
+
+| libero_spatial | libero_object | libero_goal | libero_10 | mean |
+|---|---|---|---|---|
+| 67% | 71% | 63% | 33% | **58.5%** |
+
+Then two rounds of each arm, 200 episodes per evaluation (2 suites x 10 tasks x 10 initial
+states). The last column is the paired difference against Stage 0 over the 20 task cells --
+the honest error bar, since episodes of one task are correlated (the naive standard error over
+200 episodes is 3x too small):
+
+| arm | round | libero_spatial | libero_10 | mean | vs Stage 0 |
+|---|---|---|---|---|---|
+| -- (Stage 0) | 0 | 67% | 33% | 50.0% | -- |
+| `sft` | 1 | 52% | 29% | 40.5% | -9.5% +- 7.1 |
+| `sft` | 2 | 73% | 34% | 53.5% | +3.5% +- 7.6 |
+| `opsd` | 1 | 44% | 30% | 37.0% | -13.0% +- 5.8 |
+| `opsd` | 2 | 37% | 22% | 29.5% | **-20.5% +- 5.3** |
+
+`opsd` minus `sft` in round 2 is **-24.0% +- 7.3** (t = -3.3). So on this budget the method
+*hurts*: more training is neutral, and adding successes plus the privileged-reference
+distillation is reliably worse, worsening with each round.
+
+The audit that followed found no deviation from `docs/OPSD.md` (student mask off / teacher on,
+frozen snapshot teacher, distillation at the recorded flow states, 7 real action channels).
+What does not hold is the reference's informativeness. Measured over the 28,728 distillation
+rows of round 1, the distance between the student's state and the frame the teacher is shown,
+in the units `opsd/reference.py` itself defines (5 cm of end-effector, 1 cm of gripper, 100
+env steps):
+
+| p10 | p25 | p50 | p75 | p90 | share < 1 | share >= 5 |
+|---|---|---|---|---|---|---|
+| 1.51 | 2.41 | 3.57 | 4.89 | 7.01 | 4.0% | 23.5% |
+
+The median row is ~18 cm away from the frame the teacher sees, and a fixed `offset=20` clipped
+at the end of short reference trajectories (`index_after` returns the goal frame) is a large
+part of it. A teacher conditioned on another part of the task predicts a velocity field that is
+not the student's, which is consistent with the distillation term being 4x the FM term
+(0.042 vs 0.010) and with `opsd`'s own FM term rising from 0.004 (`sft`) to 0.010-0.012.
+
+### Does the policy use the reference channel at all?
+
+A negative answer would explain why distillation cannot help. Evaluating the **same** checkpoint
+(`sft` round 1) on the same 200 episodes, with the server allowed to see the reference frame it
+was trained with (`opsd.collect --mode teacher`):
+
+| reference shown to the policy | libero_spatial | libero_10 | mean |
+|---|---|---|---|
+| none -- the deployment protocol | 52% | 29% | 40.5% |
+| matched (a success of the same task) | 52% | 23% | 37.5% |
+| wrong task (a success of another task) | 53% | 27% | 40.0% |
+
+The three agree within noise: the policy does not use the channel at inference, and the
+reference's *content* does not matter either -- which also rules out the failure mode
+arXiv 2608.09228 warns about, for the trivial reason that there is no gain to mis-attribute. A
+frame that sits a median 3.6 units away from the student's state (previous table) is not
+informative enough to be used, which is consistent with the distillation term being 4x the FM
+term and with `opsd`'s FM error rising.
+
+### Gate 1: mid-episode restore is not deterministic
+
+`opsd.rescue_probe` asks whether the reference-conditioned teacher rescues states the student
+failed from, which is only meaningful if restoring the simulator mid-episode replays exactly.
+`opsd.check_restore` replays 20 recorded episodes from a saved `sim.get_state()` and compares:
+
+| end-effector error (m) | gripper error (m) |
+|---|---|
+| median 0.046, p90 0.070, max 0.071 | median 0.028, max 0.036 |
+
+Every one of the 20 replays exceeds the 5 mm tolerance, so `scripts/opsd/gate.sh` stops there
+and the probe was not run: the restore does not carry the rest of the simulator state
+(controller targets, warm-start caches), and until it does, a counterfactual episode has to
+start from the episode's beginning rather than from a recorded state.
+
+Step time on eight A100s: **1.02 s** (`sft`), **1.22 s** (`opsd`), i.e. ~1.4 PFLOPS. Getting
+there needed one fix worth remembering: the camera-slot trimming that serving does must be
+**off** during training, otherwise `len(images)` varies with the batch's masks, dynamo's guards
+fail and every step recompiles the 3B graph -- 43-93 s/step. `flow.set_mask_trimming` does
+that, and `metrics.jsonl` reports `data_s` / `compute_s` / `wall_s` per step so the three
+phases stay distinguishable.
+
 ## Tests
 
 ```bash
