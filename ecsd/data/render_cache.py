@@ -1,0 +1,482 @@
+"""Build the offline cache of same-state re-render pairs (docs/ECSD.md §2, §6).
+
+One stored episode is a whole demonstration re-imaged from its own recorded MuJoCo states: a
+*clean* branch (the renderer with nothing applied) and ``K`` *perturbed* branches (camera,
+lighting or background), always through the same `~ecsd.data.render.LiberoSceneRenderer` at the
+same state. That is what makes a pair share one physical state and one action chunk: the two
+observations are two *renderings* of one simulator state, not two frames of a video.
+
+Why the clean branch is a render and not the recorded LeRobot frame: a re-render at the
+*original* camera pose differs from the recorded frame by MAE 3.34-4.22, which is 30-50% of a
+mild camera perturbation (§3.2). Mixing a recorded clean branch with a rendered perturbed one
+puts that gap inside the pair, so both branches come from the same renderer.
+
+Per task, the inputs are:
+
+* LeRobot episodes and HDF5 demos paired by frame count
+  (:func:`ecsd.data.index.pair_demos_with_episodes`) -- the HDF5 copy and the copy the videos
+  were rendered from disagree on a handful of episode lengths, and pairing by index would be
+  right for most episodes and silently wrong for the rest;
+* ``states[t]``, the flattened MuJoCo state of frame ``t`` (:func:`ecsd.data.index.read_states`,
+  :func:`ecsd.data.index.resolve_state_window`);
+* the demo's recorded ``obs/ee_states`` + ``obs/gripper_states`` and ``actions``, which are the
+  raw simulator-space arrays the policy's state vector and action labels are built from
+  (``ecsd.data.space`` converts them to the dataset space at read time, not here).
+
+One variant is one perturbation applied to every frame of the episode, because the stored
+layout carries one category per variant (``var<k>_cat``): ``var<k>_img_<camera>`` is
+``(T, H, W, 3)``. The perturbation for a sample is chosen per access by
+`ecsd.data.pairset.PairedDataset`, not here.
+
+What is written is exactly what `ecsd.data.cache.write_episode` writes and
+`~ecsd.data.cache.read_episode` reads, so the training process needs numpy and PIL only: no
+simulator, no EGL, no torch (§4.3).
+
+Runs where LIBERO and EGL are installed::
+
+    MUJOCO_GL=egl python render_cache.py \\
+        --lerobot-root "$DATA_ROOT/libero_goal_no_noops_1.0.0_lerobot" \\
+        --hdf5-root    "$LIBERO_HOME/libero/libero/datasets" \\
+        --suite        libero_goal_no_noops_1.0.0_lerobot \\
+        --out          "$CACHE/libero_goal_pairs_v1" --variants 4 --seed 0
+
+``--suite`` is the LeRobot dataset directory name, because that is what
+:mod:`ecsd.data.index` derives the HDF5 file, the per-task demo directory and the bddl suite
+name from.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import logging
+import os
+from collections import Counter
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+
+from ecsd.data.cache import write_episode
+from ecsd.data.index import (
+    HDF5_DEMO_GROUP,
+    LeRobotEpisode,
+    episodes_for_task,
+    list_demos,
+    pair_demos_with_episodes,
+    read_env_args,
+    read_lerobot_episodes,
+    read_states,
+    resolve_hdf5_path,
+    resolve_state_window,
+    task_from_hdf5_path,
+)
+from ecsd.data.pairs import PairedExample, PairedPerturbationSampler
+from ecsd.data.render import LiberoSceneRenderer
+from ecsd.data.space import ACTION_LAYOUT, STATE_LAYOUT
+
+LOG = logging.getLogger(__name__)
+
+#: ``source`` field of every stored episode: how the frames were produced.
+SOURCE = "same_state_render"
+
+#: Name of the yield report written next to the episodes.
+MANIFEST = "manifest.json"
+
+#: A stored variant is a MuJoCo re-render of the same state, so only the render categories can
+#: be built offline. The shares are the declared ones from docs/ECSD.md §2 (camera .50,
+#: lighting .12, background .10); the sampler renormalises them over the categories a re-render
+#: worker can actually build, and reports the declared sum it was given.
+RENDER_SHARES = {"camera": 0.50, "lighting": 0.12, "background": 0.10}
+
+#: HDF5 observation arrays the recorded 8-wide proprioception is made of: end-effector pose and
+#: the two finger positions (``ecsd.data.space.STATE_LAYOUT``).
+PROPRIO_OBS = ("ee_states", "gripper_states")
+
+
+@dataclass
+class SameStateEpisode:
+    """One episode as `ecsd.data.cache.write_episode` expects it.
+
+    The attribute names are the ones ``write_episode`` reads, so the fields double as the
+    record of what a stored episode is.
+    """
+
+    suite: str
+    task: str
+    source: str
+    seed: int
+    proprio: np.ndarray
+    actions: np.ndarray
+    images: dict[str, np.ndarray] = field(default_factory=dict)
+    perturbed_variants: list[dict] = field(default_factory=list)
+
+
+# ---------------------------------------------------------------- HDF5 arrays
+def read_demo_proprio(hdf5: Path, demo: str) -> np.ndarray:
+    """``(T, 8)`` simulator-space proprioception: end-effector pose + two finger positions."""
+    import h5py
+
+    arrays = []
+    with h5py.File(hdf5, "r") as handle:
+        for key in PROPRIO_OBS:
+            path = f"{HDF5_DEMO_GROUP}/{demo}/obs/{key}"
+            if path not in handle:
+                raise ValueError(f"{hdf5}::{path} missing; cannot build the state vector")
+            arrays.append(np.asarray(handle[path][()], dtype=np.float64))
+    proprio = np.concatenate(arrays, axis=1)
+    if proprio.shape[1] != len(STATE_LAYOUT):
+        raise ValueError(
+            f"{hdf5}::{demo}: {'+'.join(PROPRIO_OBS)} is {proprio.shape[1]}-wide, "
+            f"expected {len(STATE_LAYOUT)} ({STATE_LAYOUT})"
+        )
+    return proprio
+
+
+def read_demo_actions(hdf5: Path, demo: str) -> np.ndarray:
+    """``(T, 7)`` OSC command the demonstration sent, in simulator space."""
+    import h5py
+
+    with h5py.File(hdf5, "r") as handle:
+        path = f"{HDF5_DEMO_GROUP}/{demo}/actions"
+        if path not in handle:
+            raise ValueError(f"{hdf5}::{path} missing; a pair needs an action chunk")
+        actions = np.asarray(handle[path][()], dtype=np.float64)
+    if actions.shape[1] != len(ACTION_LAYOUT):
+        raise ValueError(
+            f"{hdf5}::{demo}/actions is {actions.shape[1]}-wide, expected {len(ACTION_LAYOUT)}"
+        )
+    return actions
+
+
+# ------------------------------------------------------------------- the env
+def resolve_bddl_file(hdf5: Path) -> Path:
+    """The bddl task file this demo was recorded from, as recorded in the file itself.
+
+    Two spellings exist and both are the same path relative to LIBERO's package root:
+    ``model_file`` (LIBERO's ``create_dataset.py``) and ``bddl_file`` (the regenerated no-noops
+    files, which prefix it with the internal ``chiliocosm/`` submodule name instead).
+    """
+    env = read_env_args(hdf5)
+    recorded = env.get("model_file") or env.get("bddl_file")
+    if not recorded:
+        raise ValueError(f"{hdf5} records neither model_file nor bddl_file in env_args: cannot open its scene")
+    path = Path(recorded)
+    if path.is_absolute():
+        candidates = [path]
+    else:
+        libero_home = os.environ.get("LIBERO_HOME")
+        if libero_home is None:
+            raise ValueError(
+                f"{hdf5} records a relative scene {recorded!r}; set LIBERO_HOME to resolve it")
+        root = Path(libero_home) / "libero" / "libero"
+        candidates = [root / path, root / Path(*path.parts[1:])]
+        # The recorded name comes from the LIBERO version the demos were generated with; the local
+        # install may spell the same task differently (`open the middle layer of the drawer` vs
+        # `open the middle drawer of the cabinet`). The file's own name is the task, and the suite
+        # is its directory, so the local install can serve the same task under its own spelling.
+        # The file's own name is the task and its directory is the suite, so the local install can
+        # serve the same task under its own spelling -- with or without a scene prefix
+        # (`LIVING_ROOM_SCENE5_...`), and possibly under a different suite name (`libero_100` there,
+        # `libero_10` here).
+        suite = hdf5.parent.name.removesuffix("_no_noops")
+        stem = task_from_hdf5_path(hdf5).replace(" ", "_")
+        candidates.append(root / "bddl_files" / suite / f"{stem}.bddl")
+        candidates.extend(sorted((root / "bddl_files" / suite).glob(f"*_{stem}.bddl")))
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate
+    raise FileNotFoundError(
+        f"{hdf5} records {recorded!r}, but {', '.join(str(candidate) for candidate in candidates)} missing")
+
+
+def build_env(bddl_file: Path, resolution: int):
+    """One offline-render LIBERO env, sized to the training resolution."""
+    from libero.libero.envs import OffScreenRenderEnv
+
+    env = OffScreenRenderEnv(bddl_file_name=str(bddl_file),
+                             camera_heights=int(resolution),
+                             camera_widths=int(resolution))
+    env.reset()
+    return env
+
+
+def build_renderer(env) -> LiberoSceneRenderer:
+    """The renderer for one task's scene, with the task's own objects protected."""
+    objects = [obj.name for obj in env.env.objects]
+    return LiberoSceneRenderer(env, protected_objects=objects)
+
+
+# --------------------------------------------------------------- the episode
+def draw_perturbations(sampler: PairedPerturbationSampler, count: int, task: str) -> list[PairedExample]:
+    """``count`` re-render requests, drawn with ``renderer=True``.
+
+    The sampler is configured with the render categories only, so a draw that does not ask for a
+    re-render means the taxonomy changed under the cache; that is raised where it happens rather
+    than served as an image-domain variant of a render pair.
+    """
+    requests = []
+    for _ in range(count):
+        example = sampler.sample([], task, renderer=True)
+        if not example.needs_render:
+            raise RuntimeError(
+                f"perturbation category {example.category!r} is not a re-render; this cache "
+                f"stores renders only (shares: {sorted(RENDER_SHARES)})"
+            )
+        requests.append(example)
+    return requests
+
+
+def render_episode(
+    *,
+    renderer: LiberoSceneRenderer,
+    sampler: PairedPerturbationSampler,
+    suite: str,
+    task: str,
+    seed: int,
+    states: np.ndarray,
+    proprio: np.ndarray,
+    actions: np.ndarray,
+    variants: int,
+) -> SameStateEpisode:
+    """Render the clean branch and ``variants`` perturbed branches of every frame of one demo.
+
+    Every frame is rendered, so the stored episode is the whole demonstration; a reader may
+    start an action chunk at ``t`` only while ``t + horizon <= len(proprio)`` (see
+    `ecsd.data.pairset.PairedDataset`).
+    """
+    if len(proprio) != len(states) or len(actions) != len(states):
+        raise ValueError(
+            f"{task}: {len(states)} states, {len(proprio)} proprio rows, {len(actions)} actions; "
+            "the frame <-> state mapping does not hold for this demo"
+        )
+    window = resolve_state_window(states, range(len(states)), 0)
+    if window is None:
+        raise ValueError(f"{task}: states do not cover frames 0..{len(states) - 1}")
+    examples = draw_perturbations(sampler, variants, task)
+    cameras = [f"{name}_image" for name in renderer.camera_keys]
+
+    clean: dict[str, list[np.ndarray]] = {camera: [] for camera in cameras}
+    perturbed: list[dict[str, list[np.ndarray]]] = [
+        {camera: [] for camera in cameras} for _ in examples
+    ]
+    for state in window:
+        rendered = renderer.render(state)
+        missing = [camera for camera in cameras if camera not in rendered]
+        if missing:
+            raise KeyError(f"{task}: the scene rendered no {missing}; got {sorted(rendered)}")
+        for camera in cameras:
+            clean[camera].append(rendered[camera])
+        for position, example in enumerate(examples):
+            renderer.apply(example.render)
+            changed = renderer.render(state)
+            renderer.restore()
+            for camera in cameras:
+                perturbed[position][camera].append(changed[camera])
+    return SameStateEpisode(
+        suite=suite,
+        task=task,
+        source=SOURCE,
+        seed=seed,
+        proprio=np.asarray(proprio, dtype=np.float64),
+        actions=np.asarray(actions, dtype=np.float64),
+        images={camera: np.stack(clean[camera]) for camera in cameras},
+        perturbed_variants=[
+            {
+                "images": {camera: np.stack(perturbed[position][camera]) for camera in cameras},
+                "perturbation": {
+                    "category": example.category,
+                    "severity": example.severity,
+                    "parameters": example.render.parameters,
+                    "applied": list(example.applied),
+                },
+            }
+            for position, example in enumerate(examples)
+        ],
+    )
+
+
+# --------------------------------------------------------------- the builder
+def category_counts(episode: SameStateEpisode) -> Counter[str]:
+    return Counter(variant["perturbation"]["category"] for variant in episode.perturbed_variants)
+
+
+def build_task(
+    *,
+    out: Path,
+    hdf5_root: Path,
+    suite: str,
+    task: str,
+    episodes: Sequence[LeRobotEpisode],
+    horizon: int,
+    variants: int,
+    resolution: int,
+    seed: int,
+    sampler: PairedPerturbationSampler,
+) -> dict[str, Any]:
+    """Render every paired episode of one task and return its yield report."""
+    hdf5 = resolve_hdf5_path(hdf5_root, suite, task)
+    demos = list_demos(hdf5)
+    demo_states = {demo: read_states(hdf5, demo) for demo in demos}
+    task_episodes = episodes_for_task(episodes, task)
+    if not task_episodes:
+        raise ValueError(f"no LeRobot episode carries the task {task!r}")
+    pairs, unmatched_demos, unmatched_episodes = pair_demos_with_episodes(
+        {demo: len(states) for demo, states in demo_states.items()}, task_episodes
+    )
+    LOG.info("[%s] %d demo(s), %d episode(s), %d paired", task, len(demos), len(task_episodes), len(pairs))
+
+    kept: list[str] = []
+    frames = 0
+    counts: Counter[str] = Counter()
+    env = build_env(resolve_bddl_file(hdf5), resolution)
+    try:
+        renderer = build_renderer(env)
+        LOG.info("[%s] renderer %s", task, renderer.describe())
+        for demo, lerobot_episode in pairs:
+            states = demo_states[demo]
+            if len(states) < horizon:
+                raise ValueError(
+                    f"{task}: demo {demo} has {len(states)} frames, fewer than one {horizon}-action chunk"
+                )
+            episode = render_episode(
+                renderer=renderer,
+                sampler=sampler,
+                suite=suite,
+                task=task,
+                seed=seed,
+                states=states,
+                proprio=read_demo_proprio(hdf5, demo),
+                actions=read_demo_actions(hdf5, demo),
+                variants=variants,
+            )
+            path = write_episode(out, episode, lerobot_episode.episode_index)
+            kept.append(path.name)
+            frames += len(episode.proprio)
+            counts.update(category_counts(episode))
+            LOG.info(
+                "[%s] episode %d (%s): %d frames x %d variant(s) -> %s",
+                task, lerobot_episode.episode_index, demo, len(episode.proprio), variants, path.name,
+            )
+    finally:
+        env.close()
+
+    return {
+        "task": task,
+        "hdf5": str(hdf5),
+        "demos": len(demos),
+        "episodes": len(task_episodes),
+        "paired": len(pairs),
+        "episodes_kept": len(kept),
+        "frames": frames,
+        "variants": variants,
+        "by_category": dict(sorted(counts.items())),
+        "files": kept,
+        "unmatched_demos": unmatched_demos,
+        "unmatched_episodes": unmatched_episodes,
+    }
+
+
+def prepare_out(out: Path, overwrite: bool) -> None:
+    """Clear a previous build, or refuse to mix two of them."""
+    out = Path(out)
+    existing = sorted(out.glob("*.npz")) if out.is_dir() else []
+    if existing and not overwrite:
+        raise FileExistsError(f"{out} already holds {len(existing)} episode(s); pass --overwrite to rebuild")
+    for path in existing:
+        path.unlink()
+    manifest = out / MANIFEST
+    if manifest.is_file():
+        manifest.unlink()
+    out.mkdir(parents=True, exist_ok=True)
+
+
+def write_manifest(out: Path, manifest: dict[str, Any]) -> Path:
+    path = Path(out) / MANIFEST
+    path.write_text(json.dumps(manifest, indent=2, sort_keys=True))
+    return path
+
+
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    parser.add_argument("--lerobot-root", type=Path, required=True,
+                        help="the suite's LeRobot dataset directory (videos + meta/episodes.jsonl)")
+    parser.add_argument("--hdf5-root", type=Path, required=True,
+                        help="dir with <suite>.hdf5 or <suite>/<task>_demo.hdf5")
+    parser.add_argument("--suite", required=True,
+                        help="LeRobot dataset directory name, e.g. libero_goal_no_noops_1.0.0_lerobot")
+    parser.add_argument("--out", type=Path, required=True, help="directory for the .npz episodes")
+    parser.add_argument("--variants", type=int, required=True, help="perturbed branches per frame (K)")
+    parser.add_argument("--resolution", type=int, default=224, help="render resolution, square")
+    parser.add_argument("--horizon", type=int, default=8, help="action-chunk length a pair will be read with")
+    parser.add_argument("--seed", type=int, default=0, help="perturbation seed")
+    parser.add_argument("--tasks", default=None,
+                        help="comma-separated task strings to build; default: every task in the suite")
+    parser.add_argument("--overwrite", action="store_true", help="rebuild over an existing --out")
+    return parser.parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = parse_args(argv)
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    if args.variants < 1:
+        raise ValueError(f"--variants must be >= 1, got {args.variants}: a cache with no perturbed branch is no pair")
+    prepare_out(args.out, args.overwrite)
+
+    sampler = PairedPerturbationSampler({"category_probs": RENDER_SHARES}, seed=args.seed)
+    manifest: dict[str, Any] = {
+        "suite": args.suite,
+        "lerobot_root": str(args.lerobot_root),
+        "hdf5_root": str(args.hdf5_root),
+        "out": str(args.out),
+        "source": SOURCE,
+        "resolution": args.resolution,
+        "horizon": args.horizon,
+        "variants": args.variants,
+        "seed": args.seed,
+        "perturbation_seed": sampler.seed,
+        "category_shares": dict(sampler.category_probs),
+        "tasks": {},
+        "totals": {"episodes_kept": 0, "frames": 0, "by_category": {}},
+    }
+    lerobot_episodes = read_lerobot_episodes(args.lerobot_root)
+    tasks = sorted({task for episode in lerobot_episodes for task in episode.tasks})
+    if args.tasks:
+        wanted = [name.strip() for name in args.tasks.split(",") if name.strip()]
+        unknown = [name for name in wanted if name not in tasks]
+        if unknown:
+            raise ValueError(f"--tasks names not in {args.suite}: {unknown}; it holds {tasks[:4]}...")
+        tasks = wanted
+    for task in tasks:
+        report = build_task(
+            out=args.out,
+            hdf5_root=args.hdf5_root,
+            suite=args.suite,
+            task=task,
+            episodes=lerobot_episodes,
+            horizon=args.horizon,
+            variants=args.variants,
+            resolution=args.resolution,
+            seed=args.seed,
+            sampler=sampler,
+        )
+        manifest["tasks"][task] = report
+        totals = manifest["totals"]
+        totals["episodes_kept"] += report["episodes_kept"]
+        totals["frames"] += report["frames"]
+        for category, count in report["by_category"].items():
+            totals["by_category"][category] = totals["by_category"].get(category, 0) + count
+        write_manifest(args.out, manifest)
+
+    manifest["perturbation_stats"] = sampler.stats(renderer=True)
+    path = write_manifest(args.out, manifest)
+    LOG.info("wrote %d episode(s) over %d task(s) to %s (%s)",
+             manifest["totals"]["episodes_kept"], len(tasks), args.out, path.name)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

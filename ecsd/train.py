@@ -1,0 +1,529 @@
+"""The AEFD trainer: demonstration flow matching plus action-expert functional distillation.
+
+Method: docs/ECSD.md §1 (the objective), §4 (budget), §6 (interfaces), §8 (Gate C).
+
+    PYTHONPATH=$ECSD_REPO torchrun --nproc_per_node 8 train.py --init CKPT/ --norm-stats ASSETS/ \
+        --data CACHE/ --dataset-stats dataset_statistics.json --out RUN/ --steps 30000
+
+One step, one flow state per row and three decodes of it:
+
+* **student.** The student's VLM reads ``images_perturbed`` and its action expert returns
+  ``v_S = D_S(z_S, x_t, t)``, regressed toward ``u_t`` -- the demonstration loss, unchanged, and the
+  anchor of the run.
+* **teacher reference.** The EMA weights on ``images_clean`` return ``v_T = D_T(z_T, x_t, t)``,
+  under ``inference_mode``: a target, not a graph.
+* **AEFD.** The *teacher's* action expert decodes the *student's* prefix: ``v_cross = D_T(z_S, x_t,
+  t)``, and ``|v_cross - sg(v_T)|^2`` is the distillation term. The teacher's expert is frozen, so
+  the gradient of that term lands on the student's visual-language stack -- which is the whole
+  point: the term is defined by which representation differences the teacher's own decision
+  function can see (docs §1).
+
+Loss: ``L = L_FM + weight * L_AEFD``, the weight ramping 0 -> 0.2 over 1000 optimizer steps. The
+teacher's decay ramps 0.99 -> 0.9995 over the first 5000, one EMA update per completed optimizer
+step, and the teacher never sees a gradient.
+
+Cost: one student joint pass (with the prefix stack kept, which gradient checkpointing retains
+anyway), one teacher prefix pass, and two 8-token action-expert decodes. There is no action
+sampling anywhere on the training path -- no Euler loop, no noise seeds, no acceptance filter
+(docs §4.1).
+
+No fallbacks (§6): a batch without its paired view is the producer's bug and fails in
+``Inputs.observation``.
+"""
+from __future__ import annotations
+
+import argparse
+import contextlib
+import dataclasses
+import json
+import logging
+import math
+import os
+import shutil
+import time
+from pathlib import Path
+
+import numpy as np
+import safetensors.torch
+import torch
+import torch.distributed as dist
+from openpi.models_pytorch.pi0_pytorch import PI0Pytorch
+from torch import nn
+
+from ecsd.data.pairset import PairedDataset, collate
+from ecsd.data.space import DatasetSpace
+from ecsd.model import (
+    CLEAN,
+    PERTURBED,
+    Inputs,
+    PrefixNet,
+    VelocityNet,
+    build_model,
+    cross_velocity,
+    load_norm_stats,
+    model_config,
+    save_norm_stats,
+)
+
+log = logging.getLogger("ecsd.train")
+
+#: openpi's asset id for LIBERO; ``serve_policy.py`` looks for the norm stats under it
+ASSET_ID = "physical-intelligence/libero"
+#: the AEFD weight once the warmup is over
+AEFD_WEIGHT = 0.2
+AEFD_WARMUP = 1000
+EMA_START = 0.99
+EMA_END = 0.9995
+EMA_STEPS = 5000
+
+
+def parse_args(argv=None):
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--init", required=True, help="PyTorch checkpoint directory (model.safetensors)")
+    p.add_argument("--norm-stats", required=True, help="norm_stats.json or its directory")
+    p.add_argument("--data", required=True, help="episode cache with the same-state render variants")
+    p.add_argument("--dataset-stats", required=True,
+                   help="dataset_statistics.json: the q99/gripper block the chunks are normalised with")
+    p.add_argument("--out", required=True)
+    p.add_argument("--steps", type=int, required=True)
+    p.add_argument("--batch", type=int, default=32, help="global batch (§4.1: 8 GPUs x 4)")
+    # objective
+    p.add_argument("--aefd-weight", type=float, default=AEFD_WEIGHT,
+                   help="weight of L_AEFD, added to L_FM (docs §1)")
+    p.add_argument("--aefd-warmup", type=int, default=AEFD_WARMUP,
+                   help="optimizer steps to ramp the AEFD weight over")
+    p.add_argument("--ema", type=float, default=EMA_START, help="teacher decay at step 0")
+    p.add_argument("--ema-end", type=float, default=EMA_END, help="teacher decay from --ema-steps on")
+    p.add_argument("--ema-steps", type=int, default=EMA_STEPS, help="optimizer steps to ramp the decay over")
+    # optimisation (openpi pi05_libero: AdamW b2 0.95, wd 1e-10, clip 1.0, peak 5e-5)
+    p.add_argument("--lr", type=float, default=5e-5)
+    p.add_argument("--min-lr", type=float, default=5e-5, help="cosine floor; pi05_libero keeps it at peak")
+    p.add_argument("--warmup", type=int, default=500)
+    p.add_argument("--clip", type=float, default=1.0)
+    p.add_argument("--action-horizon", type=int, default=8,
+                   help="chunk length; §6/§7 fix one chunk at 8 actions, executed open-loop")
+    p.add_argument("--workers", type=int, default=6)
+    p.add_argument("--seed", type=int, default=42)
+    p.add_argument("--log-every", type=int, default=20)
+    p.add_argument("--save-every", type=int, default=0, help="0: only the final checkpoint")
+    # performance knobs (§4.4): compile once, keep the graph's shape set constant
+    p.add_argument("--compile", action=argparse.BooleanOptionalAction, default=True,
+                   help="torch.compile the student and the teacher's trunk: one graph each, compiled once")
+    p.add_argument("--grad-checkpoint", action=argparse.BooleanOptionalAction, default=True,
+                   help="activation checkpointing, decided once at startup (~30%% slower, much lower memory)")
+    p.add_argument("--ddp-static-graph", action=argparse.BooleanOptionalAction, default=True,
+                   help="DDP finds the unused parameters (pi0.5's two lm_heads) once instead of every step")
+    p.add_argument("--ddp-bucket-view", action=argparse.BooleanOptionalAction, default=True,
+                   help="let DDP hand out gradient views into one flat bucket")
+    p.add_argument("--ddp-bucket-mb", type=int, default=100,
+                   help="gradient all-reduce bucket size; 100-200 suits a 3.6b model on NVLink")
+    p.add_argument("--paligemma-variant", default="gemma_2b")
+    p.add_argument("--action-expert-variant", default="gemma_300m")
+    # gradient-share calibration (Gate C)
+    p.add_argument("--calibrate-grad-share", type=int, default=0, metavar="N",
+                   help="measure the AEFD/FM gradient-norm ratio over N steps, print the weight that puts "
+                        "AEFD at --calibrate-target of the gradient, and exit without training")
+    p.add_argument("--calibrate-target", type=float, default=0.15,
+                   help="target AEFD share of the gradient norm (the previous project's 15%%)")
+    return p.parse_args(argv)
+
+
+# ----------------------------------------------------------------------------- schedules
+
+def ema_decay(step: int, *, start: float = EMA_START, end: float = EMA_END, steps: int = EMA_STEPS) -> float:
+    """The teacher's decay at optimizer step ``step``: ``start`` at 0, ``end`` from ``steps`` on."""
+    return start + (end - start) * min(1.0, step / steps)
+
+
+def aefd_weight(step: int, *, weight: float = AEFD_WEIGHT, warmup: int = AEFD_WARMUP) -> float:
+    """The AEFD weight at optimizer step ``step``: 0 at 0, ``weight`` from ``warmup`` on."""
+    return weight * min(1.0, step / warmup)
+
+
+# ----------------------------------------------------------------------------- loss
+
+def flow_terms(actions: torch.Tensor, noise: torch.Tensor, time: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+    """openpi's flow state and target: ``x_t = t*eps + (1-t)*a``, ``u_t = eps - a``."""
+    t = time.reshape(-1, 1, 1)
+    return t * noise + (1 - t) * actions, noise - actions
+
+
+def demo_row_loss(velocity_out: torch.Tensor, target: torch.Tensor) -> torch.Tensor:
+    """Per-row demonstration flow-matching loss over the model's whole action width."""
+    return (velocity_out - target).pow(2).mean(dim=(1, 2))
+
+
+def aefd_row_loss(cross: torch.Tensor, teacher: torch.Tensor) -> torch.Tensor:
+    """Per-row ``|D_T(z_S) - sg(D_T(z_T))|^2`` over the whole action chunk.
+
+    ``cross`` is the teacher's action expert decoding the student's prefix and ``teacher`` the same
+    expert decoding its own, both ``(B, H, A)`` float32, averaged over the model's whole action
+    width exactly as ``demo_row_loss`` does. The reference carries no gradient: it is the teacher's
+    decision at this flow state, and the student does not get to move it (docs §1).
+    """
+    return (cross - teacher.detach()).pow(2).mean(dim=(1, 2))
+
+
+def total_row_loss(demo_row: torch.Tensor, aefd_row: torch.Tensor, weight: float) -> torch.Tensor:
+    """``L_FM + weight * L_AEFD`` per sample, from the two per-row terms."""
+    return demo_row + weight * aefd_row
+
+
+# ----------------------------------------------------------------------------- teacher
+
+class EmaTeacher:
+    """The clean teacher: an evaluation-mode copy of the student, moved by an EMA.
+
+    The average is kept in float32 and copied into the bf16 forward copy once per optimizer step.
+    A bf16 average cannot work: ``1-decay`` is 1e-3 while bf16 resolves 2**-8 of a parameter, so the
+    update would round away and the teacher would stall. The price is one float32 copy of the
+    parameters (14.4 GB at 3.6b) next to the teacher itself.
+    """
+
+    def __init__(self, model: nn.Module):
+        model.requires_grad_(False)
+        model.eval()
+        self.model = model
+        self.shadow = [parameter.detach().to(dtype=torch.float32, copy=True) for parameter in model.parameters()]
+
+    @torch.no_grad()
+    def update(self, student: nn.Module, decay: float) -> None:
+        """``theta_ema <- decay*theta_ema + (1-decay)*theta_student``, once per optimizer step.
+
+        Fused, and mixed-dtype on purpose. The update is bandwidth-bound -- it reads the student
+        (6.7 GiB bf16) and reads+writes the float32 shadow (2 x 13.5 GiB) -- so only launch
+        overhead and temporaries can be saved, and there were both. Measured on 3.62B parameters in
+        812 tensors:
+
+        ==========================  =========
+        loop, per-tensor cast         164.3 ms
+        foreach, cast list            169.8 ms
+        foreach, mixed dtype          116.8 ms
+        ==========================  =========
+
+        The middle row is why the obvious fix is not the fix: materialising ``parameter.float()``
+        allocates a second 13.5 GiB copy every step and costs more than the launch overhead it
+        removes. ``_foreach_add_`` promotes bf16 to float32 itself, which is lossless, so the
+        update is bitwise identical to the loop (verified, max |diff| 0.0) at 29% less time.
+
+        ``copy_to_model`` stays a loop: fused there measured 40.5 ms against 39.3 ms, because it
+        is pure bandwidth with nothing to fuse.
+        """
+        shadows = self.shadow
+        torch._foreach_mul_(shadows, decay)
+        torch._foreach_add_(shadows, [parameter.detach() for parameter in student.parameters()],
+                            alpha=1 - decay)
+        self.copy_to_model()
+
+    @torch.no_grad()
+    def copy_to_model(self) -> None:
+        """The EMA weights into the bf16 copy the teacher's forward runs on."""
+        for parameter, shadow in zip(self.model.parameters(), self.shadow, strict=True):
+            parameter.copy_(shadow)
+
+
+# ----------------------------------------------------------------------------- step
+
+@dataclasses.dataclass(frozen=True)
+class StepTerms:
+    """One step's forward: the two per-row losses. No backward yet."""
+
+    demo_row: torch.Tensor
+    aefd_row: torch.Tensor
+
+
+def step_terms(net, model: PI0Pytorch, teacher: PI0Pytorch, teacher_net, inputs: Inputs, batch: dict,
+               device) -> StepTerms:
+    """One flow state per row, the student's pass, the teacher's reference and the cross decode."""
+    actions = inputs.actions(batch, device)  # (B, H, 32), §6's q99-normalised actions, zero-padded
+    rows = actions.shape[0]
+
+    # one (eps, t) per row, shared by all three decodes: the distillation compares two decision
+    # functions at the same point of the same flow, which is what makes the difference a function
+    # of the two representations rather than of two draws
+    noise = model.sample_noise(actions.shape, device)
+    time = model.sample_time(rows, device)
+    x_t, u_t = flow_terms(actions, noise, time)
+
+    student_out, states, prefix_pad = net(inputs.observation(batch, image_key=PERTURBED, device=device), x_t, time)
+    with torch.inference_mode():
+        # the EMA teacher reads the clean view; a target, so no graph and no activation memory
+        teacher_states, teacher_pad = teacher_net(inputs.observation(batch, image_key=CLEAN, device=device),
+                                                  x_t, time)
+        # decoded the same way the student's prefix is: the joint pass and the cached decode differ by
+        # bf16 accumulation order alone (measured 6e-2 max at |v| ~ 1.4, tools/check_cross_expert.py),
+        # and a difference loss must not contain that difference (docs §1)
+        teacher_out = cross_velocity(teacher, teacher_states, teacher_pad, x_t, time)
+    cross = cross_velocity(teacher, states, prefix_pad, x_t, time)
+
+    return StepTerms(demo_row=demo_row_loss(student_out, u_t),
+                     aefd_row=aefd_row_loss(cross, teacher_out))
+
+
+def step_metrics(terms: StepTerms, *, weight: float, decay: float) -> dict:
+    """The per-step log line: both losses and the two schedules."""
+    return {
+        "fm_demo": terms.demo_row.mean().detach(),
+        "aefd": terms.aefd_row.mean().detach(),
+        "aefd_weight": weight,
+        "ema_decay": decay,
+    }
+
+
+# ----------------------------------------------------------------------------- calibration
+
+def grad_norm(parameters) -> float:
+    """L2 norm of the gradients that exist (pi0.5 leaves its two lm_heads unused)."""
+    total = None
+    for parameter in parameters:
+        if parameter.grad is None:
+            continue
+        square = parameter.grad.detach().float().pow(2).sum()
+        total = square if total is None else total + square
+    return float(total.sqrt())
+
+
+def calibrate(net, model: PI0Pytorch, teacher: PI0Pytorch, teacher_net, ddp_net, inputs: Inputs, batches, device,
+              *, steps: int, target: float) -> dict:
+    """The AEFD/FM gradient-norm ratio over ``steps`` steps, and the weight that puts AEFD at ``target``.
+
+    Two backwards out of one graph per step: the norm of ``d mean(L_demo)`` and of ``d mean(L_AEFD)``
+    at the same batch, so the ratio is measured in this model's gradients rather than guessed from
+    loss magnitudes. Nothing is stepped and no EMA is applied, so the weights stay the ones the run
+    starts from. The share the previous project calibrated to is 15%.
+
+    Both terms now reach the same parameters -- AEFD's gradient enters through the student's prefix
+    stack -- so the ratio is what decides whether 0.2 is a distillation weight or a second objective.
+    """
+    parameters = list(model.parameters())
+    demo_norms, aefd_norms = [], []
+    for _ in range(steps):
+        batch = next(batches)
+        terms = step_terms(net, model, teacher, teacher_net, inputs, batch, device)
+        with no_sync(ddp_net):
+            terms.demo_row.mean().backward(retain_graph=True)
+        demo_norms.append(grad_norm(parameters))
+        model.zero_grad(set_to_none=True)
+        with no_sync(ddp_net):
+            terms.aefd_row.mean().backward()
+        aefd_norms.append(grad_norm(parameters))
+        model.zero_grad(set_to_none=True)
+    if not any(aefd_norms):
+        raise RuntimeError(f"no AEFD gradient in {steps} steps: the student's prefix states carry no path to "
+                           f"the teacher's action expert, so there is nothing to calibrate")
+    ratio = float(np.mean(aefd_norms)) / float(np.mean(demo_norms))
+    return {"steps": steps, "demo_grad_norm_mean": float(np.mean(demo_norms)),
+            "aefd_grad_norm_mean": float(np.mean(aefd_norms)), "aefd_per_demo": ratio,
+            "target_share": target, "weight": target / (ratio * (1 - target) + target)}
+
+
+def no_sync(ddp_net):
+    """One all-reduce per calibration backward instead of two: these gradients are only measured."""
+    return ddp_net.no_sync() if ddp_net is not None else contextlib.nullcontext()
+
+
+# ----------------------------------------------------------------------------- data
+
+def paired_loader(dataset: PairedDataset, batch: int, *, workers: int, seed: int):
+    """One §6 batch per step, endless and rank-distinct.
+
+    ``pairset.collate`` stacks the samples into the §6 dict; the batch size is fixed because a graph
+    whose batch changes per step is what makes dynamo recompile (§4.4). The seed differs per rank so
+    the ranks do not all train on the same pairs.
+    """
+    generator = torch.Generator().manual_seed(seed)
+    sampler = torch.utils.data.RandomSampler(dataset, replacement=True, num_samples=2**62, generator=generator)
+    loader = torch.utils.data.DataLoader(dataset, batch_size=batch, sampler=sampler, num_workers=workers,
+                                         collate_fn=collate, pin_memory=True, drop_last=True,
+                                         persistent_workers=workers > 0)
+    return iter(loader)
+
+
+# ----------------------------------------------------------------------------- setup
+
+def setup_distributed():
+    world = int(os.environ.get("WORLD_SIZE", "1"))
+    if world > 1 and not dist.is_initialized():
+        dist.init_process_group(backend="nccl" if torch.cuda.is_available() else "gloo")
+    rank = dist.get_rank() if dist.is_initialized() else 0
+    local = int(os.environ.get("LOCAL_RANK", "0"))
+    device = torch.device(f"cuda:{local}" if torch.cuda.is_available() else "cpu")
+    if device.type == "cuda":
+        torch.cuda.set_device(device)
+    return world, rank, device
+
+
+def ddp(module, static_graph: bool, kwargs):
+    """DDP that searches for unused parameters once instead of on every step.
+
+    pi0.5's two lm_heads are dead weight in this model -- the action head reads the expert's hidden
+    states directly -- so the unused-parameter search matters. ``static_graph`` does it on the first
+    iteration, which is also why ``find_unused_parameters`` has to be off in that case.
+    """
+    return torch.nn.parallel.DistributedDataParallel(
+        module, find_unused_parameters=not static_graph, static_graph=static_graph,
+        broadcast_buffers=False, **kwargs)
+
+
+def adamw(model: nn.Module, args) -> torch.optim.AdamW:
+    """openpi's optimiser; ``fused`` runs the same update in one kernel per parameter (§4.4)."""
+    return torch.optim.AdamW(model.parameters(), lr=args.lr, betas=(0.9, 0.95), eps=1e-8,
+                             weight_decay=1e-10, fused=True)
+
+
+def lr_at(step: int, args) -> float:
+    if step < args.warmup:
+        return args.lr * (step + 1) / (args.warmup + 1)
+    progress = min(1.0, (step - args.warmup) / max(1, args.steps - args.warmup))
+    return args.min_lr + (args.lr - args.min_lr) * 0.5 * (1 + math.cos(math.pi * progress))
+
+
+def state_dict_for_saving(model: PI0Pytorch) -> dict[str, torch.Tensor]:
+    """Every tensor, with tied pairs un-shared.
+
+    ``safetensors.save_model`` drops one tensor of every shared pair -- pi0.5's paligemma ties
+    ``lm_head`` to ``embed_tokens`` -- and the resulting file misses a key that a strict loader
+    then rejects. Cloning the duplicates costs one copy of the small tied tensor.
+    """
+    seen, out = set(), {}
+    for name, tensor in model.state_dict().items():
+        shared = tensor.data_ptr() in seen
+        seen.add(tensor.data_ptr())
+        out[name] = (tensor.detach().cpu().clone() if shared else tensor.detach().cpu()).contiguous()
+    return out
+
+
+def save(model: PI0Pytorch, out: Path, name: str, norm_stats, meta: dict) -> Path:
+    """An openpi PyTorch checkpoint: ``serve_policy.py`` loads it."""
+    final, tmp = out / name, out / f".tmp_{name}"
+    if tmp.exists():
+        shutil.rmtree(tmp)
+    tmp.mkdir(parents=True)
+    safetensors.torch.save_file(state_dict_for_saving(model), str(tmp / "model.safetensors"),
+                               metadata={"format": "pt"})
+    save_norm_stats(tmp / "assets" / ASSET_ID, norm_stats)
+    (tmp / "aefd.json").write_text(json.dumps(meta, indent=1, default=str))
+    if final.exists():
+        shutil.rmtree(final)
+    tmp.rename(final)
+    return final
+
+
+# ----------------------------------------------------------------------------- main
+
+def main(argv=None) -> int:
+    args = parse_args(argv)
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    world, rank, device = setup_distributed()
+    is_main = rank == 0
+    torch.manual_seed(args.seed + rank)
+    np.random.seed(args.seed + rank)
+    out = Path(args.out)
+    if is_main:
+        out.mkdir(parents=True, exist_ok=True)
+        (out / "args.json").write_text(json.dumps(vars(args), indent=1))
+
+    config = model_config(action_horizon=args.action_horizon, paligemma_variant=args.paligemma_variant,
+                          action_expert_variant=args.action_expert_variant)
+    norm_stats = load_norm_stats(args.norm_stats)
+    inputs = Inputs(norm_stats=norm_stats, action_dim=config.action_dim, max_token_len=config.max_token_len)
+    space = DatasetSpace.from_statistics(args.dataset_stats)
+    dataset = PairedDataset(args.data, space=space, horizon=args.action_horizon, seed=args.seed)
+    if args.batch % world:
+        raise SystemExit(f"--batch {args.batch} is not divisible by world size {world}")
+    batches = paired_loader(dataset, args.batch // world, workers=args.workers, seed=args.seed * 1000 + rank)
+    if is_main:
+        log.info("data: %s", json.dumps(dataset.stats()))
+
+    student = build_model(config, args.init, device)
+    teacher = build_model(config, args.init, device)
+    # decided once at startup, never mid-run: a graph (or batch) that changes after step 0 makes the
+    # run's timings, checkpoints and comparisons inconsistent
+    if args.grad_checkpoint:
+        student.gradient_checkpointing_enable()
+    ema = EmaTeacher(teacher)
+    net = VelocityNet(student)
+    teacher_net = PrefixNet(teacher)
+    ddp_net = None
+    if world > 1:
+        ddp_net = ddp(net, args.ddp_static_graph,
+                      {"device_ids": [device.index] if device.type == "cuda" else None,
+                       "gradient_as_bucket_view": args.ddp_bucket_view, "bucket_cap_mb": args.ddp_bucket_mb})
+        net = ddp_net
+    if args.compile:
+        # compile the DDP wrapper, the order PyTorch documents: DDPOptimizer splits the graph along
+        # the reducer's buckets. Mode "default" on purpose: max-autotune spends tens of minutes
+        # benchmarking before the first step (§4.4).
+        net = torch.compile(net, mode="default", dynamic=False)
+        # the teacher's trunk is inference and constant-shape: same treatment, 0.18 -> 0.10 s of a
+        # 0.88 s step on 8xA100. Its decode stays eager (it carries a key/value cache).
+        teacher_net = torch.compile(teacher_net, mode="default", dynamic=False)
+    optim = adamw(student, args)
+    meta = {"objective": "aefd", "init": args.init, "args": vars(args),
+            "input_contract": {"discrete_state": bool(config.discrete_state_input),
+                               "action_horizon": config.action_horizon,
+                               "action_dim": config.action_dim,
+                               "max_token_len": config.max_token_len}}
+
+    net.train()
+    if args.calibrate_grad_share:
+        report = calibrate(net, student, teacher, teacher_net, ddp_net, inputs, batches, device,
+                           steps=args.calibrate_grad_share, target=args.calibrate_target)
+        if is_main:
+            log.info("gradient share: %s", json.dumps(report))
+            (out / "grad_share.json").write_text(json.dumps(report, indent=1))
+        return 0
+
+    # line buffered: the file is how a run is watched from outside (the job log is dominated by
+    # NCCL and paginated), and a block-buffered 8 KB buffer hides hundreds of steps
+    metrics_file = (out / "metrics.jsonl").open("a", buffering=1) if is_main else None
+    history, started = [], time.time()
+    for step in range(args.steps):
+        t_data = time.time()
+        batch = next(batches)
+        data_s = time.time() - t_data
+        for group in optim.param_groups:
+            group["lr"] = lr_at(step, args)
+        weight = aefd_weight(step, weight=args.aefd_weight, warmup=args.aefd_warmup)
+        decay = ema_decay(step, start=args.ema, end=args.ema_end, steps=args.ema_steps)
+        t_compute = time.time()
+        terms = step_terms(net, student, teacher, teacher_net, inputs, batch, device)
+        loss = total_row_loss(terms.demo_row, terms.aefd_row, weight).mean()
+        loss.backward()
+        clip_norm = torch.nn.utils.clip_grad_norm_(student.parameters(), max_norm=args.clip)
+        optim.step()
+        optim.zero_grad(set_to_none=True)
+        ema.update(student, decay)  # one update per completed optimizer step, never per microbatch
+        # the optimiser, the clip and the EMA copy force a full synchronisation, so they belong
+        # inside the measured region; without the sync the timer would only measure kernel launches
+        if device.type == "cuda":
+            torch.cuda.synchronize()
+        compute_s = time.time() - t_compute
+        if not torch.isfinite(loss):
+            raise RuntimeError(f"non-finite loss at step {step}")
+
+        if is_main:
+            record = {key: float(value) for key, value in step_metrics(terms, weight=weight, decay=decay).items()}
+            history.append(record | {"grad_norm": float(clip_norm), "data_s": data_s,
+                                     "compute_s": compute_s, "wall_s": data_s + compute_s})
+            if (step + 1) % args.log_every == 0 or step == args.steps - 1:
+                merged = {key: float(np.mean([entry[key] for entry in history])) for key in history[-1]}
+                merged |= {"step": step + 1, "lr": lr_at(step, args),
+                           "s_per_step": (time.time() - started) / len(history)}
+                log.info(json.dumps(merged))
+                metrics_file.write(json.dumps(merged) + "\n")
+                metrics_file.flush()
+                history, started = [], time.time()
+            if args.save_every and (step + 1) % args.save_every == 0 and step + 1 < args.steps:
+                save(student, out, f"step_{step + 1}", norm_stats, meta | {"step": step + 1})
+    if is_main:
+        path = save(student, out, "final", norm_stats, meta | {"step": args.steps})
+        log.info("saved %s", path)
+    if dist.is_initialized():
+        dist.barrier()
+        dist.destroy_process_group()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

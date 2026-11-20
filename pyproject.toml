@@ -1,0 +1,46 @@
+[project]
+name = "ecsd"
+version = "0.1.0"
+description = "Same-state observation pairs, clean EMA teacher, conditional action distillation for pi0.5"
+readme = "README.md"
+requires-python = ">=3.11"
+# There is exactly one environment: third_party/openpi/.venv, created by scripts/setup.sh from
+# the pinned submodule's own lock (torch==2.7.1, jax, transformers==4.53.2, numpy<2, h5py,
+# mujoco 2.3.7, pytest, ruff). This file is not a second environment -- it records what the
+# code imports (numpy, pillow) and which optional paths need h5py or mujoco, so a reader can
+# see the surface without reading the tree. Do not `uv sync` at the root: that would create a
+# second venv whose torch would disagree with the one the model code was measured on.
+dependencies = ["numpy>=1.26", "pillow>=11"]
+
+[project.optional-dependencies]
+index = ["h5py>=3.12"]
+render = ["mujoco>=3.3"]
+
+[dependency-groups]
+# satisfied by the openpi venv as shipped (pytest 8.3.5, ruff present)
+dev = ["pytest>=8.3", "ruff>=0.16"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+
+[tool.ruff.lint]
+# Enabled: the pyflakes/pycodestyle core, import order, naming, modernisation, bugbear, the
+# simplification and comprehension families, pytest style. Nothing here is silenced per file;
+# a rule that fires is a change to make, not an ignore to add. The families left out on
+# purpose are named so that omission stays a decision:
+#   TRY  -- TRY003 wants the message hoisted out of the raise; these messages are the record of
+#           what was measured, and a constant name would hide it.
+#   T20  -- the tools are CLIs and print their result.
+#   S    -- bandit's security rules assume untrusted input; this is research code on local files.
+#   ANN  -- annotations are on the public surface, not enforced everywhere.
+select = ["E", "F", "W", "I", "N", "UP", "B", "SIM", "C4", "RUF", "PIE", "RET", "PT"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+# 87 tests, ~35 s serially in this box's single venv. `-n auto` was measured at 240 s: each
+# worker pays the torch/jax import again, and there is not enough test work to earn it back, so
+# parallel execution is a flag to opt into, not the default. `--lf` / `--ff` (pytest's own
+# cache) are the way to avoid re-running what already passed.
+addopts = "--durations=10"

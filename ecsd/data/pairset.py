@@ -1,0 +1,255 @@
+"""Same-state pairs read straight from the offline render cache (docs/ECSD.md §6).
+
+One sample is one frame of one cached episode, in two observations that share that frame's
+physical state, its state vector and its action chunk. Everything that could make the two
+branches disagree is fixed here, once, by construction rather than checked downstream:
+
+* both branches are frame ``t`` of the same cached episode -- the cache stores the clean render
+  and each variant at every frame, so the perturbed branch can never come from a neighbour. An
+  off-by-one would put one step of robot motion inside a "same state" pair, which is the error
+  §3.3 spends a gate on;
+* both branches go through :func:`preprocess_frame` -- 180-degree rotation plus resize-with-pad to
+  224 -- because the recorded LeRobot frames are the rotated renders (§3.4) and LIBERO's own eval
+  harness rotates before feeding the policy. **The evaluation client must use the same transform**
+  (aspect preserved, bilinear, centred, black pad); a pair rotated on one side and not the other
+  carries a 180-degree difference larger than the perturbation it is meant to teach;
+* the action chunk is read once, at ``t``, and stored once: there is no per-branch action.
+
+The variant is drawn per access, so the same frame is served under a different perturbation in the
+next epoch -- otherwise a small cache teaches a fixed set of ``K`` images. Every draw is counted
+through :meth:`ecsd.data.pairs.PairedPerturbationSampler.note_prepaired`, so
+``perturb_effective_rate`` describes the pairs that were really served.
+
+Nothing here imports torch, MuJoCo or h5py: a DataLoader worker in the training process reads
+numpy arrays and decodes JPEGs (§4.3).
+"""
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+from PIL import Image
+
+from ecsd.data.cache import CachedEpisode, EpisodeCache, FrameSource
+from ecsd.data.index import ORIENTATIONS
+from ecsd.data.pairs import PairedPerturbationSampler
+from ecsd.data.space import DatasetSpace
+
+#: Camera order of a pair (§6), named by the observation keys the cache stores.
+CAMERAS = ("agentview_image", "robot0_eye_in_hand_image")
+
+#: Side of the square every camera is resized to; the policy's patch grid assumes it.
+FRAME_SIDE = 224
+
+
+def preprocess_frame(frame: np.ndarray, size: int = FRAME_SIDE) -> np.ndarray:
+    """``(H, W, 3)`` uint8 -> ``(size, size, 3)`` uint8, rotated 180 degrees and resize-padded.
+
+    The rotation is :data:`ecsd.data.index.ORIENTATIONS` ``"rot180"`` -- the same flip the
+    frame/state alignment check scores, so the two cannot disagree about which orientation the
+    training data is in. The resize keeps the aspect ratio and centres the result on a black
+    ``size x size`` canvas, which is what the evaluation client does; a pair that is padded or
+    rotated on one branch only would differ by more than the perturbation.
+    """
+    rotated = ORIENTATIONS["rot180"](np.asarray(frame, dtype=np.uint8))
+    image = Image.fromarray(rotated)
+    width, height = image.size
+    ratio = max(width / size, height / size)
+    resized = image.resize(
+        (int(width / ratio), int(height / ratio)), resample=Image.Resampling.BILINEAR
+    )
+    canvas = Image.new("RGB", (size, size), (0, 0, 0))
+    canvas.paste(resized, ((size - resized.size[0]) // 2, (size - resized.size[1]) // 2))
+    return np.asarray(canvas)
+
+
+@dataclass(frozen=True)
+class EpisodeHeader:
+    """What the dataset needs to index one cached episode without loading its frames."""
+
+    path: Path
+    frames: int
+    variants: int
+
+
+def has_frames(names: set[str], prefix: str, camera: str) -> bool:
+    return f"{prefix}img_{camera}" in names or f"{prefix}img_{camera}blob" in names
+
+
+def read_header(path: Path) -> EpisodeHeader:
+    """Read only what indexing needs, and refuse a cache that cannot serve a pair.
+
+    The camera keys and the presence of at least one variant are checked here, once, because a
+    missing branch is a broken cache: a dataset that skipped the check would have to branch per
+    sample to stay alive, which is exactly the fallback §6 forbids.
+    """
+    with np.load(Path(path), allow_pickle=False) as handle:
+        names = set(handle.files)
+        frames = int(handle["proprio"].shape[0])
+        variants = int(handle["n_variants"])
+        missing = [
+            camera
+            for camera in CAMERAS
+            if not has_frames(names, "", camera) or not has_frames(names, "var0_", camera)
+        ]
+    if frames < 1:
+        raise ValueError(f"{path}: {frames} frames")
+    if variants < 1:
+        raise ValueError(f"{path}: {variants} perturbed variant(s); a pair cache needs at least one")
+    if missing:
+        raise ValueError(f"{path}: no clean and/or var0 frames for camera(s) {missing}")
+    return EpisodeHeader(path=Path(path), frames=frames, variants=variants)
+
+
+def episode_index(path: Path) -> int:
+    """``suite__task__source__<index:05d>.npz`` -> the LeRobot episode index it was built from."""
+    return int(Path(path).stem.split("__")[-1])
+
+
+def cameras(images: Mapping[str, FrameSource], frame: int, size: int) -> np.ndarray:
+    """``(2, 3, size, size)`` uint8, camera-major, both cameras of one frame of one episode."""
+    planes = [
+        preprocess_frame(np.asarray(images[camera].frame(frame)), size).transpose(2, 0, 1)
+        for camera in CAMERAS
+    ]
+    return np.stack(planes)
+
+
+class PairedDataset:
+    """``(frame, variant)`` pairs over a cache built by `ecsd.data.render_cache`.
+
+    ``__getitem__`` returns the §6 sample contract::
+
+        images_clean      (2, 3, 224, 224) uint8   identity render of this frame's state
+        images_perturbed  (2, 3, 224, 224) uint8   the same frame under the drawn variant
+        state             (8,)             float32 dataset space
+        actions           (horizon, 7)     float32 q99-normalised, gripper binary
+        prompt            str                      the task instruction
+        meta              dict                     suite, task, episode, frame, category, severity
+
+    ``space`` converts the cached simulator-space state and actions, so the sample carries the
+    same numbers ``pi05_libero`` was trained on; pass the run's own ``DatasetSpace``.
+    """
+
+    def __init__(
+        self,
+        root: str | Path,
+        *,
+        space: DatasetSpace,
+        horizon: int = 8,
+        seed: int = 0,
+        image_size: int = FRAME_SIDE,
+        max_resident: int = 512,
+    ) -> None:
+        self.cache = EpisodeCache(Path(root), max_resident=max_resident)
+        self.space = space
+        self.horizon = int(horizon)
+        self.image_size = int(image_size)
+        self.install(list(self.cache.paths), [read_header(path) for path in self.cache.paths], int(seed))
+
+    # -- index -------------------------------------------------------------
+    def install(self, paths: list[Path], headers: list[EpisodeHeader], seed: int) -> None:
+        self.paths = paths
+        self.headers = headers
+        self.seed = seed
+        self.entries: list[tuple[int, int]] = []
+        for position, header in enumerate(headers):
+            starts = header.frames - self.horizon + 1
+            if starts < 1:
+                raise ValueError(
+                    f"{header.path.name}: {header.frames} frames cannot supply one "
+                    f"{self.horizon}-action chunk (rebuild with a smaller --horizon)"
+                )
+            self.entries.extend((position, frame) for frame in range(starts))
+        # A stream, not a per-index seed: a loader that revisits the same order next epoch must
+        # still get a different variant per access. Give every worker its own ``seed``.
+        self.rng = np.random.default_rng(seed)
+        self.sampler = PairedPerturbationSampler(seed=seed)
+
+    def __len__(self) -> int:
+        return len(self.entries)
+
+    def __getitem__(self, index: int) -> dict[str, Any]:
+        position, frame = self.entries[index]
+        episode: CachedEpisode = self.cache.get(self.paths[position])
+        variant = episode.variants[int(self.rng.integers(0, len(episode.variants)))]
+        perturbation = variant["perturbation"]
+        category = str(perturbation["category"])
+        severity = str(perturbation.get("severity", "unknown"))
+        self.sampler.note_prepaired(category, severity)
+        return {
+            "images_clean": cameras(episode.images, frame, self.image_size),
+            "images_perturbed": cameras(variant["images"], frame, self.image_size),
+            "state": np.asarray(self.space.state(episode.proprio[frame]), dtype=np.float32),
+            "actions": np.asarray(
+                self.space.action(episode.actions[frame:frame + self.horizon]), dtype=np.float32
+            ),
+            "prompt": episode.task,
+            "meta": {
+                "suite": episode.suite,
+                "task": episode.task,
+                "episode": episode_index(episode.path),
+                "frame": frame,
+                "category": category,
+                "severity": severity,
+            },
+        }
+
+    # -- splits ------------------------------------------------------------
+    def split_by_episode(self, holdout_frac: float, seed: int) -> tuple[PairedDataset, PairedDataset]:
+        """``(train, val)`` over disjoint episodes: no validation frame is a training frame.
+
+        Splitting by sample would leak, because neighbouring frames of one episode are nearly the
+        same observation; the split is over episodes, and the two views get their own draw streams.
+        """
+        count = len(self.paths)
+        if count < 2:
+            raise ValueError(f"a {count}-episode cache cannot be split without sharing an episode")
+        if not 0.0 < holdout_frac < 1.0:
+            raise ValueError(f"holdout_frac must be in (0, 1), got {holdout_frac}")
+        order = np.random.default_rng(seed).permutation(count)
+        held = min(max(1, round(holdout_frac * count)), count - 1)
+        train_seed, validation_seed = (int(value) for value in np.random.SeedSequence(seed).generate_state(2))
+        return self.view(order[held:], train_seed), self.view(order[:held], validation_seed)
+
+    def view(self, positions: np.ndarray, seed: int) -> PairedDataset:
+        """A second view over the parent's cache: same resident episodes, new index and stream."""
+        chosen = sorted(int(position) for position in positions)
+        view = PairedDataset.__new__(PairedDataset)
+        view.cache = self.cache
+        view.space = self.space
+        view.horizon = self.horizon
+        view.image_size = self.image_size
+        view.install([self.paths[i] for i in chosen], [self.headers[i] for i in chosen], seed)
+        return view
+
+    # -- reporting ---------------------------------------------------------
+    def stats(self) -> dict[str, Any]:
+        """The realised perturbation picture; every served sample is counted once."""
+        statistics = self.sampler.stats(renderer=True)
+        return {
+            "samples": len(self),
+            "episodes": len(self.paths),
+            "cache_variants": sorted({header.variants for header in self.headers}),
+            "perturb_drawn": statistics["drawn"],
+            "perturb_effective_rate": statistics["effective_rate"],
+            "perturb_by_category": statistics["by_category"],
+            "perturb_seed": statistics["seed"],
+        }
+
+
+def collate(samples: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    """Stack a list of samples into the §6 batch: arrays first, ``prompt``/``meta`` as lists."""
+    if not samples:
+        raise ValueError("cannot collate an empty sample list")
+    return {
+        "images_clean": np.stack([sample["images_clean"] for sample in samples]),
+        "images_perturbed": np.stack([sample["images_perturbed"] for sample in samples]),
+        "state": np.stack([sample["state"] for sample in samples]),
+        "actions": np.stack([sample["actions"] for sample in samples]),
+        "prompt": [str(sample["prompt"]) for sample in samples],
+        "meta": [dict(sample["meta"]) for sample in samples],
+    }
