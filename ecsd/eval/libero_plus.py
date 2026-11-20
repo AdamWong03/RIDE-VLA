@@ -139,7 +139,8 @@ def init_state_for(libero_plus: Path, suite: str, bddl: str, task_id: int) -> tu
 
 
 def run_unit(tasks: list[Task], policy, *, suite: str, libero_plus: Path, envs_per_gpu: int,
-             make_env=None, run_pool=None, replan_steps: int = 0) -> dict[str, dict[str, int]]:
+             make_env=None, run_pool=None, replan_steps: int = 0,
+             max_steps: int = libero_env.STEP_BUDGET) -> dict[str, dict[str, int]]:
     """Score one unit, one environment per instance, tallying per track.
 
     Each instance gets its **own** environment, built from the instance's own bddl file. LIBERO-plus
@@ -160,14 +161,16 @@ def run_unit(tasks: list[Task], policy, *, suite: str, libero_plus: Path, envs_p
     rows: dict[str, dict[str, int]] = {}
     for offset in range(0, len(tasks), envs_per_gpu):
         batch = tasks[offset: offset + envs_per_gpu]
-        envs = [make_env(Path(task.bddl), seed=SEED + index) for index, task in enumerate(batch)]
+        envs = [make_env(Path(task.bddl), seed=SEED + index,
+                         horizon=max_steps + libero_env.NUM_STEPS_WAIT)
+                for index, task in enumerate(batch)]
         try:
             actors = []
             for env, task in zip(envs, batch, strict=True):
                 state, keep_robot_pose = init_state_for(libero_plus, suite, task.bddl, task.task_id)
                 actors.append(actors_module.Actor(
                     env=env, prompt=task.instruction,
-                    max_steps=libero_env.max_steps_for(suite),
+                    max_steps=max_steps,
                     init_state=state, preserve_robot_pose=keep_robot_pose))
             results = (run_pool(actors, policy) if replan_steps is None
                        else run_pool(actors, policy, replan_steps=replan_steps))
@@ -175,10 +178,14 @@ def run_unit(tasks: list[Task], policy, *, suite: str, libero_plus: Path, envs_p
             for env in envs:
                 with contextlib.suppress(Exception):
                     env.close()
-        for task, (ok, _steps) in zip(batch, results, strict=True):
+        for task, (ok, steps) in zip(batch, results, strict=True):
             row = rows.setdefault(task.track, {"total_count": 0, "success_count": 0})
             row["total_count"] += 1
             row["success_count"] += int(ok)
+            # a failure that ends exactly at the cap is a timeout, not a wrong action; the budget
+            # has to be defensible before the rate is
+            if not ok and steps >= max_steps:
+                row["timeout_count"] = row.get("timeout_count", 0) + 1
     return rows
 
 
@@ -206,7 +213,8 @@ def worker(gpu: int, args: argparse.Namespace, units: list[queue.Unit]) -> int:
         tasks = tasks_by_suite[unit.suite][unit.start - 1: unit.start - 1 + unit.count]
         queue.report(Path(args.out), unit,
                      run_unit(tasks, policy, suite=unit.suite, libero_plus=Path(args.libero_plus),
-                              envs_per_gpu=args.envs_per_gpu, replan_steps=args.replan_steps))
+                              envs_per_gpu=args.envs_per_gpu, replan_steps=args.replan_steps,
+                              max_steps=args.max_steps))
     return 0
 
 
@@ -292,6 +300,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                         help="leave the state out of the prompt. pi0.5 has no other path for "
                              "proprioception, so this evaluates a proprio-blind policy; measured "
                              "-4.4 points on the released checkpoint, kept for the ablation")
+    parser.add_argument("--max-steps", type=int, default=libero_env.STEP_BUDGET,
+                        help="steps per episode; failures that end at the cap are reported as "
+                             "timeout_count, so a low rate can be attributed to the budget")
     parser.add_argument("--replan-steps", type=int, default=0,
                         help="actions executed open-loop before re-querying; 0 = the model's whole "
                              "chunk (the previous arms' setting), 5 = openpi's own LIBERO client")
@@ -338,7 +349,7 @@ def record_protocol(args) -> None:
                      "libero_plus": str(Path(args.libero_plus).resolve()), "seed": SEED,
                      "state_contract": "raw_simulator_then_inputs_quantile_once",
                      "image_size": libero_env.RESIZE, "settle_steps": libero_env.NUM_STEPS_WAIT,
-                     "max_steps": libero_env.MAX_STEPS, "stack": libero_env.FROZEN_STACK})
+                     "max_steps": libero_env.STEP_BUDGET, "stack": libero_env.FROZEN_STACK})
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     path = out / "protocol.json"

@@ -95,7 +95,15 @@ class Actor:
             raise RuntimeError(f"policy returned {len(actions)} actions, need {want}")
         self.plan = [np.asarray(action) for action in actions[:want]]
         while self.plan and not self.finished:
-            self.observation, _, self.done, _ = self.env.step(self.plan.pop(0).tolist())
+            try:
+                self.observation, _, self.done, _ = self.env.step(self.plan.pop(0).tolist())
+            except ValueError:
+                # robosuite refuses to step a terminated episode. The environment's horizon is set
+                # from ours (``libero_env.make_env``), so this only fires if the two disagree again
+                # -- count it as the episode ending rather than losing the whole unit to a crash.
+                self.done = False
+                self.steps = self.max_steps
+                break
             self.steps += 1
             if self.done:
                 break

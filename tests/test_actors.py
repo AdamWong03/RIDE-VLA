@@ -157,7 +157,7 @@ def test_run_unit_builds_one_environment_per_instance():
         def __init__(self, path): self.path = path
         def close(self): closed.append(self.path)
 
-    def make_env(path, seed=None):
+    def make_env(path, seed=None, horizon=None):
         built.append(str(path))
         return FakeEnv(str(path))
 

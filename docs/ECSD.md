@@ -52,8 +52,19 @@ No corrected training run or corrected full benchmark result is claimed here.
 ## 4. Training configuration
 
 `python -m ecsd.train --help` is the authoritative list of run options. Defaults:
-8-action horizon, 32 internal action channels, discrete state prompt, lambda 0.2
-with 1,000-step warmup, EMA 0.99 to 0.9995 over 5,000 steps. The CLI takes the
+8-action horizon, 32 internal action channels, discrete state prompt, and a lambda
+taken from a calibration report rather than from a constant. Distillation is
+measured on LIBERO's seven physical control channels only; the padding channels
+carry no robot decision and receive FM supervision alone. Because both sides of the
+distillation are zero on those channels, a 32-wide mean square is exactly
+`7/32` of the intended objective, so a lambda quoted for the wide form is 4.6x too
+small once the padding is excluded -- the reason `--aefd-calibration` refuses a
+report whose `aefd_channels` is not 7.
+
+The calibration in use (`runs/calib7/grad_share.json`, 50 steps, 15% target) reads
+`aefd_per_demo = 1.0006`, i.e. the two gradients have almost identical norms under
+the corrected state contract, so the weight that puts AEFD at 15% of the gradient is
+**0.1764**. Warmup 1,000 steps, EMA 0.99 to 0.9995 over 5,000 steps. The CLI takes the
 training budget and global batch explicitly. The paired-FM control uses exactly
 the same pipeline with `--aefd-weight 0`.
 
@@ -110,7 +121,16 @@ from the official `pi05_libero` configuration and must not be called identical.
 
 The client uses one trial per instance; full counts are Spatial 2402, Object 2518,
 Goal 2591 and Long 2519. Rendering is 256 pixels, policy input 224 pixels, seed 7,
-10 settle steps and suite step caps 220/280/300/520. Physics is pinned to robosuite
+10 settle steps, and **one step budget for every suite: 1,000 actions**, which is the
+scale of the simulator's own horizon rather than the per-suite caps openpi's client
+uses for standard LIBERO. Those caps (220/280/300/520) were measured to bind: on
+`libero_goal`, holding the checkpoint, the instances and the seed fixed, a 300-action
+cap scores 66.4% with 34% of all failures ending *at* the cap, and a 750-action cap
+scores 86.7%. A failure that ends at the cap is not a wrong action, so the client now
+records `timeout_count` per track and builds each environment with
+`horizon = budget + settle steps`, so the environment's clock and the episode's
+cannot disagree (they did, and `env.step` raised `executing action in terminated
+episode` instead of returning `done`). Physics is pinned to robosuite
 1.4.0 and MuJoCo 2.3.7. Euler steps and executed actions are explicit settings:
 `--flow-steps 10 --replan-steps 5` executes five actions from each eight-action chunk;
 `--replan-steps 0` executes the full chunk.
@@ -119,10 +139,21 @@ A run writes `protocol.json` with checkpoint identity, statistics digest, model 
 settings, suite selection and execution settings. It refuses to reuse a results queue
 with different settings. `--per-track 4` is coverage only (112 instances).
 
-The first AEFD record reports a large reference-model gap on the full sweep.
-Scene/init-state mapping is a hypothesis to investigate, not a diagnosed cause.
-Do not skip init-state application on name heuristics without checking benchmark
-semantics and replaying the same cases. No new evaluation rule is adopted here.
+The first AEFD record reports a large reference-model gap on the full sweep. Two
+candidate causes have since been tested and neither survived:
+
+* scene and init-state mapping. Instances of the object-layout family resolve to their
+  own per-instance state file (`init_files/libero_newobj/<suite>/<instance>.pruned_init`,
+  one per instance, `benchmark/__init__.py:226`) and that state agrees with the
+  environment's own reset to 0.03, so the client is not overwriting a layout with the
+  base one. Applying a *different* instance's state does erase the layout, which is what
+  a wrong index would look like -- the index is right.
+* initial robot pose. The state is applied with the robot joints taken from the
+  environment after reset, which is what the variant robot classes require.
+
+The step budget above is the measured cause of the gap and the only protocol change
+adopted here. The reference gap is still open until the reference is re-scored under
+this budget; until then no arm-to-published comparison is quoted.
 A valid comparison needs the same checkpoint, statistics, tasks and execution settings,
 and a complete reference run. Partial rates on different subsets are not paired evidence.
 
