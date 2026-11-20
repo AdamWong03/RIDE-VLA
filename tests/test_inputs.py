@@ -1,0 +1,60 @@
+"""Training/evaluation contract, exercised through the real dataset and tokenizer formatting."""
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+import torch
+from openpi.models.tokenizer import PaligemmaTokenizer
+
+from ecsd.data.pairset import PairedDataset, collate
+from ecsd.eval.libero_plus import policy_batch
+from ecsd.model import CLEAN, PERTURBED, Inputs
+from tests.test_pairset import HORIZON, SIZE, SPACE, build_cache
+
+
+class TextEncoder:
+    """Replace only SentencePiece's file-backed encoding; keep OpenPI's prompt/discretisation."""
+
+    def encode(self, text, *, add_bos=False):
+        return ([1] if add_bos else []) + list(text.encode())
+
+
+def statistics():
+    return {"state": SimpleNamespace(q01=SPACE.state_q01, q99=SPACE.state_q99),
+            "actions": SimpleNamespace(q01=SPACE.action_q01, q99=SPACE.action_q99)}
+
+
+@pytest.mark.parametrize("discrete", [True, False])
+def test_training_and_eval_produce_identical_state_tokens(tmp_path, monkeypatch, discrete):
+    episodes = build_cache(tmp_path, episodes=1)
+    sample = PairedDataset(tmp_path, space=SPACE, horizon=HORIZON, image_size=SIZE)[1]
+    raw = episodes[0].proprio[sample["meta"]["frame"]].astype(np.float32)
+    training = collate([sample])
+    evaluation = policy_batch([(sample[CLEAN], raw, sample["prompt"])])
+    tokenizer = PaligemmaTokenizer.__new__(PaligemmaTokenizer)
+    tokenizer._max_len = 200
+    tokenizer._tokenizer = TextEncoder()
+    monkeypatch.setattr("ecsd.model.make_tokenizer", lambda _: tokenizer)
+    inputs = Inputs(statistics(), discrete_state=discrete)
+    train_obs = inputs.observation(training, image_key=CLEAN, device="cpu")
+    eval_obs = inputs.observation(evaluation, image_key=PERTURBED, device="cpu")
+    torch.testing.assert_close(train_obs.state, eval_obs.state, rtol=0, atol=0)
+    assert torch.equal(train_obs.tokenized_prompt, eval_obs.tokenized_prompt)
+    assert torch.equal(train_obs.tokenized_prompt_mask, eval_obs.tokenized_prompt_mask)
+    low, high = SPACE.state_q01.astype(np.float32), SPACE.state_q99.astype(np.float32)
+    expected = (raw - low) / (high - low + 1e-6) * 2 - 1
+    np.testing.assert_allclose(train_obs.state[0, :8].numpy(), expected, rtol=1e-6)
+    tokens, _ = tokenizer.tokenize(sample["prompt"], expected if discrete else None)
+    np.testing.assert_array_equal(train_obs.tokenized_prompt[0].numpy(), tokens)
+    assert torch.count_nonzero(train_obs.state[..., 8:]) == 0
+    np.testing.assert_array_equal(training["state"][0], raw)
+
+
+@pytest.mark.parametrize("key", ["state", "actions"])
+def test_training_rejects_statistics_different_from_eval_assets(key):
+    stats = statistics()
+    SPACE.validate_norm_stats(stats)
+    stats[key].q01 = np.array(stats[key].q01, copy=True)
+    stats[key].q01[0] += 0.1
+    with pytest.raises(ValueError, match="disagree"):
+        SPACE.validate_norm_stats(stats)

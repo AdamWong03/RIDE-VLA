@@ -188,7 +188,7 @@ def test_state_and_action_chunk_are_one_chunk_of_that_frame(dataset):
     meta = sample["meta"]
     stored = episodes[meta["episode"]]
     frame = meta["frame"]
-    np.testing.assert_allclose(sample["state"], SPACE.state(stored.proprio[frame]), rtol=0, atol=1e-6)
+    np.testing.assert_allclose(sample["state"], stored.proprio[frame], rtol=0, atol=1e-6)
     np.testing.assert_allclose(
         sample["actions"], SPACE.action(stored.actions[frame:frame + HORIZON]), rtol=0, atol=1e-6
     )

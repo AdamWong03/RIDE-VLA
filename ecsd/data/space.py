@@ -1,39 +1,13 @@
-"""Map a simulator rollout into the exact tensor space the LeRobot loader emits.
+"""Quantile statistics and action labels for the paired LIBERO cache.
 
-A generated episode (``online_demo_generator``) is recorded in *simulator* space: the
-7-dim OSC command actually sent to the controller, and the 8-dim proprioception the
-environment reports. The policy is trained on the *dataset* space, which is the same
-numbers after two transforms the loader applies in ``transform/state_action.py``:
-
-* per-channel ``q99`` -- ``2*(x-q01)/(q99-q01+1e-6) - 1``, with the channel passed through
-  unchanged when ``q01 == q99``;
-* ``binary`` -- ``(x > 0.5)``, used for the gripper.
-
-Skipping that step is not a cosmetic difference. ``pi05_intent._prepare_examples``
-collates whatever the sample carries; it does not normalize. Feeding a rollout's raw
-command as an action chunk would train the policy to reproduce OSC deltas where it
-expects normalized ones -- and the squashed-by-design q99 range is roughly ±1, so the
-error is invisible in the loss.
-
-There is a *convention* difference on the gripper channel as well:
-
-===================  =========================  =======================
-space                channel 6 values           meaning
-===================  =========================  =======================
-dataset (LeRobot)    {0.0, 1.0}                 1.0 = open
-simulator (OSC_POSE) [-1.0, +1.0]              -1.0 = open, +1.0 = close
-===================  =========================  =======================
-
-Measured on ``put the cream cheese in the bowl``: replaying a demonstration with
-``1 - 2*dataset`` succeeds, with ``2*dataset - 1`` or with the dataset value passed
-straight through it fails, and commanding -1/+1 directly opens/closes the fingers
-(``robot0_gripper_qpos`` 0.0392 vs 0.0009). Getting this backwards makes every rollout
-grasp at air, which is why it is a named function and not an inline expression.
+Cache states and actions are raw simulator values. PairedDataset normalises action labels
+on all seven channels, including the signed gripper. State is normalised only by Inputs,
+using the same checkpoint statistics as evaluation.
 """
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -48,16 +22,6 @@ STATE_LAYOUT = ("x", "y", "z", "roll", "pitch", "yaw", "gripper_joint0", "grippe
 #: ``action`` layout: 6 OSC deltas + 1 gripper command.
 ACTION_LAYOUT = ("x", "y", "z", "roll", "pitch", "yaw", "gripper")
 
-#: Which normalization the loader applies to each channel. ``state[6]`` is named "pad"
-#: upstream but carries the positive finger position, so it is normalized like the rest;
-#: ``state[7]`` is the negative finger, and ``(x > 0.5)`` turns it into a constant 0.0.
-#: Reproduced faithfully rather than "fixed": the policy was trained on that tensor.
-STATE_MODES = ("q99",) * 7 + ("binary",)
-ACTION_MODES = ("q99",) * 6 + ("binary",)
-
-BINARY_THRESHOLD = 0.5
-
-
 def q99(x: np.ndarray, q01: np.ndarray, q99_stats: np.ndarray, channels: np.ndarray) -> np.ndarray:
     """Bit-for-bit openpi's ``Normalize._normalize_quantile``, applied on ``channels`` only.
 
@@ -70,10 +34,6 @@ def q99(x: np.ndarray, q01: np.ndarray, q99_stats: np.ndarray, channels: np.ndar
     out = np.array(x, dtype=np.float64, copy=True)
     out[..., mask] = 2.0 * (x[..., mask] - q01[mask]) / (q99_stats[mask] - q01[mask] + 1e-6) - 1.0
     return out
-
-
-def binary(x: np.ndarray) -> np.ndarray:
-    return (np.asarray(x, dtype=np.float64) > BINARY_THRESHOLD).astype(np.float64)
 
 
 @dataclass(frozen=True)
@@ -91,7 +51,7 @@ class DatasetSpace:
     def from_statistics(cls, source: Any, embodiment: str = "franka") -> DatasetSpace:
         """Read ``dataset_statistics.json`` (a path, or the parsed dict)."""
         data = source
-        if isinstance(source, (str, Path)):
+        if isinstance(source, str | Path):
             path = Path(source).expanduser()
             if not path.is_file():
                 raise FileNotFoundError(f"dataset statistics not found: {path}")
@@ -136,22 +96,24 @@ class DatasetSpace:
             if np.any(q99 < q01):
                 raise ValueError(f"{name}: q99 < q01 in at least one channel")
 
-    def state_channels(self) -> np.ndarray:
-        """Channels whose q01/q99 differ: openpi's ``observation.state`` is eight continuous values."""
-        return np.asarray(self.state_q01 != self.state_q99)
-
     def action_channels(self) -> np.ndarray:
         """Channels whose q01/q99 differ, i.e. the ones a quantile map applies to."""
         return np.asarray(self.action_q01 != self.action_q99)
 
-    # -- the two conversions ----------------------------------------------
-    def state(self, raw: np.ndarray) -> np.ndarray:
-        """Simulator proprioception -> the tensor the policy was trained on."""
-        value = np.asarray(raw, dtype=np.float64)
-        if value.shape[-1] != len(STATE_LAYOUT):
-            raise ValueError(f"state must be {len(STATE_LAYOUT)}-wide, got {value.shape}")
-        return q99(value, self.state_q01, self.state_q99, self.state_channels())
+    def validate_norm_stats(self, norm_stats: Mapping) -> None:
+        """Refuse training labels whose statistics differ from the saved evaluation assets."""
+        for key, width, low, high in (
+            ("state", len(STATE_LAYOUT), self.state_q01, self.state_q99),
+            ("actions", len(ACTION_LAYOUT), self.action_q01, self.action_q99),
+        ):
+            stats = norm_stats[key]
+            for name, expected in (("q01", low), ("q99", high)):
+                actual = np.asarray(getattr(stats, name), dtype=np.float64)[:width]
+                if (actual.shape != expected.shape or not np.isfinite(actual).all()
+                        or not np.allclose(actual, expected, rtol=1e-6, atol=1e-8)):
+                    raise ValueError(f"{key}.{name}: --dataset-stats and --norm-stats disagree")
 
+    # -- the two conversions ----------------------------------------------
     def action(self, sim_command: np.ndarray) -> np.ndarray:
         """Simulator OSC command -> the normalised action label openpi trains on.
 
@@ -179,22 +141,3 @@ class DatasetSpace:
             value,
         )
         return out
-
-
-def example_from_demo(
-    *,
-    images: Sequence[Any],
-    state: np.ndarray,
-    actions: np.ndarray,
-    instruction: str,
-    space: DatasetSpace,
-    source: str,
-) -> dict:
-    """One training sample in the loader's own schema, from a simulated frame."""
-    return {
-        "image": list(images),
-        "lang": instruction,
-        "state": np.asarray(space.state(state), dtype=np.float32),
-        "action": np.asarray(space.action(actions), dtype=np.float32),
-        "source": source,
-    }

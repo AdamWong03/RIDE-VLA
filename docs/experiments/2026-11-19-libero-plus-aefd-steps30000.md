@@ -1,8 +1,11 @@
 # LIBERO-plus, AEFD vs the paired-flow-matching control, both @ 30000
 
-Two arms, identical in everything but `--aefd-weight`. This is the comparison the method
-note asks for in §9: AEFD has to beat the arm that sees the same pairs and the same
-schedule and simply does not distil.
+Historical, uncorrected run. The recorded configuration differs only in `--aefd-weight`,
+but evaluation subsets are incomplete and unequal. The source at `349fd86` also
+normalises training state twice and applies AEFD to all 32 channels; the calibration
+formula is incorrect (these runs report a fixed 0.2, not a calibrated value).
+The corrected implementation must be evaluated anew; these numbers are retained
+as an experiment record, not evidence that corrected AEFD succeeds or fails.
 
 | field | value |
 |---|---|
@@ -50,17 +53,16 @@ Published anchors for the same reference checkpoint: **85.7% total**, Camera 75.
 
 ## What this says, and what it does not
 
-1. **AEFD and the control are level** (65.1% against 64.9%, and within 1.5 points on every
-   track). At this budget the distillation term neither helps nor hurts the closed-loop
-   score. That is a result about the budget, not about the objective: docs §3.5 already
-   recorded that the previous objective also failed to pay for itself at 30k steps.
-2. **The harness still under-scores the reference by ~24 points** (61.5% against the
-   published 85.7%), so no AEFD-vs-published-number comparison is meaningful yet. The
-   coverage protocol (the first four instances of every track, 112 instances) puts the same
-   checkpoint at 84.8%, i.e. the easy subset is right and the full sweep is not.
-3. Both arms beat the reference on `Objects Layout` (58.7/56.0 against 57.2 before the
-   reference finishes that track) and lose badly to it on `Sensor Noise` (49.0/49.2 against
-   71.9), `Camera` (53.4/52.8 against 42.3 — ours higher here) and `Light`.
+1. **The reported partial rates are close** (65.1% and 64.9%), but they cover
+   different task sets. No paired comparison or equivalence conclusion follows.
+   The Objects Layout track differs by 2.7 points and Light by 1.7, so the earlier
+   claim that every track was within 1.5 points was also incorrect.
+2. **The reference is far below the cited published anchor** (61.5% versus 85.7%).
+   The checkpoint/protocol equivalence has not been established. The 112-instance
+   coverage score of 84.8% does not validate the full sweep.
+3. AEFD/control are above the partial reference on Camera, Robot, Light and Background,
+   and below it on Sensor Noise. Their unequal evaluated subsets prevent causal
+   attribution. Control's Objects score (56.0) is below the reference's 57.2.
 
 Per-task, the reference is not uniformly low; a few tasks are near zero, which is the shape
 of a scene/state mismatch rather than a weak policy:
@@ -73,17 +75,14 @@ of a scene/state mismatch rather than a weak policy:
 | `LIVING_ROOM_SCENE5_put_the_white_mug_on_the_left_plate...` | 25.4% | 53.8% |
 | the `_moved` instances (objects-layout variants) | 0-10% | 0-10% |
 
-Every `_moved` instance is near zero for all three models, including the reference that the
-published table scores at 85.7% on that track. Those instances carry their object layout in
-the instance's own init file (`init_files/libero_newobj/...`), and this client overwrites the
-whole MuJoCo state with `benchmark.get_task_init_states(task_id)[0]` after `env.reset()` --
-the same call openpi's LIBERO client makes, but for an instance whose objects were moved it
-puts them back. The next measurement is that line: skip `set_init_state` for instances whose
-state the benchmark does not own, and re-score the reference before touching either arm.
+The low `_moved` scores motivate checking the benchmark's init-state mapping.
+The prior note hypothesised that applying `get_task_init_states(task_id)[0]` restores
+the wrong object layout. This has not been verified from the benchmark assets or
+replays. Skipping `set_init_state` on a filename pattern is not yet a justified fix.
 
 ## Status
 
-* the two arms are trained and evaluated; their comparison stands (AEFD is level with the
-  control at 30k).
-* the harness is open: reference at 84.8% on the coverage subset, 61.5% on the sweep. No
-  number in this file should be quoted against the published table until that gap closes.
+- Both 30k arms have recorded partial evaluations; the evaluated subsets differ.
+- Training input normalisation was inconsistent with evaluation in this revision.
+- The reference protocol remains unresolved. Preserve this record, but establish a
+  fresh matched baseline and rerun corrected training before judging AEFD.

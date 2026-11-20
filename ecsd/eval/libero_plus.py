@@ -1,44 +1,9 @@
-"""LIBERO-plus evaluation: one command, every card, no shard arithmetic.
+"""LIBERO-plus evaluation with one in-process policy worker per GPU.
 
-    python -m ecsd.eval.libero_plus --ckpt "$CKPT" --norm-stats "$STATS" --gpus 8 --out runs/eval
-
-What it does: cut each suite's instances into small units, start one worker per GPU, and let the
-workers claim units from a shared queue (``ecsd.eval.workqueue``). Every worker owns its own GPU,
-its own model copy and its own simulators, and calls the policy in-process -- there is no policy
-server, no port, no batching window and no IPC on the request path.
-
-Why not a server: on this benchmark the per-GPU throughput is set by the MuJoCo + EGL env step, not
-by the policy. With six clients per GPU the server's mean batch stayed at 1.0, because requests
-arrive ~500 ms apart and a 15 ms window never collects two. A server therefore buys batching that
-does not happen, and pays for it with a serialisation hop on every query.
-
-Why not shards: a failing episode runs to the suite's step cap, so the cost per task spans two
-orders of magnitude, and contiguous per-GPU ranges produced a 9h25m tail on a 12h run. With units
-of ~10 tasks the tail is bounded by one unit.
-
-Protocol (LIBERO-plus README: "almost identical to LIBERO", ``num_trials_per_task`` 1):
-
-===================  ============================================================
-trials per instance  1
-wait steps           10, holding [0,0,0,0,0,0,-1]
-step cap             220 spatial/object, 300 goal, 520 libero_10, 400 libero_90
-seed                 7 (``np.random.seed`` and ``env.seed``)
-preprocessing        ``obs[::-1, ::-1]``, resize-with-pad 224
-action execution     the model's chunk of 8, open loop, then re-query
-success              ``env.step`` -> ``done``
-===================  ============================================================
-
-One deviation is required and it is not cosmetic. LIBERO-plus realises the Robot-Initial-States
-track with 1000 ``OnTheGroundPandaN`` classes carrying their own ``init_qpos``, and its env wrapper
-maps ``..._initstate_N`` to that variant. The stock ``set_init_state`` then looks the init file up
-by a name with ``_initstate_N`` stripped and writes the standard pose over the variant, which
-erases the perturbation: measured on all 1550 Robot-Init instances, that alone moved the track from
-62.7% to 83.0%. So the benchmark's init state is applied to everything *except* the robot joints,
-which keep whatever ``env.reset()`` produced.
-
-Not verified on this machine: everything below the model call. There is no LIBERO-plus install and
-no LeRobot dataset here, so the env glue compiles and its bookkeeping is unit-tested against a fake
-env, but no episode has been run through it.
+Instances are allocated by a resumable work queue. Each instance gets a separate
+environment. Input settings are read from the checkpoint and execution settings are
+recorded in protocol.json. See docs/ECSD.md section 7 for the unresolved reference
+baseline; unit-tested bookkeeping is not evidence of a validated benchmark protocol.
 """
 
 from __future__ import annotations
@@ -46,6 +11,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import functools
+import hashlib
 import io
 import json
 import os
@@ -228,11 +194,11 @@ def worker(gpu: int, args: argparse.Namespace, units: list[queue.Unit]) -> int:
     # the problem. Importing it first is the whole fix; it must stay above the torch import.
     import wand.api  # noqa: F401
 
-    from ecsd.audit import load_teacher
-    from ecsd.model import load_norm_stats
+    from ecsd.model import build_model, load_norm_stats, model_config
 
-    model = load_teacher(args.ckpt, action_horizon=args.action_horizon, device="cuda",
-                         discrete_state_input=bool(getattr(args, "discrete_state", True)))
+    config = model_config(action_horizon=args.action_horizon,
+                          discrete_state_input=bool(getattr(args, "discrete_state", True)))
+    model = build_model(config, args.ckpt, "cuda").eval()
     stats = load_norm_stats(args.norm_stats or checkpoint_stats(args.ckpt))
     policy = make_policy(model, stats, args)
     tasks_by_suite = {suite: read_tasks(Path(args.libero_plus), suite) for suite in args.suites}
@@ -296,16 +262,19 @@ def make_policy(model, norm_stats: dict, args):
                     discrete_state=bool(getattr(args, "discrete_state", True)))
 
     def policy(queries: list[tuple[np.ndarray, np.ndarray, str]]) -> np.ndarray:
-        images = np.stack([query[0] for query in queries])
-        states = np.stack([query[1] for query in queries])
-        prompts = [query[2] for query in queries]
-        batch = {"images_perturbed": images, "state": states, "prompt": prompts,
-                 "actions": np.zeros((len(queries), 1, 7), dtype=np.float32)}
+        batch = policy_batch(queries)
         observation = inputs.observation(batch, image_key="images_perturbed", device="cuda")
         chunks = sample_actions(model, observation, seeds=1, num_steps=args.flow_steps)[:, 0]
         return np.stack([unnormalize_actions(chunk, norm_stats) for chunk in chunks.cpu().numpy()])
 
     return policy
+
+
+def policy_batch(queries: list[tuple[np.ndarray, np.ndarray, str]]) -> dict:
+    """Evaluation uses the same raw-state contract as PairedDataset."""
+    return {"images_perturbed": np.stack([query[0] for query in queries]),
+            "state": np.stack([query[1] for query in queries]),
+            "prompt": [query[2] for query in queries]}
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -319,7 +288,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--per-track", type=int, default=None,
                         help="first N instances of every track, to touch each code path cheaply")
     parser.add_argument("--unit", type=int, default=queue.DEFAULT_UNIT, help="instances per unit")
-    parser.add_argument("--no-discrete-state", dest="discrete_state", action="store_false",
+    parser.add_argument("--discrete-state", action=argparse.BooleanOptionalAction, default=None,
                         help="leave the state out of the prompt. pi0.5 has no other path for "
                              "proprioception, so this evaluates a proprio-blind policy; measured "
                              "-4.4 points on the released checkpoint, kept for the ablation")
@@ -330,18 +299,56 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                         help="environments in flight per worker; the ceiling is CPU cores, not memory")
     parser.add_argument("--suites", nargs="+", default=list(INSTANCES))
     parser.add_argument("--max-tasks", type=int, default=0, help="cap per suite (smoke)")
-    parser.add_argument("--resolution", type=int, default=224)
     parser.add_argument("--flow-steps", type=int, default=10)
-    parser.add_argument("--action-horizon", type=int, default=8,
+    parser.add_argument("--action-horizon", type=int, default=None,
                         help="chunk length the checkpoint was trained as (§6/§7: 8)")
-    parser.add_argument("--config", default="pi05_libero")
-    parser.add_argument("--max-token-len", type=int, default=200)
+    parser.add_argument("--max-token-len", type=int, default=None)
     parser.add_argument("--dry-run", action="store_true", help="print the plan and stop")
     parser.add_argument("--report-only", action="store_true", help="aggregate what is finished")
     parser.add_argument("--progress", action="store_true", help="count finished units, never raise")
     parser.add_argument("--worker-gpu", type=int, default=None,
                         help="internal: run one worker for this card instead of launching them")
     return parser.parse_args(argv)
+
+
+def resolve_input_contract(args) -> None:
+    """Use the saved input interface; reject accidental overrides of a trained checkpoint."""
+    meta_path = Path(args.ckpt) / "aefd.json"
+    contract = json.loads(meta_path.read_text()).get("input_contract", {}) if meta_path.exists() else {}
+    for name, default in (("discrete_state", True), ("action_horizon", 8), ("max_token_len", 200)):
+        requested = getattr(args, name)
+        saved = contract.get(name)
+        if saved is not None and requested is not None and saved != requested:
+            raise ValueError(f"{name}={requested} disagrees with checkpoint input contract {saved}")
+        setattr(args, name, requested if requested is not None else contract.get(name, default))
+
+
+def record_protocol(args) -> None:
+    """A queue may resume only with the same checkpoint, statistics and evaluation settings."""
+    ckpt = Path(args.ckpt).resolve()
+    weights = ckpt / "model.safetensors"
+    norm_path = Path(args.norm_stats or checkpoint_stats(ckpt)).resolve()
+    protocol = {key: getattr(args, key) for key in (
+        "discrete_state", "action_horizon", "max_token_len", "flow_steps", "replan_steps",
+        "suites", "per_track", "max_tasks", "unit", "envs_per_gpu",
+    )}
+    protocol.update({"checkpoint": str(ckpt), "weights_bytes": weights.stat().st_size,
+                     "weights_mtime_ns": weights.stat().st_mtime_ns,
+                     "norm_stats_sha256": hashlib.sha256(norm_path.read_bytes()).hexdigest(),
+                     "libero_plus": str(Path(args.libero_plus).resolve()), "seed": SEED,
+                     "state_contract": "raw_simulator_then_inputs_quantile_once",
+                     "image_size": libero_env.RESIZE, "settle_steps": libero_env.NUM_STEPS_WAIT,
+                     "max_steps": libero_env.MAX_STEPS, "stack": libero_env.FROZEN_STACK})
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    path = out / "protocol.json"
+    if path.exists():
+        if json.loads(path.read_text()) != protocol:
+            raise ValueError("evaluation protocol changed; use a new --out directory")
+    else:
+        if any((out / "results").glob("*.json")):
+            raise ValueError("existing results have no protocol record; use a new --out directory")
+        path.write_text(json.dumps(protocol, indent=2))
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -371,7 +378,11 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.worker_gpu is not None:
+        resolve_input_contract(args)
         return worker(args.worker_gpu, args, units)
+
+    resolve_input_contract(args)
+    record_protocol(args)
 
     # One subprocess per card rather than multiprocessing: the worker needs the parent's whole
     # environment (EGL vendor dir, MAGICK_HOME, PYTHONPATH) and it must not re-import __main__,

@@ -1,86 +1,88 @@
-# ECSD
+# RIDE-VLA / AEFD
 
-Same-state observation pairs + clean EMA teacher + action-expert functional distillation (AEFD),
-for pi0.5 on LIBERO / LIBERO-plus.
+Action-Expert Functional Distillation for pi0.5, built on the pinned OpenPI submodule.
+A clean EMA teacher and a perturbed student see observations of the same physical state.
+The teacher's frozen action expert decodes the student's per-layer prefix; its seven
+physical action velocities are matched to the clean teacher's. Native 32-channel flow
+matching remains the supervised objective.
 
-The distillation term does not compare representations and does not compare predicted actions. It
-feeds the student's visual-language prefix to the *teacher's* frozen action expert and asks whether
-the decision comes out the same as the teacher's own:
-
-```
-L = |v_S - u_t|^2  +  weight * | D_T(z_S, x_t, t) - sg(D_T(z_T, x_t, t)) |^2
-```
-
-Method, frozen scope, measured facts, performance budget, gates and the stop condition:
-**[docs/ECSD.md](docs/ECSD.md)**.
-
-## Environment
-
-One venv, `third_party/openpi/.venv`, created by `scripts/setup.sh` from the pinned submodule's
-own lock (torch 2.7.1, jax, transformers 4.53.2, numpy<2, pillow, h5py, mujoco 2.3.7, pytest,
-ruff). The root `pyproject.toml` records what the code imports; it is not a second environment,
-and `uv sync` at the root would create one whose torch disagrees with the one the model code was
-measured on.
-
-```bash
-set -a; . ./.env; set +a                                   # machine paths, EGL vendor dir
-PYTHONPATH=. third_party/openpi/.venv/bin/python -m pytest tests -q
-third_party/openpi/.venv/bin/python tools/check_egl.py     # must print >= 1 device
-```
-
-`.env` holds only what the code or a library reads (paths, the EGL vendor directory, the caches).
-Every run knob -- batch, steps, the AEFD weight and its warmup, the EMA schedule, workers,
-compile, DDP -- is a CLI flag on `python -m ecsd.train`; nothing reads it from the environment, so
-there is one place to look.
-
-## Run
-
-```bash
-bash scripts/setup.sh                                              # submodule, one venv, checkpoint
-python -m ecsd.data.render_cache --help                            # build the paired cache (needs EGL)
-python tools/check_cross_expert.py --checkpoint "$CKPT" --batch 4  # Gate C: the cross decode is exact
-python -m ecsd.audit --checkpoint "$CKPT" --out gate_b.json        # Gate B: the teacher's own audit
-python -m ecsd.train --init "$CKPT" --data "$CACHE" ...            # the 30k arm
-python -m ecsd.eval.libero_plus --ckpt "$CKPT" --gpus 8 --out runs/eval
-```
+[Method and input contract](docs/ECSD.md) ·
+[First run, with unresolved issues](docs/experiments/2026-11-19-libero-plus-aefd-steps30000.md) ·
+[Separate historical experiments](docs/experiments/prior-work.md)
 
 ## Status
 
-Written: `ecsd/data/`, `ecsd/flow.py`, `ecsd/model.py`, `ecsd/train.py`, `ecsd/audit.py`,
-`ecsd/eval/`, `tools/`, `tests/`.
+The first 30k AEFD/control runs have partial results, but used an incorrect training
+state transform and evaluated different subsets. The full reference score also has an
+unresolved protocol gap. They do **not** establish AEFD's effectiveness.
 
-Not written: a standalone policy server -- evaluation loads the checkpoint in-process.
+Current code fixes raw-state handling, limits AEFD to seven physical channels and
+calibrates the weight for `FM + lambda * AEFD`. Corrected training/full evaluation
+results are not yet available. No change to the cross-decoding mechanism is made.
 
-No result in this repository comes from the AEFD trainer yet; the numbers in `docs/ECSD.md` are
-the previous objective's runs plus the cross-decode check and one step's measured cost.
+## Environment and checks
 
-## What is here
+```bash
+cp .env.example .env                      # fill machine paths
+bash scripts/setup.sh                    # pinned OpenPI environment and local checkpoint
+source third_party/openpi/.venv/bin/activate
+export PYTHONPATH=.
+python -m pytest tests -q
+ruff check ecsd tests tools
+```
 
-| path | contents |
+The model environment is `third_party/openpi/.venv`; the root `pyproject.toml` records
+imports and checks, rather than defining a second training environment. OpenPI's
+pinned Transformers replacements are installed by setup. Set `WITH_LIBERO=1` for
+simulator dependencies in this same environment: evaluation loads the model in-process.
+The benchmark source and assets must be available separately via `LIBERO_HOME`/`PYTHONPATH`.
+
+## Data and training
+
+```bash
+python -m ecsd.data.render_cache --help
+python tools/check_cross_expert.py --checkpoint "$CKPT" --batch 4
+
+# Calibrate only, then exit. Use the same checkpoint/data/settings as training.
+python -m ecsd.train --init "$CKPT" --norm-stats "$STATS" \
+  --dataset-stats "$STATS" --data "$CACHE" --out runs/calibration \
+  --steps 30000 --batch 4 --calibrate-grad-share 16 --calibrate-target 0.15
+
+# Applied weight is loaded, logged and saved. Choose batch/GPU settings for your hardware.
+python -m ecsd.train --init "$CKPT" --norm-stats "$STATS" \
+  --dataset-stats "$STATS" --data "$CACHE" --out runs/aefd \
+  --steps 30000 --batch 4 --aefd-calibration runs/calibration/grad_share.json
+```
+
+For the paired-FM control, keep the configuration identical and replace
+`--aefd-calibration ...` with `--aefd-weight 0`, using a separate output directory.
+For multiple GPUs use `torchrun --nproc_per_node N -m ecsd.train ...`; `--batch` is global.
+Calibration is specific to the chosen data/checkpoint and is not automatically run by training.
+
+## Evaluation
+
+```bash
+python -m ecsd.eval.libero_plus --ckpt "$CKPT" --libero-plus "$LIBERO_HOME" \
+  --gpus 8 --flow-steps 10 --replan-steps 5 --out runs/eval
+```
+
+Trained checkpoints supply their input settings through `aefd.json`. For an external
+checkpoint, explicitly select `--action-horizon`, `--discrete-state`/`--no-discrete-state`
+and `--max-token-len` to match the experiment being reproduced. Each output directory
+records a protocol and refuses to mix settings. `--per-track 4` is a 112-instance
+coverage check, not a full benchmark result.
+
+## Code
+
+| Path | Purpose |
 |---|---|
-| `ecsd/data/space.py` | q99 + gripper convention |
-| `ecsd/data/index.py` | LeRobot-frame <-> MuJoCo-state index |
-| `ecsd/data/render.py` | same-state re-render |
-| `ecsd/data/cameras.py` | camera ranges |
-| `ecsd/data/pairs.py` | perturbation taxonomy |
-| `ecsd/data/cache.py` | offline episode cache |
-| `tools/verify_state_alignment.py` | frame / state alignment check |
-| `tools/check_render.py` | same-state re-render check |
-| `tools/check_egl.py` | EGL availability check |
-| `ecsd/flow.py` | joint layer loop, prefix cache, cross decode |
-| `ecsd/model.py` | the model, its inputs, the sampler evaluation uses |
-| `ecsd/train.py` | `L_FM + weight * L_AEFD`, EMA teacher, DDP, gradient-share calibration |
-| `ecsd/eval/` | work queue, LIBERO client, one-command LIBERO-plus evaluation |
-| `tests/` | numpy + GPU tests |
-| `docs/ECSD.md` | the method document |
+| `ecsd/data/pairset.py` | paired images, raw state, normalised action labels |
+| `ecsd/model.py` | common model/input path; state normalised once |
+| `ecsd/flow.py` | per-layer prefix capture and teacher cross decode |
+| `ecsd/train.py` | FM + seven-channel AEFD, FP32 EMA, gradient calibration |
+| `ecsd/eval/` | evaluation and resumable queue |
+| `tools/` | alignment/render/numerical checks and conversion utilities |
+| `tests/` | regression tests |
 
-## How to read it
-
-1. `docs/ECSD.md` §1 -- the objective, why not hidden-state MSE or action consistency, and the
-   per-layer pi0.5 interface. Then §1.3, the frozen scope.
-2. §3 -- what the previous runs measured, including the null result the new objective answers.
-3. §4 -- the performance budget the code is written against.
-4. §8 -- the gates, in the order they run: A, then C, then the comparison runs. Gate B is no
-   longer on the path; its measured result is what makes the cross decode worth querying.
-5. §9 -- the stop condition: the cross decode has to be exact and the gradient share calibrated
-   before a comparison run is launched.
+Obsolete teacher-sampling/filter code and generated-state substitution code were removed.
+Their source remains in Git history at `62618b1`; historical measurements are kept in docs.

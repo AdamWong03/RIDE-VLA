@@ -1,13 +1,8 @@
-"""LIBERO episodes exactly as openpi's ``examples/libero/main.py`` runs them.
+"""LIBERO environment helpers and the current AEFD evaluation settings.
 
-Kept identical to the official client wherever the official client defines behaviour: the
-180-degree rotation, ``resize_with_pad`` to 224, 10 settle steps of the dummy action, the per-suite
-step budgets, ``state = eef pos + axis-angle + gripper qpos``, the model's own chunk executed
-open-loop, and the raw action sent to ``env.step`` unchanged. A checkpoint evaluated here sees the
-same inputs it would see through the official client, which is what makes a number comparable.
-
-Trimmed from the version this project already ran: no episode recording, no reference frames, no
-mid-episode continuation. Those belonged to a different method.
+Image preprocessing, robot-state extraction and step budgets follow the OpenPI
+LIBERO client. LIBERO-plus init-state handling still needs reference validation;
+sharing these utilities alone does not establish benchmark equivalence.
 """
 
 from __future__ import annotations

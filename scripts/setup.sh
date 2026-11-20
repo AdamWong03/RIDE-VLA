@@ -39,6 +39,16 @@ fi
 #    there is no second environment and `uv sync` at the repo root would create one.
 (cd "$OPENPI_DIR" && uv sync --frozen)
 
+# OpenPI requires these patched Transformers modules (its README PyTorch setup).
+"$OPENPI_DIR/.venv/bin/python" - "$OPENPI_DIR" <<'PYTHON'
+import pathlib
+import shutil
+import sys
+import transformers
+source = pathlib.Path(sys.argv[1]) / "src/openpi/models_pytorch/transformers_replace"
+shutil.copytree(source, pathlib.Path(transformers.__file__).parent, dirs_exist_ok=True)
+PYTHON
+
 # 4. a base checkpoint in openpi's PyTorch format
 : "${BASE_CKPT:?set BASE_CKPT (output dir) in .env}"
 if [ -f "$BASE_CKPT/model.safetensors" ]; then
@@ -57,16 +67,13 @@ if [ -n "${PALIGEMMA_TOKENIZER:-}" ]; then
     echo "tokenizer: $OPENPI_DATA_HOME/big_vision/paligemma_tokenizer.model"
 fi
 
-# 6. the LIBERO environment, only if asked. Separate on purpose: LIBERO-plus pins numpy==1.22.4
-#    and robosuite==1.4.0 against the model venv's numpy 1.26 and transformers 4.53, and the
-#    simulator side never imports torch. `wand` also needs libMagickWand, which is not a pip
-#    package -- install imagemagick wherever your shared libraries live and set MAGICK_HOME.
+# 6. Evaluation loads the policy and simulator in the same process.
+# Keep the physics versions used by the benchmark; do not create an unused second venv.
 if [ "${WITH_LIBERO:-0}" = "1" ]; then
-    uv venv --python 3.11 "$ROOT/.venv-libero"
-    uv pip install --python "$ROOT/.venv-libero/bin/python" \
+    uv pip install --python "$OPENPI_DIR/.venv/bin/python" \
         "numpy<2" "mujoco==2.3.7" "robosuite==1.4.0" "bddl==1.0.1" \
         easydict future cloudpickle "hydra-core>=1.3" termcolor "numba<0.62" pynput psutil \
-        wand scikit-image "gym==0.25.2" einops opencv-python-headless matplotlib scipy
+        wand scikit-image "gym==0.25.2" einops "opencv-python-headless<4.12" matplotlib scipy
 fi
 
 # 7. prove the stack imports before anything is scheduled

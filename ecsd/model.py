@@ -50,22 +50,13 @@ PERTURBED = "images_perturbed"
 def model_config(*, action_horizon: int = 8, paligemma_variant: str = "gemma_2b",
                  action_expert_variant: str = "gemma_300m", dtype: str = "bfloat16",
                  discrete_state_input: bool = True) -> pi0_config.Pi0Config:
-    """openpi's ``pi05_libero`` model config, with the torch sampler left uncompiled.
+    """The pinned pi05_libero config with explicit experimental input settings.
 
-    ``discrete_state_input`` is **on**, which is not what openpi's ``pi05_libero`` entry says. pi0.5
-    has no ``state_proj`` at all (``pi0_pytorch.py:107`` builds it only when ``not pi05``, and
-    ``embed_suffix`` reads the state only in that branch), so the *only* way proprioception reaches
-    pi0.5 is the discretised ``State:`` block inside the prompt. With the flag off the model is
-    blind to the arm: zeroing the state left the predicted chunk bit-for-bit identical. Measured on
-    the released checkpoint over the 112-instance coverage protocol of docs §7, the flag is worth
-    +4.4 points (80.4% -> 84.8%), and the per-track pattern moves onto the published one
-    (Robot-Initial-States and Camera are exactly where a proprio-blind policy loses most).
-
-    Two changes from openpi's entry: the action horizon is the data contract's 8 (docs §6 stores
-    ``(H, 7)`` chunks and §7 executes 8 open-loop; openpi's own pi05_libero trains on 10), and
-    ``pytorch_compile_mode=None`` -- openpi's default wraps ``PI0Pytorch.sample_actions`` in
-    ``torch.compile(mode="max-autotune")``, a method nothing here calls (``sample_actions`` below
-    is the batched one) and whose start-up cost §4.4 already paid for once.
+    AEFD defaults to eight actions and a discrete state prompt. OpenPI's official
+    pi05_libero entry uses ten actions and disables that prompt. The historical
+    112-instance comparison is coverage evidence only, not a full-benchmark result.
+    Save these choices with each checkpoint and use them unchanged during evaluation.
+    The repository sampler is uncompiled; compiling OpenPI's unused sampler is wasted work.
     """
     base = _config.get_config("pi05_libero").model
     return dataclasses.replace(base, action_horizon=action_horizon, paligemma_variant=paligemma_variant,
@@ -160,7 +151,7 @@ class Inputs:
 
     Every number comes from the batch exactly as the data path wrote it (§6): uint8 224² frames in
     the two camera slots plus the masked zero slot pi05_libero leaves empty, the state in dataset
-    space (quantile-normalised here, which is openpi's ``Normalize(use_quantiles=True)``), and
+    raw simulator space (quantile-normalised once here, as in evaluation), and
     actions already q99-normalised, which only get padded to the model's action width.
     """
 
@@ -168,8 +159,7 @@ class Inputs:
     action_dim: int = 32
     max_token_len: int = 200
     #: pi0.5 carries proprioception as discrete tokens inside the prompt ("Task: ..., State: ...").
-    #: This must agree with ``model_config(discrete_state_input=...)``: the weights were trained on
-    #: that prompt format, and the model has no other path for the state (see ``model_config``).
+    #: Must match the checkpoint's input contract; pi0.5 has no other state input path.
     discrete_state: bool = True
 
     def observation(self, batch: dict, *, image_key: str, device) -> _model.Observation:
@@ -231,11 +221,8 @@ def sample_actions(model: PI0Pytorch, observation: _model.Observation, *, seeds:
                    generator: torch.Generator | None = None) -> torch.Tensor:
     """``seeds`` action chunks per row: ``(B, K, H, 7)`` normalised, from ONE forward of B*K rows.
 
-    Evaluation calls this with one seed per row; the K tiling is what ``ecsd.audit`` samples the
-    teacher's conditional distribution with (docs §8, Gate B). Each row is tiled ``seeds`` times,
-    so the prefix of the whole batch is one call and the Euler loop runs once over B*K rows -- K
-    sequential calls of B rows would launch the same kernels K times on a K-th of the data. The
-    visited flow states are dropped: nothing here contracts the flow path (§1).
+    Evaluation uses one seed per row. Repeated draws are batched into B*K rows;
+    the visited flow states are dropped. No action sampling occurs during AEFD training.
     """
     rows = observation.state.shape[0]
     action_horizon, action_dim = model.config.action_horizon, model.config.action_dim

@@ -143,7 +143,7 @@ def read_env_args(hdf5: Path) -> dict:
             return {}
     if isinstance(raw, np.ndarray):
         raw = raw.item()
-    if isinstance(raw, (bytes, np.bytes_)):
+    if isinstance(raw, bytes | np.bytes_):
         raw = bytes(raw).decode("utf-8")
     if not isinstance(raw, str):
         return {}

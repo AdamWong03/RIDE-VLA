@@ -11,10 +11,7 @@ import numpy as np
 import pytest
 
 from ecsd.data.space import (
-    ACTION_LAYOUT,
-    STATE_LAYOUT,
     DatasetSpace,
-    example_from_demo,
 )
 
 STATS = {
@@ -92,20 +89,6 @@ def test_action_q99_has_no_clip_like_the_loader():
     assert out[0] > 2.2
 
 
-def test_state_is_quantile_mapped_on_all_eight_channels():
-    """Including the second finger: openpi's ``observation.state`` is eight continuous values.
-
-    The loader this was first written against binarised the last one, which would hand the model a
-    0/1 where it was trained on a quantile -- and the model is the thing being audited.
-    """
-    sp = space()
-    out = sp.state(raw_state())
-    q01, q99 = np.asarray(STATS["franka"]["state"]["q01"]), np.asarray(STATS["franka"]["state"]["q99"])
-    expected = 2 * (raw_state() - q01) / (q99 - q01 + 1e-6) - 1
-    np.testing.assert_allclose(out, expected, atol=1e-12)
-    assert out[7] != 0.0
-
-
 def test_statistics_with_the_wrong_width_are_refused():
     bad = {"franka": {"state": {"q01": [0.0] * 7, "q99": [1.0] * 7},
                       "action": dict(STATS["franka"]["action"])}}
@@ -119,17 +102,3 @@ def test_missing_embodiment_block_is_refused():
 
 
 # ------------------------------------------------------------- sample building
-def test_example_is_in_the_loader_schema_and_keeps_frame_state_action_aligned():
-    horizon = 8
-    states = np.stack([raw_state() + i for i in range(horizon + 4)])
-    actions = np.stack([sim_action() for _ in range(horizon + 4)])
-    sample = example_from_demo(
-        images=[object()], state=states[3], actions=actions[3:3 + horizon],
-        instruction="put the cream cheese in the bowl", space=space(), source="robot_init",
-    )
-    assert sample["lang"] == "put the cream cheese in the bowl"
-    assert sample["action"].shape == (horizon, len(ACTION_LAYOUT))
-    assert sample["state"].shape == (len(STATE_LAYOUT),)
-    assert sample["source"] == "robot_init"
-    # the state row is the one that was asked for, not the episode's first
-    np.testing.assert_allclose(sample["state"], space().state(states[3]).astype(np.float32))

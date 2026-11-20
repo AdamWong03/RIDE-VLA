@@ -1,7 +1,6 @@
 """Build an openpi-PyTorch pi05_base checkpoint from a LeRobot-format export.
 
-The alternative to `scripts/setup.sh --convert`, for machines where pulling the 8 GB JAX
-checkpoint from `OPENPI_BASE_URI` is impractical. The LeRobot export of pi0.5 already uses
+Used by `scripts/setup.sh` when a local LeRobot export is available. The LeRobot export of pi0.5 already uses
 openpi's tensor names, so this is a dtype conversion plus one missing tensor: LeRobot's export
 omits the PaliGemma text embedding. PaliGemma ties that embedding to its output head, and the head
 *is* in the export, so the embedding is recovered from it exactly -- no second checkpoint needed.
@@ -12,7 +11,6 @@ is stripped; nothing else about the layout is rewritten.
 
     python tools/convert_base_ckpt.py \
         --src /path/to/lerobot-pi05-base/model.safetensors \
-        --embed-src /path/to/checkpoint-with-the-embedding/model.safetensors \
         --out "$BASE_CKPT"
 """
 from __future__ import annotations
@@ -36,18 +34,6 @@ def header(path: Path) -> dict:
         out = json.loads(handle.read(size))
     out.pop("__metadata__", None)
     return out
-
-
-def embed_key_in(path: Path, wanted: str) -> str:
-    """The embedding's key in `path`: openpi's name, or the same tensor under another prefix."""
-    keys = header(path)
-    if wanted in keys:
-        return wanted
-    suffix = "language_model.embed_tokens.weight"
-    candidates = [k for k in keys if k.endswith(suffix)]
-    if len(candidates) != 1:
-        raise SystemExit(f"no unique {suffix} in {path}: {candidates[:5]}")
-    return candidates[0]
 
 
 def main(argv=None) -> int:

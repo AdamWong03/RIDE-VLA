@@ -38,7 +38,7 @@ class CameraRanges:
     def from_config(cls, config: Mapping | None) -> CameraRanges:
         if not config:
             return cls()
-        known = {key: tuple(value) if isinstance(value, (list, tuple)) else value
+        known = {key: tuple(value) if isinstance(value, list | tuple) else value
                  for key, value in dict(config).items()
                  if key in cls.__dataclass_fields__}
         return cls(**known)

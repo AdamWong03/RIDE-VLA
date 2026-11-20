@@ -53,6 +53,7 @@ from torch import nn
 from ecsd.data.pairset import PairedDataset, collate
 from ecsd.data.space import DatasetSpace
 from ecsd.model import (
+    ACTION_DIM_REAL,
     CLEAN,
     PERTURBED,
     Inputs,
@@ -88,8 +89,11 @@ def parse_args(argv=None):
     p.add_argument("--steps", type=int, required=True)
     p.add_argument("--batch", type=int, default=32, help="global batch (§4.1: 8 GPUs x 4)")
     # objective
-    p.add_argument("--aefd-weight", type=float, default=AEFD_WEIGHT,
+    objective = p.add_mutually_exclusive_group()
+    objective.add_argument("--aefd-weight", type=float, default=None,
                    help="weight of L_AEFD, added to L_FM (docs §1)")
+    objective.add_argument("--aefd-calibration", type=Path,
+                           help="use the weight from a corrected 7-channel grad_share.json")
     p.add_argument("--aefd-warmup", type=int, default=AEFD_WARMUP,
                    help="optimizer steps to ramp the AEFD weight over")
     p.add_argument("--ema", type=float, default=EMA_START, help="teacher decay at step 0")
@@ -125,7 +129,24 @@ def parse_args(argv=None):
                         "AEFD at --calibrate-target of the gradient, and exit without training")
     p.add_argument("--calibrate-target", type=float, default=0.15,
                    help="target AEFD share of the gradient norm (the previous project's 15%%)")
-    return p.parse_args(argv)
+    args = p.parse_args(argv)
+    if not 0 < args.calibrate_target < 1:
+        p.error("--calibrate-target must be strictly between 0 and 1")
+    if args.calibrate_grad_share < 0:
+        p.error("--calibrate-grad-share must be nonnegative")
+    if args.aefd_calibration:
+        report = json.loads(args.aefd_calibration.read_text())
+        if report.get("aefd_channels") != ACTION_DIM_REAL or report.get("loss") != "fm_plus_weight_aefd":
+            p.error("calibration must use the corrected 7-channel additive objective; recalibrate")
+        expected = weight_for_grad_share(report["aefd_per_demo"], report["target_share"])
+        if not math.isclose(float(report["weight"]), expected, rel_tol=1e-6):
+            p.error("calibration weight disagrees with its gradient ratio and target")
+        args.aefd_weight = expected
+    elif args.aefd_weight is None:
+        args.aefd_weight = AEFD_WEIGHT
+    if not math.isfinite(args.aefd_weight) or args.aefd_weight < 0:
+        p.error("--aefd-weight must be finite and nonnegative")
+    return args
 
 
 # ----------------------------------------------------------------------------- schedules
@@ -154,14 +175,14 @@ def demo_row_loss(velocity_out: torch.Tensor, target: torch.Tensor) -> torch.Ten
 
 
 def aefd_row_loss(cross: torch.Tensor, teacher: torch.Tensor) -> torch.Tensor:
-    """Per-row ``|D_T(z_S) - sg(D_T(z_T))|^2`` over the whole action chunk.
+    """Per-row functional distillation on LIBERO's seven physical control channels only.
 
-    ``cross`` is the teacher's action expert decoding the student's prefix and ``teacher`` the same
-    expert decoding its own, both ``(B, H, A)`` float32, averaged over the model's whole action
-    width exactly as ``demo_row_loss`` does. The reference carries no gradient: it is the teacher's
-    decision at this flow state, and the student does not get to move it (docs §1).
+    FM still supervises all 32 channels. Padding is not a robot decision and receives no
+    direct AEFD supervision; the frozen reference cannot receive a gradient.
     """
-    return (cross - teacher.detach()).pow(2).mean(dim=(1, 2))
+    if cross.shape != teacher.shape or cross.ndim != 3 or cross.shape[-1] < ACTION_DIM_REAL:
+        raise ValueError("AEFD requires matching [B, H, A] tensors with at least seven channels")
+    return (cross[..., :ACTION_DIM_REAL] - teacher.detach()[..., :ACTION_DIM_REAL]).pow(2).mean(dim=(1, 2))
 
 
 def total_row_loss(demo_row: torch.Tensor, aefd_row: torch.Tensor, weight: float) -> torch.Tensor:
@@ -230,6 +251,7 @@ class StepTerms:
 
     demo_row: torch.Tensor
     aefd_row: torch.Tensor
+    padding_row: torch.Tensor | None = None
 
 
 def step_terms(net, model: PI0Pytorch, teacher: PI0Pytorch, teacher_net, inputs: Inputs, batch: dict,
@@ -256,18 +278,24 @@ def step_terms(net, model: PI0Pytorch, teacher: PI0Pytorch, teacher_net, inputs:
         teacher_out = cross_velocity(teacher, teacher_states, teacher_pad, x_t, time)
     cross = cross_velocity(teacher, states, prefix_pad, x_t, time)
 
+    # Diagnostic only: padding error never enters the optimisation objective.
+    with torch.no_grad():
+        padding_row = (cross[..., ACTION_DIM_REAL:] - teacher_out[..., ACTION_DIM_REAL:]).pow(2).mean(dim=(1, 2))
     return StepTerms(demo_row=demo_row_loss(student_out, u_t),
-                     aefd_row=aefd_row_loss(cross, teacher_out))
+                     aefd_row=aefd_row_loss(cross, teacher_out), padding_row=padding_row)
 
 
 def step_metrics(terms: StepTerms, *, weight: float, decay: float) -> dict:
     """The per-step log line: both losses and the two schedules."""
-    return {
+    metrics = {
         "fm_demo": terms.demo_row.mean().detach(),
         "aefd": terms.aefd_row.mean().detach(),
         "aefd_weight": weight,
         "ema_decay": decay,
     }
+    if terms.padding_row is not None:
+        metrics["aefd_padding_mse"] = terms.padding_row.mean().detach()
+    return metrics
 
 
 # ----------------------------------------------------------------------------- calibration
@@ -280,7 +308,31 @@ def grad_norm(parameters) -> float:
             continue
         square = parameter.grad.detach().float().pow(2).sum()
         total = square if total is None else total + square
-    return float(total.sqrt())
+    return float(total.sqrt()) if total is not None else 0.0
+
+
+def weight_for_grad_share(ratio: float, target: float) -> float:
+    """Solve lambda*r/(1+lambda*r)=target for L_FM + lambda*L_AEFD.
+
+    This is a share of the two gradient norms' sum, not of the norm of their vector sum.
+    """
+    if not math.isfinite(ratio) or ratio <= 0:
+        raise ValueError("gradient ratio must be finite and positive")
+    if not math.isfinite(target) or not 0 < target < 1:
+        raise ValueError("target gradient share must be strictly between 0 and 1")
+    weight = target / (ratio * (1 - target))
+    if not math.isfinite(weight):
+        raise ValueError("calibrated weight is non-finite")
+    return weight
+
+
+def average_gradients(parameters) -> None:
+    """Calibration uses unwrapped models; measure the global-batch gradient, as DDP would."""
+    if dist.is_initialized():
+        for parameter in parameters:
+            if parameter.grad is not None:
+                dist.all_reduce(parameter.grad)
+                parameter.grad.div_(dist.get_world_size())
 
 
 def calibrate(net, model: PI0Pytorch, teacher: PI0Pytorch, teacher_net, ddp_net, inputs: Inputs, batches, device,
@@ -292,29 +344,41 @@ def calibrate(net, model: PI0Pytorch, teacher: PI0Pytorch, teacher_net, ddp_net,
     loss magnitudes. Nothing is stepped and no EMA is applied, so the weights stay the ones the run
     starts from. The share the previous project calibrated to is 15%.
 
-    Both terms now reach the same parameters -- AEFD's gradient enters through the student's prefix
-    stack -- so the ratio is what decides whether 0.2 is a distillation weight or a second objective.
+    Norms cover all student parameters. AEFD reaches only the prefix stack, while FM
+    also reaches the student action expert. The report names this measurement scope.
     """
+    if steps < 1:
+        raise ValueError("calibration needs at least one batch")
+    weight_for_grad_share(1.0, target)  # validate before building an expensive graph
     parameters = list(model.parameters())
+    model.zero_grad(set_to_none=True)
     demo_norms, aefd_norms = [], []
     for _ in range(steps):
         batch = next(batches)
-        terms = step_terms(net, model, teacher, teacher_net, inputs, batch, device)
         with no_sync(ddp_net):
+            terms = step_terms(net, model, teacher, teacher_net, inputs, batch, device)
             terms.demo_row.mean().backward(retain_graph=True)
-        demo_norms.append(grad_norm(parameters))
-        model.zero_grad(set_to_none=True)
-        with no_sync(ddp_net):
+            average_gradients(parameters)
+            demo_norms.append(grad_norm(parameters))
+            model.zero_grad(set_to_none=True)
             terms.aefd_row.mean().backward()
+        average_gradients(parameters)
         aefd_norms.append(grad_norm(parameters))
         model.zero_grad(set_to_none=True)
     if not any(aefd_norms):
         raise RuntimeError(f"no AEFD gradient in {steps} steps: the student's prefix states carry no path to "
                            f"the teacher's action expert, so there is nothing to calibrate")
-    ratio = float(np.mean(aefd_norms)) / float(np.mean(demo_norms))
+    demo_mean, aefd_mean = float(np.mean(demo_norms)), float(np.mean(aefd_norms))
+    if not math.isfinite(demo_mean) or demo_mean <= 0:
+        raise ValueError("FM gradient norm must be finite and positive")
+    ratio = aefd_mean / demo_mean
+    weight = weight_for_grad_share(ratio, target)
     return {"steps": steps, "demo_grad_norm_mean": float(np.mean(demo_norms)),
             "aefd_grad_norm_mean": float(np.mean(aefd_norms)), "aefd_per_demo": ratio,
-            "target_share": target, "weight": target / (ratio * (1 - target) + target)}
+            "target_share": target, "weight": weight,
+            "weighted_grad_share": weight * aefd_mean / (demo_mean + weight * aefd_mean),
+            "loss": "fm_plus_weight_aefd", "aefd_channels": ACTION_DIM_REAL,
+            "gradient_scope": "all_student_parameters_global_batch"}
 
 
 def no_sync(ddp_net):
@@ -421,13 +485,14 @@ def main(argv=None) -> int:
     out = Path(args.out)
     if is_main:
         out.mkdir(parents=True, exist_ok=True)
-        (out / "args.json").write_text(json.dumps(vars(args), indent=1))
+        (out / "args.json").write_text(json.dumps(vars(args), indent=1, default=str))
 
     config = model_config(action_horizon=args.action_horizon, paligemma_variant=args.paligemma_variant,
                           action_expert_variant=args.action_expert_variant)
     norm_stats = load_norm_stats(args.norm_stats)
     inputs = Inputs(norm_stats=norm_stats, action_dim=config.action_dim, max_token_len=config.max_token_len)
     space = DatasetSpace.from_statistics(args.dataset_stats)
+    space.validate_norm_stats(norm_stats)
     dataset = PairedDataset(args.data, space=space, horizon=args.action_horizon, seed=args.seed)
     if args.batch % world:
         raise SystemExit(f"--batch {args.batch} is not divisible by world size {world}")
@@ -445,7 +510,7 @@ def main(argv=None) -> int:
     net = VelocityNet(student)
     teacher_net = PrefixNet(teacher)
     ddp_net = None
-    if world > 1:
+    if world > 1 and not args.calibrate_grad_share:
         ddp_net = ddp(net, args.ddp_static_graph,
                       {"device_ids": [device.index] if device.type == "cuda" else None,
                        "gradient_as_bucket_view": args.ddp_bucket_view, "bucket_cap_mb": args.ddp_bucket_mb})
@@ -459,8 +524,9 @@ def main(argv=None) -> int:
         # 0.88 s step on 8xA100. Its decode stays eager (it carries a key/value cache).
         teacher_net = torch.compile(teacher_net, mode="default", dynamic=False)
     optim = adamw(student, args)
-    meta = {"objective": "aefd", "init": args.init, "args": vars(args),
+    meta = {"objective": "aefd", "aefd_channels": ACTION_DIM_REAL, "init": args.init, "args": vars(args),
             "input_contract": {"discrete_state": bool(config.discrete_state_input),
+                               "state": "raw_simulator", "state_normalization": "inputs_quantile_once",
                                "action_horizon": config.action_horizon,
                                "action_dim": config.action_dim,
                                "max_token_len": config.max_token_len}}
@@ -470,8 +536,12 @@ def main(argv=None) -> int:
         report = calibrate(net, student, teacher, teacher_net, ddp_net, inputs, batches, device,
                            steps=args.calibrate_grad_share, target=args.calibrate_target)
         if is_main:
+            report["init"] = args.init
+            report["norm_stats"] = args.norm_stats
             log.info("gradient share: %s", json.dumps(report))
             (out / "grad_share.json").write_text(json.dumps(report, indent=1))
+        if dist.is_initialized():
+            dist.destroy_process_group()
         return 0
 
     # line buffered: the file is how a run is watched from outside (the job log is dominated by

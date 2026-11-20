@@ -1,7 +1,7 @@
 """Tests for the offline episode cache: the training process must not need a simulator.
 
 Everything here runs on CPU with synthetic arrays and no EGL — which is the point of the
-cache. The generator that fills it is exercised by `tools/generate_episodes.py`, whose output
+cache. The generator that fills it is exercised by `ecsd.data.render_cache`, whose output
 is validated here by a round trip through `write_episode`/`read_episode`.
 """
 from __future__ import annotations
@@ -12,21 +12,11 @@ import numpy as np
 import pytest
 
 from ecsd.data.cache import (
-    CachedStateSampler,
     EpisodeCache,
     read_episode,
     write_episode,
 )
-from ecsd.data.space import DatasetSpace
 
-STATS = {
-    "franka": {
-        "state": {"q01": [-0.88, -0.87, -0.94, -0.15, -0.20, -0.27, 0.0, -0.04],
-                  "q99": [0.94, 0.91, 0.94, 0.20, 0.26, 0.37, 0.04, -0.039]},
-        "action": {"q01": [-0.88, -0.88, -0.94, -0.15, -0.21, -0.27, 0.0],
-                   "q99": [0.94, 0.91, 0.94, 0.20, 0.26, 0.37, 1.0]},
-    }
-}
 CAMS = ("agentview_image", "robot0_eye_in_hand_image")
 
 
@@ -120,45 +110,6 @@ def test_cache_keeps_only_the_resident_window(tmp_path):
     assert cache.summary()["resident"] == 2
 
 
-def test_sampler_replaces_a_share_and_reports_the_realised_one(tmp_path):
-    for index in range(3):
-        write_episode(tmp_path, make_demo(seed=index), index)
-    sampler = CachedStateSampler(EpisodeCache(tmp_path), space=DatasetSpace.from_statistics(STATS),
-                                 seed=0, share=0.25)
-    sampler.start()
-    batch = [{"image": [object()], "lang": "recorded", "state": np.zeros(8),
-              "action": np.zeros((8, 7))} for _ in range(4)]
-    out, info = sampler.substitute(batch, 0.25)
-    assert info["filled"] == 1
-    assert info["realized"] == pytest.approx(0.25)
-    sample = next(entry for entry in out if entry.get("source"))
-    assert sample["action"].shape == (8, 7)
-    assert sample["state"].shape == (8,)
-    assert len(sample["paired_image"]) == 2, "both cameras of the twin"
-    assert sample["paired_category"] in {"camera", "lighting"}
-    assert sampler.generated_sample_share == pytest.approx(1 / 4)
-
-
-def test_sampler_costs_microseconds_and_starts_no_thread(tmp_path):
-    """The whole reason for the cache: no simulator, no producer, per step."""
-    import threading
-    import time
-
-    for index in range(4):
-        write_episode(tmp_path, make_demo(seed=index), index)
-    before = threading.active_count()
-    sampler = CachedStateSampler(EpisodeCache(tmp_path), space=DatasetSpace.from_statistics(STATS),
-                                 seed=0).start()
-    assert threading.active_count() == before, "the cached path must not start a thread"
-    batch = [{"image": [object()], "lang": "x", "state": np.zeros(8),
-              "action": np.zeros((8, 7))} for _ in range(4)]
-    started = time.perf_counter()
-    for _ in range(50):
-        sampler.substitute(batch, 0.25)
-    per_call = (time.perf_counter() - started) / 50
-    assert per_call < 0.05, f"substitution took {per_call * 1000:.1f} ms per step"
-
-
 def test_only_accepted_episodes_are_in_the_cache(tmp_path):
     """The cache is written from successes only; nothing here may resurrect a failure."""
     write_episode(tmp_path, make_demo(), 0)
@@ -202,30 +153,6 @@ def test_a_raw_cache_still_loads(tmp_path):
     np.testing.assert_array_equal(np.asarray(episode.images[CAMS[0]].frame(2)),
                                   demo.images[CAMS[0]][2])
     assert episode.variants[0]["images"][CAMS[0]].encoded is False
-
-
-def test_stats_dict_is_free_and_does_not_re_read_the_cache(tmp_path, monkeypatch):
-    """It is called every training step; the first version re-read twelve episodes per call."""
-    import ecsd.data.cache as module
-
-    for index in range(6):
-        write_episode(tmp_path, make_demo(seed=index, variants=2), index)
-    reads = {"n": 0}
-    real = module.read_episode
-
-    def counted(path):
-        reads["n"] += 1
-        return real(path)
-
-    monkeypatch.setattr(module, "read_episode", counted)
-    sampler = CachedStateSampler(EpisodeCache(tmp_path), space=DatasetSpace.from_statistics(STATS),
-                                 seed=0).start()
-    after_start = reads["n"]
-    for _ in range(50):
-        stats = sampler.stats_dict()
-    assert reads["n"] == after_start, "stats_dict must not touch the files"
-    assert stats["generated_render_pairs"] == 12, "6 episodes x 2 variants, counted once"
-    assert stats["generated_produced"] == 6
 
 
 def test_the_whole_cache_stays_resident_by_default(tmp_path):

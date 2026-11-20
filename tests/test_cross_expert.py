@@ -27,6 +27,7 @@ from openpi.models_pytorch.pi0_pytorch import PI0Pytorch, make_att_2d_masks
 
 from ecsd.flow import cross_velocity, denoise_step, joint_layers, prefix_cache, set_attention
 from ecsd.model import model_config
+from ecsd.train import aefd_row_loss
 
 pytestmark = pytest.mark.skipif(not torch.cuda.is_available(), reason="the arithmetic under test is the card's")
 
@@ -197,7 +198,7 @@ def test_the_distillation_gradient_reaches_the_other_models_prefix_only():
     with torch.no_grad():
         reference = cross_velocity(teacher, trunk(teacher, prefix, pad, att, x_t, time)[2], pad, x_t, time)
     cross = cross_velocity(teacher, states, pad, x_t, time)
-    (cross - reference).pow(2).mean().backward()
+    aefd_row_loss(cross, reference).mean().backward()
 
     assert any(state.grad is not None and state.grad.abs().sum() > 0 for state in states)
     assert all(parameter.grad is None for parameter in teacher.parameters())

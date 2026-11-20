@@ -57,6 +57,7 @@ def test_the_aefd_target_carries_no_gradient():
     aefd_row_loss(cross, teacher).mean().backward()
     assert cross.grad is not None
     assert (cross.grad != 0).any()
+    assert torch.count_nonzero(cross.grad[..., 7:]) == 0
     assert teacher.grad is None
 
 
@@ -81,22 +82,28 @@ def test_the_total_is_the_sum_not_a_mixture():
     torch.testing.assert_close(total_row_loss(demo, aefd, 0.2), demo + 0.2 * aefd)
 
 
-def test_both_terms_use_the_same_width_convention():
-    """FM averages over the model's whole action width; AEFD has to as well, or the two terms weigh
-    the zero-padded channels differently."""
+def test_fm_keeps_32_channels_while_aefd_supervises_seven():
+    """The control objective stays native; only physical channels define functional agreement."""
     velocity_out, target, teacher_out = randn(B, H, A, seed=9), randn(B, H, A, seed=10), randn(B, H, A, seed=11)
     assert demo_row_loss(velocity_out, target).shape == (B,)
     assert aefd_row_loss(velocity_out, teacher_out).shape == (B,)
-    # one channel wrong by 1 over 8 steps of 32: 8/256 of the per-row mean
+    # One physical channel at one time step is wrong by 1.
     error = torch.zeros(B, H, A)
     error[:, 0, 0] = 1.0
-    torch.testing.assert_close(aefd_row_loss(error, torch.zeros(B, H, A)), torch.full((B,), 1 / 256))
+    torch.testing.assert_close(aefd_row_loss(error, torch.zeros(B, H, A)), torch.full((B,), 1 / 56))
+    torch.testing.assert_close(demo_row_loss(error, torch.zeros(B, H, A)), torch.full((B,), 1 / 256))
+    error[..., :7] = 0
+    error[..., 7:] = 100
+    assert torch.equal(aefd_row_loss(error, torch.zeros_like(error)), torch.zeros(B))
+    assert (demo_row_loss(error, torch.zeros_like(error)) > 0).all()
 
 
 def test_step_metrics_report_both_terms_and_the_schedules():
-    terms = StepTerms(demo_row=torch.tensor([1.0, 2.0, 3.0]), aefd_row=torch.tensor([0.5, 0.25, 0.75]))
+    terms = StepTerms(demo_row=torch.tensor([1.0, 2.0, 3.0]), aefd_row=torch.tensor([0.5, 0.25, 0.75]),
+                      padding_row=torch.tensor([2.0, 2.0, 2.0]))
     metrics = step_metrics(terms, weight=0.2, decay=0.9995)
     assert float(metrics["fm_demo"]) == pytest.approx(2.0)
     assert float(metrics["aefd"]) == pytest.approx(0.5)
     assert metrics["aefd_weight"] == 0.2
     assert metrics["ema_decay"] == 0.9995
+    assert float(metrics["aefd_padding_mse"]) == pytest.approx(2.0)

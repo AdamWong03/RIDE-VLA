@@ -19,7 +19,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import types
 
 import numpy as np
 import torch
@@ -39,13 +38,6 @@ def parse_args(argv=None):
     p.add_argument("--out", default=None, help="write the report here as JSON")
     p.add_argument("--minutes-per-step", action="store_true", help="also time a whole step's passes")
     return p.parse_args(argv)
-
-
-def norm_stats(action_dim: int = 32) -> dict:
-    """A stand-in for ``norm_stats.json``: the check feeds random states, so the block only has to
-    have the right shape. The loader's own file goes through the identical path in the trainer."""
-    ones = np.ones(action_dim, dtype=np.float32)
-    return {"state": types.SimpleNamespace(q01=-ones, q99=ones)}
 
 
 def observation(rows: int, device, seed: int) -> _model.Observation:

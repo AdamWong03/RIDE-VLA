@@ -125,13 +125,13 @@ class PairedDataset:
 
         images_clean      (2, 3, 224, 224) uint8   identity render of this frame's state
         images_perturbed  (2, 3, 224, 224) uint8   the same frame under the drawn variant
-        state             (8,)             float32 dataset space
-        actions           (horizon, 7)     float32 q99-normalised, gripper binary
+        state             (8,)             float32 raw simulator proprioception
+        actions           (horizon, 7)     float32 q99-normalised on all seven channels
         prompt            str                      the task instruction
         meta              dict                     suite, task, episode, frame, category, severity
 
-    ``space`` converts the cached simulator-space state and actions, so the sample carries the
-    same numbers ``pi05_libero`` was trained on; pass the run's own ``DatasetSpace``.
+    ``space`` normalises action labels only. State stays raw until ``Inputs.observation``,
+    exactly as in evaluation; normalising it here would apply the quantile transform twice.
     """
 
     def __init__(
@@ -183,7 +183,7 @@ class PairedDataset:
         return {
             "images_clean": cameras(episode.images, frame, self.image_size),
             "images_perturbed": cameras(variant["images"], frame, self.image_size),
-            "state": np.asarray(self.space.state(episode.proprio[frame]), dtype=np.float32),
+            "state": np.asarray(episode.proprio[frame], dtype=np.float32),
             "actions": np.asarray(
                 self.space.action(episode.actions[frame:frame + self.horizon]), dtype=np.float32
             ),

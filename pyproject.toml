@@ -1,7 +1,7 @@
 [project]
 name = "ecsd"
 version = "0.1.0"
-description = "Same-state observation pairs, clean EMA teacher, conditional action distillation for pi0.5"
+description = "Action-expert functional distillation for pi0.5 with same-state observation pairs"
 readme = "README.md"
 requires-python = ">=3.11"
 # There is exactly one environment: third_party/openpi/.venv, created by scripts/setup.sh from
@@ -14,11 +14,11 @@ dependencies = ["numpy>=1.26", "pillow>=11"]
 
 [project.optional-dependencies]
 index = ["h5py>=3.12"]
-render = ["mujoco>=3.3"]
+render = ["mujoco==2.3.7", "robosuite==1.4.0"]
 
 [dependency-groups]
 # satisfied by the openpi venv as shipped (pytest 8.3.5, ruff present)
-dev = ["pytest>=8.3", "ruff>=0.16"]
+dev = ["pytest>=8.3", "ruff>=0.11.12"]
 
 [tool.ruff]
 line-length = 120
@@ -39,8 +39,5 @@ select = ["E", "F", "W", "I", "N", "UP", "B", "SIM", "C4", "RUF", "PIE", "RET", 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
-# 87 tests, ~35 s serially in this box's single venv. `-n auto` was measured at 240 s: each
-# worker pays the torch/jax import again, and there is not enough test work to earn it back, so
-# parallel execution is a flag to opt into, not the default. `--lf` / `--ff` (pytest's own
-# cache) are the way to avoid re-running what already passed.
+# Tests run serially; the GPU checks share cached small models.
 addopts = "--durations=10"

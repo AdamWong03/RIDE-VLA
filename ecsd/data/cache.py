@@ -1,19 +1,7 @@
-"""Generate accepted physical-state episodes once, and train from them without a simulator.
+"""Offline same-state render cache, written by ecsd.data.render_cache.
 
-The online pool (`online_demo_generator`) couples three things that do not have to be
-coupled: MuJoCo under EGL, a producer thread inside the training process, and the training
-step. Every coupling has cost this project a run:
-
-* the first physical-state arm measured 8.48 s/step because one rollout per sample sat on
-  the critical path (docs/ECSD.md §4.3);
-* the second still measured 3.5-4.2 s/step, and while the simulator was ruled out as a GPU
-  consumer (four concurrent renderers left a 4096^3 bf16 GEMM unchanged), the producer is
-  still 8 threads and ~8 GiB of images per rank inside the training process.
-
-Offline generation removes all of it: the episodes are produced once, by
-`tools/generate_episodes.py`, stored as one `.npz` per accepted episode, and the trainer
-only reads arrays. No EGL in the training pod, no producer threads, no rollout in the step,
-and the data becomes auditable — you can look at the episode a sample came from.
+PairedDataset reads raw state/action arrays and decodes only the selected frames. No
+simulator runs in a training worker.
 
 What is stored per episode (raw simulator space, converted at read time so the cache does
 not depend on a normalization file):
@@ -41,8 +29,6 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
-
-from ecsd.data.space import DatasetSpace, example_from_demo
 
 LOG = logging.getLogger(__name__)
 
@@ -375,128 +361,3 @@ class EpisodeCache:
                 "per_task": counts, "resident": len(self.resident),
                 "resident_mib": round(self.resident_bytes / 2**20, 1),
                 "encoded": self.encoded()}
-
-
-class CachedStateSampler:
-    """Batch substitution from the cache, with the pool's interface and none of its cost.
-
-    Same contract as ``OnlineStateSampler``: replace at most ``share`` of a batch with a
-    sample drawn from an accepted episode, in the loader's own tensor space, and report the
-    share that was actually realised. What is gone is the simulator, the producer threads and
-    the GPU rendering — the training step only reads arrays and converts two images.
-    """
-
-    def __init__(self, cache: EpisodeCache, *, space: DatasetSpace, action_horizon: int = 8,
-                 seed: int = 0, per_rank_offset: int = 0, share: float = 0.0):
-        self.cache = cache
-        self.space = space
-        self.action_horizon = int(action_horizon)
-        self.share = float(share)
-        self.rng = np.random.default_rng(int(seed) + 1_000_003 * int(per_rank_offset))
-        self.offered = 0
-        self.substituted_samples = 0
-        self.share_by_task: dict[str, int] = {}
-        usable = [episode for episode in cache.paths
-                  if episode.stat().st_size > 0]
-        if not usable:
-            raise ValueError(f"episode cache at {cache.root} holds no readable episode")
-
-    def precompute(self) -> None:
-        """Read the cache once and keep the numbers `stats_dict` needs.
-
-        `stats_dict` is called every training step and must be O(1); the first version
-        re-read twelve episodes per call (405 ms) because it asked the cache for details it
-        could have counted once.
-        """
-        self.summary = self.cache.summary()
-        self.variant_total = sum(len(self.cache.get(path).variants)
-                                  for path in self.cache.paths)
-        self.hours = 0.0
-
-    # -- lifecycle ---------------------------------------------------------
-    def start(self) -> CachedStateSampler:
-        # Read it all up front: the compressed cache is ~1 GB for 84 episodes, and a random
-        # pick per step must not become a filesystem read per step.
-        if self.cache.max_bytes >= self.cache.total_bytes:
-            seconds = self.cache.preload()
-            LOG.info("[state] preloaded %d episode(s), %.1f MiB in %.1fs",
-                     len(self.cache.paths), self.cache.resident_bytes / 2**20, seconds)
-        self.precompute()
-        summary = self.summary
-        LOG.info(
-            "[state] cached episodes: %d over %d task(s), share=%.2f, no simulator in this "
-            "process (per task: %s)", summary["episodes"], summary["tasks"], self.share,
-            ", ".join(f"{task}={count}" for task, count in sorted(summary["per_task"].items())),
-        )
-        return self
-
-    def stop(self) -> None:
-        return
-
-    # -- consumer ----------------------------------------------------------
-    def draw(self) -> dict | None:
-        episode = self.cache.sample(self.rng)
-        horizon = self.action_horizon
-        if episode.length < horizon + 1:
-            return None
-        start = int(self.rng.integers(0, episode.length - horizon))
-        keys = list(episode.images)
-        if not keys:
-            return None
-        sample = example_from_demo(
-            images=[episode.images[key].frame(start) for key in keys],
-            state=episode.proprio[start],
-            actions=episode.actions[start:start + horizon],
-            instruction=episode.task,
-            space=self.space,
-            source=episode.source,
-        )
-        if episode.variants:
-            variant = episode.variants[int(self.rng.integers(0, len(episode.variants)))]
-            images_pair = variant["images"]
-            sample["paired_image"] = [images_pair[key].frame(start) for key in images_pair]
-            sample["paired_category"] = str(
-                (variant.get("perturbation") or {}).get("category", "camera")
-            )
-        self.share_by_task[episode.task] = self.share_by_task.get(episode.task, 0) + 1
-        return sample
-
-    def substitute(self, examples: list[dict], share: float) -> tuple[list[dict], dict]:
-        if share <= 0 or not examples:
-            return examples, {"requested": share, "realized": 0.0, "available": len(self.cache)}
-        count = round(share * len(examples))
-        if count <= 0:
-            return examples, {"requested": share, "realized": 0.0, "available": len(self.cache)}
-        out = list(examples)
-        filled = 0
-        for slot in self.rng.permutation(len(examples))[:count]:
-            sample = self.draw()
-            if sample is None:
-                continue
-            out[int(slot)] = sample
-            filled += 1
-        self.offered += len(examples)
-        self.substituted_samples += filled
-        return out, {"requested": share, "realized": filled / len(examples),
-                     "available": len(self.cache), "filled": filled}
-
-    # -- reporting ---------------------------------------------------------
-    @property
-    def generated_sample_share(self) -> float:
-        return self.substituted_samples / self.offered if self.offered else 0.0
-
-    def stats_dict(self) -> dict:
-        summary = getattr(self, "summary", None) or self.cache.summary()
-        return {
-            "generated_demo_success_rate": 1.0,  # only accepted episodes are stored
-            "generated_sample_share": self.generated_sample_share,
-            "generated_produced": summary["episodes"],
-            "generated_available": summary["episodes"],
-            "generated_render_pairs": int(getattr(self, "variant_total", 0)),
-            "generated_render_variants": 0,
-            "generated_refreshed": 0,
-            "generated_parked": [],
-            "generated_render_errors": 0,
-            "generated_cache": str(self.cache.root),
-            "generated_by_source": {},
-        }
