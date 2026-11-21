@@ -211,11 +211,11 @@ def main(argv: list[str] | None = None) -> int:
     from ecsd.eval.libero_plus import parse_args, plan, record_protocol, resolve_input_contract
 
     argv = list(sys.argv[1:] if argv is None else argv)
-    role = argv.pop(0) if argv and argv[0] in ("server", "shard") else "all"
+    role = argv.pop(0) if argv and argv[0] in ("server", "shard", "all") else "all"
     args = parse_args(argv)
+    resolve_input_contract(args)  # the horizon and the state flag come from the checkpoint
     if role == "all" and args.bench == "both":
         return both(args)
-    resolve_input_contract(args)
     if role == "server":
         return Server(build_policy(args), args.shards).run(Path(args.socket))
     if role == "shard":
@@ -294,18 +294,18 @@ def passthrough(args) -> list[str]:
     """The arguments a server or shard is started with, taken from the parsed options."""
     kept = ["--ckpt", str(args.ckpt), "--out", str(args.out), "--gpus", "1",
             "--shards", "1", "--unit", str(args.unit), "--replan-steps", str(args.replan_steps),
-            "--max-steps", str(args.max_steps), "--bench", args.bench,
-            "--action-horizon", str(args.action_horizon), "--max-token-len", str(args.max_token_len),
-            "--flow-steps", str(args.flow_steps), "--suites", *args.suites]
-    if args.norm_stats:
-        kept += ["--norm_stats", str(args.norm_stats)]
-    if args.max_tasks:
-        kept += ["--max-tasks", str(args.max_tasks)]
-    if args.per_track:
-        kept += ["--per-track", str(args.per_track)]
-    if args.trials:
-        kept += ["--trials", str(args.trials)]
-    kept += ["--libero-plus", str(args.libero_plus), "--libero-home", str(args.libero_home)]
+            "--bench", str(args.bench), "--suites", *args.suites]
+    optional = {"--max-steps": args.max_steps, "--action-horizon": args.action_horizon,
+                "--max-token-len": args.max_token_len, "--flow-steps": args.flow_steps,
+                "--norm_stats": args.norm_stats, "--max-tasks": args.max_tasks,
+                "--per-track": args.per_track, "--trials": args.trials}
+    for flag, value in optional.items():
+        if value:  # a shard that is told `--action-horizon None` cannot parse it
+            kept += [flag, str(value)]
+    if args.libero_plus:
+        kept += ["--libero-plus", str(args.libero_plus)]
+    if args.libero_home:
+        kept += ["--libero-home", str(args.libero_home)]
     return kept
 
 
