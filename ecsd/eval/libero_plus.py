@@ -334,15 +334,20 @@ def resolve_input_contract(args) -> None:
         setattr(args, name, requested if requested is not None else contract.get(name, default))
 
 
+#: Settings that decide *how* an instance is scored. Deliberately not the work-selection keys
+#: (`suites`, `per_track`, `max_tasks`, `unit`, `envs_per_gpu`): sharded jobs share one `--out` and
+#: legitimately disagree on which instances they take and how many run at once. Guarding those
+#: made every suite after the first refuse to start with "evaluation protocol changed", which is a
+#: sharding pattern, not a protocol change.
+PROTOCOL_KEYS = ("discrete_state", "action_horizon", "max_token_len", "flow_steps", "replan_steps")
+
+
 def record_protocol(args) -> None:
     """A queue may resume only with the same checkpoint, statistics and evaluation settings."""
     ckpt = Path(args.ckpt).resolve()
     weights = ckpt / "model.safetensors"
     norm_path = Path(args.norm_stats or checkpoint_stats(ckpt)).resolve()
-    protocol = {key: getattr(args, key) for key in (
-        "discrete_state", "action_horizon", "max_token_len", "flow_steps", "replan_steps",
-        "suites", "per_track", "max_tasks", "unit", "envs_per_gpu",
-    )}
+    protocol = {key: getattr(args, key) for key in PROTOCOL_KEYS}
     protocol.update({"checkpoint": str(ckpt), "weights_bytes": weights.stat().st_size,
                      "weights_mtime_ns": weights.stat().st_mtime_ns,
                      "norm_stats_sha256": hashlib.sha256(norm_path.read_bytes()).hexdigest(),
@@ -354,7 +359,10 @@ def record_protocol(args) -> None:
     out.mkdir(parents=True, exist_ok=True)
     path = out / "protocol.json"
     if path.exists():
-        if json.loads(path.read_text()) != protocol:
+        # compare the guard's own keys only: an earlier record may carry work-selection keys from
+        # before they were excluded, and those must not make a resumable queue look incompatible
+        recorded = {key: json.loads(path.read_text()).get(key) for key in protocol}
+        if recorded != protocol:
             raise ValueError("evaluation protocol changed; use a new --out directory")
     else:
         if any((out / "results").glob("*.json")):
