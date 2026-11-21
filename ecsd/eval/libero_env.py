@@ -47,6 +47,17 @@ NUM_STEPS_WAIT = 10
 STEP_BUDGET = 1000
 
 
+#: Plain LIBERO's published protocol caps an episode per suite. These are the budgets its headline
+#: numbers are quoted under, so the anchor run uses them: raising them would make this client's
+#: standard-LIBERO number incomparable to the table it exists to check.
+STANDARD_BUDGET = {"libero_spatial": 220, "libero_object": 280, "libero_goal": 300,
+                   "libero_10": 520, "libero_90": 400}
+
+
+def standard_budget(suite: str) -> int:
+    return STANDARD_BUDGET[suite]
+
+
 def max_steps_for(suite: str) -> int:
     """Steps per episode. ``suite`` is accepted for call sites; the budget does not vary by suite."""
     del suite

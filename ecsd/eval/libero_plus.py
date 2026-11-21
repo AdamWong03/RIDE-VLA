@@ -37,13 +37,19 @@ TRACKS = ("Camera Viewpoints", "Robot Initial States", "Objects Layout", "Light 
 
 @dataclass(frozen=True)
 class Task:
-    """One benchmark instance: a suite, a 1-based task id, and its track."""
+    """One benchmark instance: a suite, a 1-based task id, and its track.
+
+    ``init_state`` is set when the caller already knows the start state -- standard LIBERO carries
+    fifty per task and one trial is one of them -- and is looked up in the benchmark registry when
+    it is not, which is what LIBERO-plus needs (its instances are one trial each).
+    """
 
     suite: str
     task_id: int
     track: str
     bddl: str
     instruction: str
+    init_state: np.ndarray | None = None
 
 
 def read_tasks(libero_plus: Path, suite: str) -> list[Task]:
@@ -61,6 +67,42 @@ def read_tasks(libero_plus: Path, suite: str) -> list[Task]:
         bddl = root / "bddl_files" / suite / f"{name}.bddl"
         tasks.append(Task(suite=suite, task_id=int(entry["id"]), track=str(entry["category"]),
                           bddl=str(bddl), instruction=language_from_bddl(loadable_bddl(bddl))))
+    return tasks
+
+
+#: Standard LIBERO: ten tasks per suite and fifty published start states each. Counts are the
+#: episode totals the published headline numbers are quoted over (10 tasks x trials).
+STANDARD_INSTANCES = {"libero_spatial": 500, "libero_object": 500, "libero_goal": 500,
+                      "libero_10": 500, "libero_90": 500}
+
+
+def standard_suite(suite: str):
+    """The plain LIBERO benchmark object, built once per process and narrowed to one suite."""
+    return suite_object(suite)
+
+
+def standard_tasks(libero_home: Path, suite: str, trials: int) -> list[Task]:
+    """Standard LIBERO as a flat instance list: task ``t`` trial ``j`` is one episode.
+
+    The published LIBERO protocol is fifty trials per task from fifty recorded start states, so an
+    episode is a ``(task, trial)`` pair and not a task. The track label is the suite itself: this
+    benchmark has no perturbation categories, and mixing it into one of LIBERO-plus's would make
+    two different measurements look like one.
+    """
+    import contextlib as _contextlib
+    import io as _io
+
+    bench = standard_suite(suite)
+    tasks: list[Task] = []
+    for task_id in range(1, bench.get_num_tasks() + 1):
+        task = bench.get_task(task_id - 1)
+        bddl = Path(libero_home) / "libero" / "libero" / "bddl_files" / task.problem_folder / task.bddl_file
+        with _contextlib.redirect_stdout(_io.StringIO()):
+            states = np.asarray(bench.get_task_init_states(task_id - 1), dtype=np.float64)
+        for trial in range(min(trials, len(states))):
+            tasks.append(Task(suite=suite, task_id=len(tasks) + 1, track=suite,
+                              bddl=str(bddl), instruction=task.language,
+                              init_state=states[trial]))
     return tasks
 
 
@@ -118,8 +160,13 @@ def suite_object(suite: str):
         return benchmark.get_benchmark_dict()[suite]()
 
 
-def init_state_for(libero_plus: Path, suite: str, bddl: str, task_id: int) -> tuple[np.ndarray | None, bool]:
+def init_state_for(libero_plus: Path, suite: str, bddl: str, task_id: int,
+                   preset: np.ndarray | None = None) -> tuple[np.ndarray | None, bool]:
     """The benchmark's own start state for one instance, and whether to keep the robot's pose.
+
+    ``preset`` is a state the caller already holds -- plain LIBERO ships fifty per task and one
+    trial is one of them -- in which case no registry lookup happens and the robot pose is the one
+    that state describes.
 
     LIBERO-plus ships 50 init rows per task family and its evaluation applies ``init_states[0]``
     (one trial per instance), so the state comes from the benchmark registry rather than from
@@ -132,6 +179,8 @@ def init_state_for(libero_plus: Path, suite: str, bddl: str, task_id: int) -> tu
     there the robot joints keep whatever ``env.reset()`` produced.
     """
 
+    if preset is not None:
+        return np.asarray(preset, dtype=np.float64), False
     with contextlib.redirect_stdout(io.StringIO()):
         states = suite_object(suite).get_task_init_states(task_id - 1)
     state = np.asarray(states[0], dtype=np.float64)
@@ -161,13 +210,15 @@ def run_unit(tasks: list[Task], policy, *, suite: str, libero_plus: Path, envs_p
     rows: dict[str, dict[str, int]] = {}
     for offset in range(0, len(tasks), envs_per_gpu):
         batch = tasks[offset: offset + envs_per_gpu]
+        budget = max_steps if max_steps is not None else libero_env.STEP_BUDGET
         envs = [make_env(Path(task.bddl), seed=SEED + index,
-                         horizon=max_steps + libero_env.NUM_STEPS_WAIT)
+                         horizon=budget + libero_env.NUM_STEPS_WAIT)
                 for index, task in enumerate(batch)]
         try:
             actors = []
             for env, task in zip(envs, batch, strict=True):
-                state, keep_robot_pose = init_state_for(libero_plus, suite, task.bddl, task.task_id)
+                state, keep_robot_pose = init_state_for(libero_plus, suite, task.bddl, task.task_id,
+                                                       getattr(task, "init_state", None))
                 actors.append(actors_module.Actor(
                     env=env, prompt=task.instruction,
                     max_steps=max_steps,
@@ -290,9 +341,18 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--ckpt", required=True, help="openpi PyTorch checkpoint directory")
     parser.add_argument("--norm-stats", default=None, help="norm_stats.json; default: next to --ckpt")
-    parser.add_argument("--libero-plus", required=True, help="LIBERO-plus checkout")
+    parser.add_argument("--libero-plus", default=None, help="LIBERO-plus checkout")
+    parser.add_argument("--libero-home", default=None, help="plain LIBERO checkout")
+    parser.add_argument("--bench", default="libero_plus", choices=["libero_plus", "libero", "both"],
+                        help="which benchmark; 'both' runs plain LIBERO then LIBERO-plus")
     parser.add_argument("--out", required=True, help="results directory (claims/, results/)")
-    parser.add_argument("--gpus", type=int, default=8, help="one worker per card")
+    parser.add_argument("--gpus", type=int, default=8, help="servers, one per card")
+    parser.add_argument("--shards", type=int, default=8,
+                        help="environment processes per card; the simulator, not the model, is the "
+                             "bottleneck, so this is the throughput knob")
+    parser.add_argument("--socket", default=None, help="socket a server binds or a shard connects to")
+    parser.add_argument("--trials", type=int, default=3,
+                        help="plain LIBERO: start states per task (published protocol uses 50)")
     parser.add_argument("--per-track", type=int, default=None,
                         help="first N instances of every track, to touch each code path cheaply")
     parser.add_argument("--unit", type=int, default=queue.DEFAULT_UNIT, help="instances per unit")
@@ -300,9 +360,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                         help="leave the state out of the prompt. pi0.5 has no other path for "
                              "proprioception, so this evaluates a proprio-blind policy; measured "
                              "-4.4 points on the released checkpoint, kept for the ablation")
-    parser.add_argument("--max-steps", type=int, default=libero_env.STEP_BUDGET,
-                        help="steps per episode; failures that end at the cap are reported as "
-                             "timeout_count, so a low rate can be attributed to the budget")
+    parser.add_argument("--max-steps", type=int, default=0,
+                        help="steps per episode; 0 means the benchmark's own budget (LIBERO-plus: "
+                             "the simulator horizon, plain LIBERO: its published per-suite cap). "
+                             "Failures that end at the cap are reported as timeout_count")
     parser.add_argument("--replan-steps", type=int, default=0,
                         help="actions executed open-loop before re-querying; 0 = the model's whole "
                              "chunk (the previous arms' setting), 5 = openpi's own LIBERO client")
