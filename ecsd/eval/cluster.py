@@ -247,7 +247,7 @@ def both(args) -> int:
     # measure first: LIBERO-plus is the result, plain LIBERO only proves the client can reproduce a
     # known number, so an anchor that finishes at the end is more useful than one that blocks it
     for bench in ("libero_plus", "libero"):
-        argv = [*passthrough(args), "--bench", bench,
+        argv = [*passthrough(args, gpus=args.gpus, shards=args.shards), "--bench", bench,
                 "--out", str(Path(args.out) / bench)]
         child = dict(os.environ)
         child["PYTHONPATH"] = os.pathsep.join(
@@ -298,11 +298,18 @@ def orchestrate(args, units) -> int:
         raise
 
 
-def passthrough(args) -> list[str]:
-    """The arguments a server or shard is started with, taken from the parsed options."""
-    kept = ["--ckpt", str(args.ckpt), "--out", str(args.out), "--gpus", "1",
-            "--shards", "1", "--unit", str(args.unit), "--replan-steps", str(args.replan_steps),
-            "--bench", str(args.bench), "--suites", *args.suites]
+def passthrough(args, *, gpus: int = 1, shards: int = 1) -> list[str]:
+    """The arguments a child process is started with, taken from the parsed options.
+
+    ``gpus``/``shards`` default to one leaf process. A *phase* child has to keep the real fan-out,
+    and getting that wrong is silent: the phase spawned a single server and a single shard, which
+    read ``mean batch 1.00`` in the server log and ran one environment at a time -- 181
+    instances/hour through an architecture built to run sixty-four.
+    """
+    kept = ["--ckpt", str(args.ckpt), "--out", str(args.out), "--gpus", str(gpus),
+            "--shards", str(shards), "--unit", str(args.unit),
+            "--replan-steps", str(args.replan_steps), "--bench", str(args.bench),
+            "--suites", *args.suites]
     optional = {"--max-steps": args.max_steps, "--action-horizon": args.action_horizon,
                 "--max-token-len": args.max_token_len, "--flow-steps": args.flow_steps,
                 "--norm_stats": args.norm_stats, "--max-tasks": args.max_tasks,
