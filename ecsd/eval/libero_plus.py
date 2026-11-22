@@ -351,7 +351,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                         help="environment processes per card; the simulator, not the model, is the "
                              "bottleneck, so this is the throughput knob")
     parser.add_argument("--socket", default=None, help="socket a server binds or a shard connects to")
-    parser.add_argument("--trials", type=int, default=3,
+    parser.add_argument("--trials", type=int, default=10,
                         help="plain LIBERO: start states per task (published protocol uses 50)")
     parser.add_argument("--per-track", type=int, default=None,
                         help="first N instances of every track, to touch each code path cheaply")

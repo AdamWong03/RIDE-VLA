@@ -40,10 +40,12 @@ import numpy as np
 
 from ecsd.eval import libero_env, workqueue
 
-#: How long the server waits for more requests before running a forward. A shard spends ~30 ms per
-#: environment step and asks for a chunk every ``replan_steps`` of them, so 10 ms collects every
-#: shard that is ready without making a lone shard pay for the window.
-BATCH_WINDOW_S = 0.010
+#: How long the server waits for company before a forward. One shard asks for a chunk every
+#: ``replan_steps`` steps, i.e. roughly every 150 ms, so a 50 ms window turns eight shards' requests
+#: into three or four wide batches instead of eight separate forwards. Measured: a 10 ms window
+#: coalesced almost nothing and the whole pipeline ran at 171 instances/hour -- slower than the
+#: inline pool it replaced, because one forward per shard request is one forward per five actions.
+BATCH_WINDOW_S = 0.050
 
 #: Frame header: a socket is a byte stream, so payloads are length-prefixed.
 HEADER = struct.Struct("!I")
@@ -146,6 +148,10 @@ class Server:
         for (client, _), chunk in zip(batch, chunks, strict=True):
             send(client, np.asarray(chunk, dtype=np.float32))
         self.served += len(batch)
+        self.forwards = getattr(self, "forwards", 0) + 1
+        if self.forwards % 500 == 0:
+            print(f"server: {self.forwards} forwards, {self.served} queries, "
+                  f"mean batch {self.served / self.forwards:.2f}", flush=True)
 
 
 def shard(socket_path: Path, args, units) -> int:
@@ -238,7 +244,9 @@ def both(args) -> int:
     client can reproduce a known result at all -- and LIBERO-plus is the measurement.
     """
     status = 0
-    for bench in ("libero", "libero_plus"):
+    # measure first: LIBERO-plus is the result, plain LIBERO only proves the client can reproduce a
+    # known number, so an anchor that finishes at the end is more useful than one that blocks it
+    for bench in ("libero_plus", "libero"):
         argv = [*passthrough(args), "--bench", bench,
                 "--out", str(Path(args.out) / bench)]
         child = dict(os.environ)
