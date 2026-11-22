@@ -157,6 +157,54 @@ this budget; until then no arm-to-published comparison is quoted.
 A valid comparison needs the same checkpoint, statistics, tasks and execution settings,
 and a complete reference run. Partial rates on different subsets are not paired evidence.
 
+### 7.1 Process topology, and why the client was replaced
+
+The first client stepped a lockstep pool of environments inside one process per
+card. It batches the policy call, which is all the pool was ever for, but it still
+advances one environment at a time on one core: a unit of ten instances took 96 s,
+of which about 38 s was MuJoCo and rendering, and throughput was
+**376 instances/hour overall and 140/hour late in a run**. A node has 96 cores and
+eight cards, so the simulator rather than the model was the constraint, and it was
+pinned to a single core per card.
+
+`ecsd/eval/cluster.py` separates the two roles. One **server** process per card holds
+the model and runs one forward for whatever requests have arrived; one or more
+**shard** processes per card each own a single environment, import no torch, and ask
+the server for a chunk every `replan_steps` actions. Requests travel over an `AF_UNIX`
+socket as pickled `(images, state, prompt)` tuples. The server waits
+`BATCH_WINDOW_S = 50 ms` for company before a forward, which is the setting that
+decides whether the card sees batches or a queue of single queries.
+
+Two measured regressions are worth recording because both were silently slow rather
+than wrong, and both were diagnosed from the server's own `mean batch` line rather
+than from wall clock:
+
+| setting | mean batch | throughput |
+| a 10 ms window | 1.00 | 171 instances/hour |
+| phase child inheriting `--gpus 1 --shards 1` | 1.00 | 181 instances/hour |
+| 50 ms window, fan-out preserved | 3.1-3.5 | **2984-3347 instances/hour** |
+
+64 shards on 8 cards therefore finish a 10,030-instance sweep in about 3 hours per
+arm. The protocol is untouched by the topology: the queue, the per-instance
+environment, the settle steps, the budget and the model settings are the same, so a
+results directory written by either client is resumable by the other.
+
+### 7.2 One submission, both benchmarks
+
+`--bench both` runs LIBERO-plus and then plain LIBERO, all cards in each phase. The
+two are separate checkouts with separate `libero` packages and each needs its own
+`LIBERO_CONFIG_PATH` before the import, so a phase is a child process. LIBERO-plus
+runs first because it is the measurement; plain LIBERO is the anchor, and it keeps its
+published per-suite caps (220/280/300/520) and ten start states per task so that its
+numbers stay comparable to the table it exists to check.
+
+Measured on the released checkpoint through this client: plain LIBERO **38/40**
+(9-10 of 10 in each suite) on one card, and **96.1%** pooled over 1,470 instances for
+the AEFD arm against **93.9%** over 1,550 for the paired-FM control. Both sit at the
+published pi0.5 standard-LIBERO level (about 96.8%), which is the evidence that the
+observation, action, gripper and prompt conventions are right before any LIBERO-plus
+rate is read as a property of the method.
+
 ## 8. Verification before an experiment
 
 1. The same physical state must yield identical training/evaluation normalised state
