@@ -40,8 +40,7 @@ the cache without running MuJoCo. Both images use the same orientation and resiz
 
 No corrected full-benchmark result is claimed in this document yet. The record of a training run
 lives beside its checkpoints (`runs/<arm>/args.json`, `<arm>/aefd.json`, `<arm>/metrics.jsonl`) and
-the evaluation record lives in `runs/<arm>__eval/protocol.json` plus `results/`. Pre-AEFD
-measurements from the earlier project are in [prior work](experiments/prior-work.md).
+the evaluation record lives in `runs/<arm>__eval/protocol.json` plus `results/`.
 
 ## 4. Training configuration
 
@@ -101,11 +100,9 @@ seven channels, so a calibration taken at one shape transfers to the other.
 | `tools/check_cross_expert.py` | real-checkpoint numerical and gradient checks |
 | `tools/check_render.py`, `tools/verify_state_alignment.py` | data checks |
 | `tests/` | regression and numerical checks |
-| `docs/experiments/` | results with protocol caveats |
 
-Removed from the active tree: old teacher-action sampling/filter audit, its tests,
-and the unused generated-state substitution sampler. Their source is preserved in
-Git history at `62618b1`; they are not part of the AEFD objective.
+Every number quoted in this document was measured with the client in `ecsd/eval/` on the released
+checkpoint, and the protocol that produced it is the one described above.
 
 ## 6. Input and output contract
 
@@ -314,10 +311,14 @@ because Camera Viewpoints (1,599 cases) and Sensor Noise (1,601) are the two har
 carry three times the weight of Background Textures (1,076).
 
 `workqueue.pooled_total` prints the **seven-category mean first** and the case-weighted rate beside
-it. Compare against the reproduction range **84.2-84.72** (85.71 seven-axis / 84.72 case-weighted
-for the same stock checkpoint; LIBERO-plus issue #57 gives Camera 67.3, Robot 78.8, Language 86.3,
-Light 95.8, Background 93.8, Sensor Noise 87.3, Layout 86.4), and quote the mean when the published
-number is the paper's.
+it, because the paper quotes the mean of the seven tracks while the loop produces a rate over
+10,030 instances; both are reported so that neither has to be recomputed.
+
+There is no published pi0.5 row for LIBERO-plus to anchor against -- the leaderboard carries pi0 and
+pi0-Fast only, and the paper evaluates no other pi0.5 -- so the numbers a run produces here are
+compared against the released checkpoint measured **by this client** on the same 10,030 instances.
+That comparison is the anchor: any track that moves when only the checkpoint changes is a track
+where the client, not the model, is being measured.
 
 ## 8. Verification before an experiment
 

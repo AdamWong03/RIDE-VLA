@@ -6,9 +6,7 @@ The teacher's frozen action expert decodes the student's per-layer prefix; its s
 physical action velocities are matched to the clean teacher's. Native 32-channel flow
 matching remains the supervised objective.
 
-[Method and input contract](docs/ECSD.md) ·
-[Pre-AEFD measurements](docs/experiments/prior-work.md) ·
-[Separate historical experiments](docs/experiments/prior-work.md)
+[Method and input contract](docs/ECSD.md)
 
 ## Status
 
