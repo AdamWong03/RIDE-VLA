@@ -7,18 +7,24 @@ physical action velocities are matched to the clean teacher's. Native 32-channel
 matching remains the supervised objective.
 
 [Method and input contract](docs/ECSD.md) ·
-[First run, with unresolved issues](docs/experiments/2026-11-19-libero-plus-aefd-steps30000.md) ·
+[Pre-AEFD measurements](docs/experiments/prior-work.md) ·
 [Separate historical experiments](docs/experiments/prior-work.md)
 
 ## Status
 
 The first 30k AEFD/control runs have partial results, but used an incorrect training
-state transform and evaluated different subsets. The full reference score also has an
-unresolved protocol gap. They do **not** establish AEFD's effectiveness.
+state transform and evaluated different subsets. Their evaluation also ran a loop whose
+Robot-Initial-States and Objects-Layout handling was wrong, which is what the "reference
+gap" in this repository was: on the released pi0.5 checkpoint the same instances read
+25.4% and 60.8% there and 84.9% and 80.0% here, and the sweep as a whole moved from 67.3%
+to 84.0% case-weighted on `libero_spatial` (2,402 instances) against a published 84.7%.
+Those records are deleted rather than corrected in place. The old runs do **not**
+establish AEFD's effectiveness, and no arm-to-published comparison is quoted until both
+arms are re-measured.
 
 Current code fixes raw-state handling, limits AEFD to seven physical channels and
-calibrates the weight for `FM + lambda * AEFD`. Corrected training/full evaluation
-results are not yet available. No change to the cross-decoding mechanism is made.
+calibrates the weight for `FM + lambda * AEFD`. No change to the cross-decoding mechanism
+is made.
 
 ## Environment and checks
 
@@ -62,15 +68,18 @@ Calibration is specific to the chosen data/checkpoint and is not automatically r
 ## Evaluation
 
 ```bash
-python -m ecsd.eval.libero_plus --ckpt "$CKPT" --libero-plus "$LIBERO_HOME" \
-  --gpus 8 --flow-steps 10 --replan-steps 5 --out runs/eval
+python -m ecsd.eval.cluster all --ckpt "$CKPT" --libero-plus "$LIBERO_PLUS" \
+  --libero-home "$LIBERO_HOME" --bench both --out runs/eval --gpus 8 --shards 8
 ```
 
-Trained checkpoints supply their input settings through `aefd.json`. For an external
-checkpoint, explicitly select `--action-horizon`, `--discrete-state`/`--no-discrete-state`
-and `--max-token-len` to match the experiment being reproduced. Each output directory
-records a protocol and refuses to mix settings. `--per-track 4` is a 112-instance
-coverage check, not a full benchmark result.
+The protocol is the reference client's, with no switches to move it: one trial per
+instance, the benchmark's per-suite step budget (220/280/300/520), the benchmark's own
+`task.language` prompt, `env.seed = 7` for every environment, `--flow-steps 10
+--replan-steps 5`. What a checkpoint cannot inherit is its input contract, so it is read
+from the checkpoint's `aefd.json` -- action horizon, `discrete_state` and token length --
+and a checkpoint without one is rejected rather than guessed at. Each output directory
+records the protocol and refuses to resume under a different one. `--per-track 4` is a
+112-instance coverage check, not a full benchmark result.
 
 ## Code
 

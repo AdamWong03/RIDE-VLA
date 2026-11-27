@@ -38,16 +38,10 @@ the cache without running MuJoCo. Both images use the same orientation and resiz
 
 ## 3. Results and provenance
 
-- [Previous experiments](experiments/prior-work.md): paired-flow consistency,
-  re-render checks and a **separate** teacher-action distribution audit.
-- [First AEFD run](experiments/2026-11-19-libero-plus-aefd-steps30000.md): 30k arms
-  exist, with partial evaluations. They predate the raw-state/7-channel/calibration
-  corrections. Their unequal evaluated subsets and unresolved reference gap do not
-  establish a valid null result for corrected AEFD.
-- The 112-instance coverage result (80.4% without state prompt, 84.8% with it) is a
-  small, ordered subset. It is not the full 10,030-instance LIBERO-plus benchmark.
-
-No corrected training run or corrected full benchmark result is claimed here.
+No corrected full-benchmark result is claimed in this document yet. The record of a training run
+lives beside its checkpoints (`runs/<arm>/args.json`, `<arm>/aefd.json`, `<arm>/metrics.jsonl`) and
+the evaluation record lives in `runs/<arm>__eval/protocol.json` plus `results/`. Pre-AEFD
+measurements from the earlier project are in [prior work](experiments/prior-work.md).
 
 ## 4. Training configuration
 
@@ -71,6 +65,29 @@ the same pipeline with `--aefd-weight 0`.
 The previous 8x A100 30k runs reported about 0.93 s/step; that is a historical
 measurement, not a timing claim for this revision. Full-model cross-decode checks
 must be repeated on the actual checkpoint and runtime used for the next run.
+
+### 4.1.1 Aligning the budget with `pi05_libero`
+
+openpi's `pi05_libero` entry is `batch_size=256` *global*, 30,000 steps, `warmup_steps=10_000`,
+`CosineDecaySchedule(peak_lr=5e-5, decay_lr=5e-5)` (i.e. constant after warmup),
+`AdamW(clip_gradient_norm=1.0)`, `ema_decay=0.999`, `action_horizon=10`,
+`discrete_state_input=False`. Its 7.7M samples are eight times the 0.96M of the arms recorded
+here, which had `--batch 32`, warmup 500, horizon 8. Both sides are global batches split by world
+size (`local_batch_size = batch_size // process_count` there, `args.batch // world` here), so that
+factor is real and not a units mistake.
+
+A global 256 does not fit on an 80 GB card: at 32 rows per rank the step reached 78.27 GiB and
+died asking for 968 MiB more. The memory a step needs is set by rows *per rank*; the budget is set
+by `batch x steps`. So the alignment run is **global 128 for 60,000 steps**, i.e. the same 7.7M
+samples at 16 rows per rank, with horizon 10 and warmup 10,000 to match the recipe.
+
+`--action-horizon 10` and `--warmup 10_000` are now the defaults. The EMA ramp (0.99 to 0.9995
+over 5,000 steps) stays: there the teacher is part of the method, not of the recipe. Discrete state
+input follows OpenPI's `pi05_libero` entry, which turns it off; the +4.4 points once quoted for
+turning it on were measured on a checkpoint that turned out not to be the released model (see
+§7.2). The lambda is
+horizon-invariant and batch-invariant, since both losses average over rows, horizon and the same
+seven channels, so a calibration taken at one shape transfers to the other.
 
 ## 5. Active repository
 
@@ -119,21 +136,21 @@ from the official `pi05_libero` configuration and must not be called identical.
 
 ## 7. Evaluation protocol and unresolved baseline
 
-The client uses one trial per instance; full counts are Spatial 2402, Object 2518,
-Goal 2591 and Long 2519. Rendering is 256 pixels, policy input 224 pixels, seed 7,
-10 settle steps, and **one step budget for every suite: 1,000 actions**, which is the
-scale of the simulator's own horizon rather than the per-suite caps openpi's client
-uses for standard LIBERO. Those caps (220/280/300/520) were measured to bind: on
-`libero_goal`, holding the checkpoint, the instances and the seed fixed, a 300-action
-cap scores 66.4% with 34% of all failures ending *at* the cap, and a 750-action cap
-scores 86.7%. A failure that ends at the cap is not a wrong action, so the client now
-records `timeout_count` per track and builds each environment with
-`horizon = budget + settle steps`, so the environment's clock and the episode's
-cannot disagree (they did, and `env.step` raised `executing action in terminated
-episode` instead of returning `done`). Physics is pinned to robosuite
-1.4.0 and MuJoCo 2.3.7. Euler steps and executed actions are explicit settings:
-`--flow-steps 10 --replan-steps 5` executes five actions from each eight-action chunk;
-`--replan-steps 0` executes the full chunk.
+The client is openpi's LIBERO client with LIBERO-plus's one protocol change: one trial
+per instance instead of fifty per task. Full counts are Spatial 2402, Object 2518,
+Goal 2591 and Long 2519. Rendering is 256 pixels, policy input 224 pixels, one seed (7)
+for every environment, 10 settle steps, and **the benchmark's own per-suite step budget
+(220/280/300/520/400)** — the caps every published LIBERO and LIBERO-plus number is quoted
+under. LIBERO-plus states its only required modification is `num_trials_per_task` 50 -> 1,
+and the hosted harness documents the benchmark as 280-520 steps per episode. A larger
+budget is not neutral: it converts episodes the reference scores as failures into
+successes, in the generous direction, and hides exactly the slowness a policy has.
+Failures that end at the cap are still reported as `timeout_count` per track, and each
+environment is built with `horizon = budget + settle steps` so the environment's clock and
+the episode's cannot disagree (they did, and `env.step` raised `executing action in
+terminated episode` instead of returning `done`). Euler steps and executed actions are
+explicit settings: `--flow-steps 10 --replan-steps 5` executes five actions from each
+ten-action chunk.
 
 A run writes `protocol.json` with checkpoint identity, statistics digest, model input
 settings, suite selection and execution settings. It refuses to reuse a results queue
@@ -189,7 +206,28 @@ arm. The protocol is untouched by the topology: the queue, the per-instance
 environment, the settle steps, the budget and the model settings are the same, so a
 results directory written by either client is resumable by the other.
 
-### 7.2 One submission, both benchmarks
+#
+### 7.1.1 Environments per shard: 4, measured
+
+A shard is a CPU process: after one reply it executes `replan_steps` actions (5 x 27 ms = 135 ms)
+and asks again, while a forward with a 10-step Euler loop costs 550-1000 ms. Unmultiplexed, a shard
+is therefore busy about a fifth of the time and the card idles between ticks. A shard now steps K
+environments in lockstep and asks for all of their chunks in one message, which the server flattens
+into one forward together with every other shard's tick.
+
+Measured on one A100, eight shards, LIBERO-plus, 200-action budget, 240 instances per arm:
+
+| `--envs-per-shard` | mean batch | throughput |
+| 1 | 3.21 | 525 instances/h |
+| **4** | **7.65** | **1171 instances/h** |
+
+2.2x on the same card, which turns a full LIBERO-plus sweep from 3.5 h into 1.1 h on eight cards.
+Above 4 the marginal cost of a row (about 36 ms of the fit `L = 330 + 36 B`) takes over: the
+asymptote is `5/0.036` = 139 env-steps/s per card, so more shards or a larger K past that point buy
+nothing. The default is now 4, and `--bench both --replan-steps 5` are defaults as well because
+every recorded run used them.
+
+## 7.2 One submission, both benchmarks
 
 `--bench both` runs LIBERO-plus and then plain LIBERO, all cards in each phase. The
 two are separate checkouts with separate `libero` packages and each needs its own
@@ -198,12 +236,88 @@ runs first because it is the measurement; plain LIBERO is the anchor, and it kee
 published per-suite caps (220/280/300/520) and ten start states per task so that its
 numbers stay comparable to the table it exists to check.
 
-Measured on the released checkpoint through this client: plain LIBERO **38/40**
-(9-10 of 10 in each suite) on one card, and **96.1%** pooled over 1,470 instances for
-the AEFD arm against **93.9%** over 1,550 for the paired-FM control. Both sit at the
-published pi0.5 standard-LIBERO level (about 96.8%), which is the evidence that the
-observation, action, gripper and prompt conventions are right before any LIBERO-plus
-rate is read as a property of the method.
+Plain LIBERO is the anchor: its published per-suite numbers (98.8 / 98.2 / 98.0 / 92.4,
+96.85 average) are a known result for a known checkpoint, so it is the only place where a wrong
+observation, action, gripper or prompt convention shows up as a number rather than as a suspicion.
+Earlier claims here -- "38/40 on one card", "96.1% for the AEFD arm against 93.9% for the paired-FM
+control" -- were measured by a loop whose Robot-Initial-States handling was wrong, and the records
+they came from are deleted rather than annotated.
+
+The released checkpoint is the anchor, and on the protocol used everywhere here — the four
+suites, fifty start states per task, 2,000 instances — it reproduces the published table to 0.35
+points:
+
+| suite | this client | published |
+| --- | --- | --- |
+| `libero_spatial` | 99.4% | 98.8% |
+| `libero_object` | 98.0% | 98.2% |
+| `libero_goal` | 97.4% | 98.0% |
+| `libero_10` | 91.4% | 92.4% |
+| **total** | **96.5%** | **96.85%** |
+
+`libero_goal` on its own, five hundred episodes: 487/500 = 97.4% here, and 490/500 = 98.0% through
+OpenPI's own JAX server and its own client. Two consequences. The client, the PyTorch port and the
+simulation stack are not where a score would go wrong, so a number that disagrees with the
+published table is a number about the weights. And `discrete_state` follows OpenPI's `pi05_libero`
+entry, which turns it off, rather than the `Pi0Config(pi05=True)` default that turns it on: the
+`false` path above is what reaches the published level.
+
+The two contracts differ by eight state tokens in the prompt, which is measurable on a single real
+`libero_goal` observation with eight draws each: the per-dimension difference from OpenPI's server
+is 0.0009-0.0073 with `discrete_state=false` — the sampling noise of the mean — and 0.0025-0.0228
+with `true`.
+
+Weights arrive here through `tools/convert_official_checkpoint.py`, which runs OpenPI's own
+conversion over `gs://openpi-assets` parameters and then checks the tensors it wrote against a
+fresh conversion of the same source; a correct bf16 conversion sits at bf16 rounding (0.4%).
+
+
+### 7.3 The protocol we run, and why every knob matches the reference
+
+LIBERO-plus ships no rollout script: it is a drop-in `libero` package whose only stated protocol
+change is one trial per instance over the 10,030 instances. The reference loop is therefore openpi's
+`examples/libero/main.py`, and this client aligns to it parameter by parameter -- `np.random` seeded
+once per shard process (the benchmark draws its noise perturbations from that global RNG *while* an
+episode runs), the recorded init-state row applied verbatim, `env.seed = 7` for every environment,
+`replan_steps = 5`, `num_steps_wait = 10`, `obs[::-1, ::-1]` plus resize-with-pad to 224, no gripper
+remap, one trial per instance, and the per-suite step budget.
+
+Two things used to differ on purpose and no longer do, because a generous protocol cannot be
+compared with a published one:
+
+* **The prompt is the benchmark's own `task.language`.** For every variant whose name encodes its
+  perturbation, LIBERO-plus derives that string from the file name, so a policy is asked to
+  "pick up the black bowl ... on the plate view 0 0 100 0 0 initstate 12". It is benchmark noise,
+  and removing it is worth about **+1.07 overall and +8.08 pp on Camera Viewpoints** for a released
+  checkpoint (LIBERO-plus issues #61, #65). That is a reason to report cleaned numbers as a separate
+  ablation, not a reason to silently score a different benchmark.
+* **The step budget is the per-suite table.** A single large budget for every suite is the more
+  generous protocol by construction: it converts episodes the reference scores as failures into
+  successes, and it therefore hides exactly the slowness that makes a policy need more steps.
+  Whatever a policy's ceiling is, a number measured under a budget the reference does not use is
+  not the benchmark's number.
+
+The one axis on which the *checkpoint* may differ from openpi's config is `discrete_state`, and it is
+recorded per checkpoint rather than chosen at evaluation time: openpi's `pi05_libero` sets
+`discrete_state_input=False`, which leaves pi0.5 with **no proprioception at all** (zeroing the state
+leaves the chunk bit-for-bit identical), while `Pi0Config(pi05=True)` defaults it on and pi0.5's
+pretraining format is `Task: ..., State: <256 bins>;\nAction: `. Each checkpoint is evaluated under
+the setting its own `aefd.json` records, and the released checkpoints staged here record `false` —
+the setting that reaches the published table in §7.2.
+
+### 7.4 Which number to compare against
+
+Two conventions circulate under the name "Total" and they are not interchangeable. The pi0.5 paper
+averages the seven categories with equal weight -- the published **85.7** is that mean -- while the
+LIBERO-plus leaderboard pools every case. On this instance list the two differ by about 1.5 points,
+because Camera Viewpoints (1,599 cases) and Sensor Noise (1,601) are the two hardest categories and
+carry three times the weight of Background Textures (1,076).
+
+`workqueue.pooled_total` prints the **seven-category mean first** and the case-weighted rate beside
+it. Compare against the reproduction range **84.2-84.72** (85.71 seven-axis / 84.72 case-weighted
+for the same stock checkpoint; LIBERO-plus issue #57 gives Camera 67.3, Robot 78.8, Language 86.3,
+Light 95.8, Background 93.8, Sensor Noise 87.3, Layout 86.4), and quote the mean when the published
+number is the paper's.
 
 ## 8. Verification before an experiment
 

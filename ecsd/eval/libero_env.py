@@ -12,13 +12,12 @@ import pathlib
 
 import numpy as np
 
-#: The evaluation stack is frozen at the versions LIBERO-plus pins, because the numbers this
-#: project compares against -- the published table and our own 84.66% baseline -- were produced on
-#: them. It is not a preference. robosuite 1.4.0's ``MujocoEnv.step`` runs ``sim.forward()`` inside
-#: the 25-substep loop (``environments/base.py:388-392``); robosuite 1.5 removes that by default
-#: via ``lite_physics=True``, which is a *different physics trajectory* and therefore different
-#: scores. A 1.5.2 upgrade also moves mujoco to >=3.3, whose solver numerics differ from 2.3.7.
-#: Speed here comes from processes, which are bit-identical, never from a version bump.
+#: The evaluation stack is pinned so that one variable stays fixed across runs. It is *not* what
+#: makes the numbers comparable to the published tables: openpi's own LIBERO client pins
+#: robosuite 1.4.1 with mujoco 3.2.3, and replaying one bddl, one init state and 110 identical
+#: actions through both stacks diverges by 2.6e-4 in the flattened state and 3/255 in one pixel --
+#: i.e. the solver numerics are not the explanation for any score difference. (Measured, after a
+#: version of this comment claimed the opposite.) Speed here comes from processes, never a bump.
 FROZEN_STACK = {"robosuite": "1.4.0", "mujoco": "2.3.7"}
 
 DUMMY_ACTION = [0.0] * 6 + [-1.0]
@@ -29,39 +28,25 @@ ENV_RESOLUTION = 256
 RESIZE = 224
 NUM_STEPS_WAIT = 10
 
-#: Steps per episode, counted *after* the settle steps; the environment is built with
-#: ``STEP_BUDGET + NUM_STEPS_WAIT`` so its own horizon cannot expire first.
+#: Steps per episode, per suite, counted *after* the settle steps; the environment is built with
+#: ``max_steps_for(suite) + NUM_STEPS_WAIT`` so its own horizon cannot expire first.
 #:
-#: One number for every suite, and it is the simulator's own scale:
-#: ``OffScreenRenderEnv`` is constructed with ``horizon=1000``
-#: (``LIBERO-plus/libero/libero/envs/env_wrapper.py:192``), so the environment ends the episode
-#: itself at 1000 and a smaller cap only decides how much of the episode to throw away.
+#: These are the caps openpi's LIBERO client uses and that every published LIBERO number is quoted
+#: under (``examples/libero/main.py``: "longest training demo has N steps"). LIBERO-plus is that
+#: same client with one trial per instance instead of fifty, so the same table applies: its
+#: ``README.md`` states that the only required modification is ``num_trials_per_task`` 50 -> 1, and
+#: the hosted harness documents the benchmark as "280 to 520" steps per episode.
 #:
-#: This used to be openpi's per-suite table (220/280/300/520/400), which is tuned for standard
-#: LIBERO where a policy finishes in 100-200 steps. LIBERO-plus makes every task harder, and the cap
-#: was the single largest error in this client: on one suite, the released checkpoint went from
-#: 66.4% to 86.7% on the same instances and the same seed by raising the budget from 300 to 750,
-#: with the share of failures that ended exactly at the cap dropping from 34% to 13%. The paper's
-#: per-track numbers are only reachable with the larger budget, which is what the simulator horizon
-#: implies in the first place.
-STEP_BUDGET = 1000
-
-
-#: Plain LIBERO's published protocol caps an episode per suite. These are the budgets its headline
-#: numbers are quoted under, so the anchor run uses them: raising them would make this client's
-#: standard-LIBERO number incomparable to the table it exists to check.
-STANDARD_BUDGET = {"libero_spatial": 220, "libero_object": 280, "libero_goal": 300,
-                   "libero_10": 520, "libero_90": 400}
-
-
-def standard_budget(suite: str) -> int:
-    return STANDARD_BUDGET[suite]
+#: Raising these is not a neutral change. An episode that runs past the cap is one the reference
+#: scores as a failure, so a larger budget makes this client's rates incomparable to the table it
+#: exists to check -- in the generous direction, which hides exactly the slowness a policy has.
+STEP_BUDGET = {"libero_spatial": 220, "libero_object": 280, "libero_goal": 300,
+               "libero_10": 520, "libero_90": 400}
 
 
 def max_steps_for(suite: str) -> int:
-    """Steps per episode. ``suite`` is accepted for call sites; the budget does not vary by suite."""
-    del suite
-    return STEP_BUDGET
+    """Steps per episode for one suite, from the benchmark's own table."""
+    return STEP_BUDGET[suite]
 
 
 def quat2axisangle(quat: np.ndarray) -> np.ndarray:
@@ -101,11 +86,12 @@ def check_stack() -> None:
         installed = importlib.metadata.version(package)
         if installed != wanted:
             raise RuntimeError(
-                f"{package} {installed} != {wanted}. The evaluation stack is frozen to the versions "
-                "LIBERO-plus pins: robosuite 1.4.0 forwards inside its substep loop and 1.5 removes "
-                "that by default, and mujoco 3.x changes the solver numerics, so either upgrade "
-                "produces scores that are not comparable to the published table or to this "
-                "project's own baseline. Use processes for speed; do not bump the stack."
+                f"{package} {installed} != {wanted}. The stack is pinned so that a score is "
+                "reproducible by this client; changing it silently would make two runs differ for a "
+                "reason nobody recorded. It is not needed for comparability with the published "
+                "tables -- replaying one state and one action sequence through this stack and "
+                "openpi's (robosuite 1.4.1 + mujoco 3.2.3) diverges by 2.6e-4. If you change it, "
+                "record the change in protocol.json instead of bypassing this check."
             )
 
 
@@ -117,10 +103,28 @@ def make_env(bddl_file: str | pathlib.Path, seed: int = 7, horizon: int | None =
     here rather than left at the library's 1000 so the two budgets cannot disagree: when they
     did, an episode that ended on the environment's clock was still one step short on ours, and
     ``env.step`` raised ``executing action in terminated episode`` instead of returning ``done``.
+
+    ``seed`` is the reference client's single seed for every environment
+    (``env.seed(args.seed)``); robosuite's ``seed`` is a global ``np.random.seed``, so a per-env
+    value is a different random stream for the Sensor-Noise track rather than a different scene.
     """
     check_stack()
 
+    import libero.libero
     from libero.libero.envs import OffScreenRenderEnv
+
+    # Both checkouts provide a top-level ``libero`` package, so the one that gets imported is
+    # whichever comes first on PYTHONPATH, while the data directories come from
+    # LIBERO_CONFIG_PATH. Point those at different checkouts and nothing complains until an episode
+    # asks for a bddl only one of them has -- at which point every shard dies with a
+    # FileNotFoundError inside LIBERO's own task map, after the job was queued and the cards
+    # allocated. Compare the two roots here, where the answer is still cheap and loud.
+    package_root = pathlib.Path(libero.libero.__file__).resolve().parents[2]
+    if package_root not in pathlib.Path(bddl_file).resolve().parents:
+        raise RuntimeError(
+            f"the imported libero package is {package_root} but the bddl is {bddl_file}. "
+            "PYTHONPATH and LIBERO_CONFIG_PATH name different checkouts; put the one whose files "
+            "this run reads first on PYTHONPATH.")
 
     kwargs = {} if horizon is None else {"horizon": horizon}
     env = OffScreenRenderEnv(bddl_file_name=str(bddl_file),

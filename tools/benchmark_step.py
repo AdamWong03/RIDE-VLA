@@ -35,7 +35,7 @@ def parse_args(argv=None):
     p.add_argument("--arm", choices=["aefd", "fm"], default="aefd",
                    help="fm: the same loop with the distillation term dropped, for its cost share")
     p.add_argument("--aefd-weight", type=float, default=0.2)
-    p.add_argument("--action-horizon", type=int, default=8)
+    p.add_argument("--action-horizon", type=int, default=10)
     p.add_argument("--grad-checkpoint", action=argparse.BooleanOptionalAction, default=True)
     p.add_argument("--compile", action=argparse.BooleanOptionalAction, default=True)
     p.add_argument("--no-teacher-compile", action="store_true",
@@ -52,14 +52,14 @@ def proxy_norm_stats(action_dim: int) -> dict:
     return {"state": type("Stats", (), {"q01": -ones, "q99": ones})()}
 
 
-def batch_source(rows: int, rank: int):
+def batch_source(rows: int, horizon: int, rank: int):
     """A §6 batch dict with the shapes and dtypes the loader produces, at random content."""
     generator = np.random.default_rng(rank)
     return lambda: {
         "images_clean": generator.integers(0, 256, (rows, 2, 3, 224, 224), dtype=np.uint8),
         "images_perturbed": generator.integers(0, 256, (rows, 2, 3, 224, 224), dtype=np.uint8),
         "state": generator.standard_normal((rows, 8)).astype(np.float32),
-        "actions": generator.uniform(-1.0, 1.0, (rows, 8, 7)).astype(np.float32),
+        "actions": generator.uniform(-1.0, 1.0, (rows, horizon, 7)).astype(np.float32),
         "prompt": ["pick up the black bowl"] * rows,
     }
 
@@ -125,7 +125,7 @@ def main(argv=None) -> int:
     optim = torch.optim.AdamW(student.parameters(), lr=5e-5, betas=(0.9, 0.95), eps=1e-8,
                              weight_decay=1e-10, fused=True)
     net.train()
-    next_batch = batch_source(args.batch, rank)
+    next_batch = batch_source(args.batch, args.action_horizon, rank)
 
     def one_step(measure: bool = False) -> dict:
         batch = next_batch()

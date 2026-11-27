@@ -67,9 +67,9 @@ significant.
 
 ## 7. Separate teacher-action sampling audit
 
-`pi05_libero_finetuned_quantiles_v044` as the teacher, 64 states drawn from the dataset it was
+the pi0.5 checkpoint on disk at the time as the teacher, 64 states drawn from the dataset it was
 trained on, 8 noise seeds each, horizon 8, 10 Euler steps. Final report:
-`runs/gate_b_v044_chunkcal.json`.
+the archived Gate-B measurement.
 
 | | teacher | `a* + eps` control | iid reference |
 |---|---|---|---|

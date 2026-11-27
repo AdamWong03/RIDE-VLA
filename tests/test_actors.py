@@ -90,7 +90,12 @@ def test_a_short_chunk_is_an_error_not_a_silent_short_execution():
 
 
 def test_the_evaluation_stack_is_frozen(monkeypatch):
-    """A version bump silently changes every score; the guard makes that a startup error."""
+    """The pin keeps one variable fixed, and the guard makes dropping it a startup error.
+
+    It is not what makes the numbers comparable to the published tables -- replaying one state and
+    one action sequence through this stack and openpi's diverges by 2.6e-4 -- so the test asserts the
+    refusal, not a claim about scores.
+    """
     import importlib.metadata
 
     from ecsd.eval import libero_env
@@ -100,7 +105,7 @@ def test_the_evaluation_stack_is_frozen(monkeypatch):
     real = importlib.metadata.version
     monkeypatch.setattr(importlib.metadata, "version",
                         lambda name: "1.5.2" if name == "robosuite" else real(name))
-    with pytest.raises(RuntimeError, match="evaluation stack is frozen"):
+    with pytest.raises(RuntimeError, match="stack is pinned"):
         libero_env.check_stack()
 
 
@@ -173,7 +178,7 @@ def test_run_unit_builds_one_environment_per_instance():
     libero_plus_module.init_state_for = lambda *a, **k: (None, False)
     try:
         rows = run_unit(tasks, policy=None, suite="libero_goal", libero_plus=Path("/nowhere"),
-                        envs_per_gpu=2, make_env=make_env, run_pool=run_pool)
+                        width=2, make_env=make_env, run_pool=run_pool)
     finally:
         libero_plus_module.init_state_for = original
 

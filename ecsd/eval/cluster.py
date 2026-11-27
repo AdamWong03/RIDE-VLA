@@ -33,12 +33,13 @@ import socket
 import struct
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
 import numpy as np
 
-from ecsd.eval import libero_env, workqueue
+from ecsd.eval import workqueue
 
 #: How long the server waits for company before a forward. One shard asks for a chunk every
 #: ``replan_steps`` steps, i.e. roughly every 150 ms, so a 50 ms window turns eight shards' requests
@@ -46,6 +47,17 @@ from ecsd.eval import libero_env, workqueue
 #: coalesced almost nothing and the whole pipeline ran at 171 instances/hour -- slower than the
 #: inline pool it replaced, because one forward per shard request is one forward per five actions.
 BATCH_WINDOW_S = 0.050
+
+#: A shard asks for a chunk every ~150 ms *inside* an episode, but between instances it builds a
+#: whole environment (bddl, init state, MuJoCo, texture decode) and says nothing at all, so silence
+#: is not evidence that a shard is gone. At 120 s this fired under a 72-shard NFS load and the
+#: server exited while a shard was still working: `BrokenPipeError` in `send`, and the job's status
+#: went to failed even though every unit had already been written. Fifteen minutes covers an
+#: environment build many times over; a shard that is genuinely gone has its claim re-issued by
+#: `workqueue.CLAIM_TTL_SECONDS`, so nothing is lost by waiting. Without this a phase server can
+#: still outlive its work only when it is blocked inside a half-read request, which no idle timeout
+#: reaches anyway.
+IDLE_EXIT_S = 900
 
 #: Frame header: a socket is a byte stream, so payloads are length-prefixed.
 HEADER = struct.Struct("!I")
@@ -87,6 +99,7 @@ class Server:
         self.selector = selectors.DefaultSelector()
         self.served = 0
         self.expected = shards
+        self.connected = False
 
     def run(self, socket_path: Path, timeout: float = 24 * 3600) -> int:
         with contextlib.suppress(FileNotFoundError):
@@ -102,6 +115,13 @@ class Server:
                 if not self.pending:
                     if not self.clients:
                         break
+                    silent = time.monotonic() - max(self.clients.values(), default=0.0)
+                    if silent > IDLE_EXIT_S:
+                        # Say so, and say how much was served: this exit is what a shard sees as a
+                        # broken pipe, and a silent one sent me looking for a failing model.
+                        print(f"server: no request for {silent:.0f}s with {len(self.clients)} "
+                              f"shard(s) still connected, {self.forwards} forwards served; exiting")
+                        break
                     continue
                 self.window()
                 self.forward()
@@ -113,7 +133,10 @@ class Server:
             listener.close()
             with contextlib.suppress(FileNotFoundError):
                 socket_path.unlink()
-        return 0 if self.served else 1
+        # A phase server that finds its queue already drained serves nothing, and that is not a
+        # failure: it bound its socket, waited for shards, and every shard went away. Only a
+        # server that never saw a client at all reports an error.
+        return 0 if (self.served or self.connected) else 1
 
     def drain(self, events) -> None:
         for key, _ in events:
@@ -130,7 +153,8 @@ class Server:
                 key.fileobj.close()
                 continue
             self.clients[key.fileobj] = time.monotonic()
-            self.pending.append((key.fileobj, payload))
+            # one tick per message, carrying every environment this shard steps in lockstep
+            self.pending.append((key.fileobj, [tuple(query) for query in payload]))
 
     def window(self) -> None:
         """Give the other shards a moment so they join this forward instead of queueing behind it."""
@@ -142,12 +166,22 @@ class Server:
             self.drain(events)
 
     def forward(self) -> None:
+        """One forward for every environment that any shard is waiting on, sliced back per shard.
+
+        The reply is an array with one row per query in that shard's tick, so a shard that asks for
+        K chunks gets K rows in one message instead of K round trips. Rows are counted off the
+        flattened batch; keeping per-query tags instead was what made a shard receive a list longer
+        than its own request.
+        """
         batch, self.pending = self.pending, []
-        queries = [tuple(payload) for _, payload in batch]
+        queries = [query for _, tick in batch for query in tick]
         chunks = self.policy(queries)
-        for (client, _), chunk in zip(batch, chunks, strict=True):
-            send(client, np.asarray(chunk, dtype=np.float32))
-        self.served += len(batch)
+        offset = 0
+        for client, tick in batch:
+            reply = np.asarray(chunks[offset: offset + len(tick)], dtype=np.float32)
+            offset += len(tick)
+            send(client, reply)
+        self.served += len(queries)
         self.forwards = getattr(self, "forwards", 0) + 1
         if self.forwards % 500 == 0:
             print(f"server: {self.forwards} forwards, {self.served} queries, "
@@ -156,20 +190,26 @@ class Server:
 
 def shard(socket_path: Path, args, units) -> int:
     """Claim units until the queue is empty, one environment at a time, asking the server."""
+    from ecsd.eval import libero_env
     from ecsd.eval.libero_plus import read_tasks, run_unit, standard_tasks
+
+    # LIBERO-plus's Sensor-Noise track draws its motion-blur angles and blur permutations from the
+    # global numpy RNG while an episode runs. The official client seeds that RNG once per process and
+    # lets the draws run on; seeding per episode would hand every instance the same haze, which is
+    # the one thing that track is testing.
+    np.random.seed(libero_env.SEED)
 
     sock = connect(socket_path)
 
     def policy(queries):
-        # one environment per shard, so a forward here is always one query; the batching that makes
-        # the card worth having happens in the server, across shards
-        if len(queries) != 1:
-            raise RuntimeError(f"a shard owns one environment, got {len(queries)} queries")
-        send(sock, queries[0])
+        send(sock, [tuple(query) for query in queries])
         reply = receive(sock)
         if reply is None:
             raise RuntimeError("policy server closed the connection")
-        return np.asarray([reply], dtype=np.float32)
+        reply = np.asarray(reply, dtype=np.float32)
+        if len(reply) != len(queries):
+            raise RuntimeError(f"asked for {len(queries)} chunks, got {len(reply)}")
+        return reply
 
     if args.bench == "libero":
         tasks_by_suite = {suite: standard_tasks(Path(args.libero_home), suite, args.trials)
@@ -181,21 +221,11 @@ def shard(socket_path: Path, args, units) -> int:
     for unit in workqueue.pending(Path(args.out), units):
         rows = run_unit(tasks_by_suite[unit.suite][unit.start - 1: unit.start - 1 + unit.count],
                         policy, suite=unit.suite, libero_plus=libero_root,
-                        envs_per_gpu=1, replan_steps=args.replan_steps,
-                        max_steps=budget_for(args, unit.suite))
+                        width=args.envs_per_shard, replan_steps=args.replan_steps)
         workqueue.report(Path(args.out), unit, rows)
     with contextlib.suppress(Exception):
         sock.close()
     return 0
-
-
-def budget_for(args, suite: str) -> int:
-    """One budget per benchmark: LIBERO-plus runs to the simulator's horizon, plain LIBERO to its
-    published per-suite cap, because each is being compared against a different table."""
-    if args.max_steps:
-        return args.max_steps
-    return (libero_env.standard_budget(suite) if args.bench == "libero"
-            else libero_env.STEP_BUDGET)
 
 
 def connect(socket_path: Path, attempts: int = 600) -> socket.socket:
@@ -225,10 +255,10 @@ def main(argv: list[str] | None = None) -> int:
     if role == "server":
         return Server(build_policy(args), args.shards).run(Path(args.socket))
     if role == "shard":
-        return shard(Path(args.socket), args, plan(args.suites, unit=args.unit,
-                                                  counts=counts_for(args), tracks=tracks_for(args)))
+        return shard(Path(args.socket), args, plan(args.suites, unit=unit_size(args),
+                                                   counts=counts_for(args), tracks=tracks_for(args)))
     record_protocol(args)
-    units = plan(args.suites, unit=args.unit, counts=counts_for(args), tracks=tracks_for(args))
+    units = plan(args.suites, unit=unit_size(args), counts=counts_for(args), tracks=tracks_for(args))
     if not units:
         print("nothing to do: every unit is already reported", flush=True)
         return 0
@@ -278,16 +308,28 @@ def phase_env(args, bench: str) -> dict:
 def orchestrate(args, units) -> int:
     runtime = Path(args.out) / "runtime"
     runtime.mkdir(parents=True, exist_ok=True)
+    # An AF_UNIX address is limited to about 108 bytes, and the results directory of a task
+    # container is already ~100 of them:
+    # `/nfs/dataset-ofs-llm-ssd/user/<user>/research/<repo>/runs/<experiment>/libero_plus/runtime/gpu0.sock`.
+    # That is what killed the first cluster run -- `bind` raised `AF_UNIX path too long` on every
+    # server, every shard then timed out waiting for a socket that was never created, and both
+    # phases exited 1 with no episode executed. The sockets are transient, so they live in the
+    # process's temp directory, whose path length does not depend on where the results go.
+    sockets = Path(tempfile.mkdtemp(prefix="ecsd-eval-"))
+    if len(str(sockets / "gpu0.sock")) > 100:
+        # TMPDIR itself can be long on these nodes; the sockets do not need to live there
+        sockets = Path(tempfile.mkdtemp(prefix="ecsd-", dir="/tmp"))
     children: list[subprocess.Popen] = []
     print(f"{args.bench}: {args.gpus} servers + {args.gpus * args.shards} shards, "
-          f"{len(units)} units, {sum(unit.count for unit in units)} instances", flush=True)
+          f"{len(units)} units, {sum(unit.count for unit in units)} instances, "
+          f"sockets {sockets}", flush=True)
     try:
         for gpu in range(args.gpus):
-            spawn(children, ["server", "--socket", str(runtime / f"gpu{gpu}.sock"),
+            spawn(children, ["server", "--socket", str(sockets / f"gpu{gpu}.sock"),
                              *passthrough(args)], gpu=gpu,
                   log=runtime / f"gpu{gpu}-server.log")
             for index in range(args.shards):
-                spawn(children, ["shard", "--socket", str(runtime / f"gpu{gpu}.sock"),
+                spawn(children, ["shard", "--socket", str(sockets / f"gpu{gpu}.sock"),
                                  *passthrough(args)], gpu=gpu,
                       log=runtime / f"gpu{gpu}-shard{index}.log")
         return wait(children)
@@ -308,20 +350,30 @@ def passthrough(args, *, gpus: int = 1, shards: int = 1) -> list[str]:
     """
     kept = ["--ckpt", str(args.ckpt), "--out", str(args.out), "--gpus", str(gpus),
             "--shards", str(shards), "--unit", str(args.unit),
+            "--envs-per-shard", str(args.envs_per_shard),
             "--replan-steps", str(args.replan_steps), "--bench", str(args.bench),
             "--suites", *args.suites]
-    optional = {"--max-steps": args.max_steps, "--action-horizon": args.action_horizon,
-                "--max-token-len": args.max_token_len, "--flow-steps": args.flow_steps,
+    # no --action-horizon/--max-token-len: every child resolves the input contract from the
+    # checkpoint itself, and forwarding the orchestrator's resolved copy made every child die on
+    # "unrecognized arguments" after those flags stopped existing
+    optional = {"--flow-steps": args.flow_steps,
                 "--norm_stats": args.norm_stats, "--max-tasks": args.max_tasks,
                 "--per-track": args.per_track, "--trials": args.trials}
     for flag, value in optional.items():
-        if value:  # a shard that is told `--action-horizon None` cannot parse it
+        if value:  # an empty value is not a flag a child can parse
             kept += [flag, str(value)]
     if args.libero_plus:
         kept += ["--libero-plus", str(args.libero_plus)]
     if args.libero_home:
         kept += ["--libero-home", str(args.libero_home)]
     return kept
+
+
+def unit_size(args) -> int:
+    """Instances per unit. ``--per-track N`` is a coverage pass of N instances per track, so it caps
+    the unit as well; the two are the same number in `libero_plus.main` and must stay the same here,
+    or `--per-track 1` silently scores `--unit` instances instead of one."""
+    return args.per_track or args.unit
 
 
 def counts_for(args):
@@ -349,7 +401,7 @@ def build_policy(args):
     from ecsd.model import build_model, model_config
 
     config = model_config(action_horizon=args.action_horizon,
-                          discrete_state_input=bool(getattr(args, "discrete_state", True)))
+                          discrete_state_input=bool(args.discrete_state))
     model = build_model(config, args.ckpt, "cuda").eval()
     return make_policy(model, load_stats(args), args)
 

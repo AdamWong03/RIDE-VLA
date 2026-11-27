@@ -226,10 +226,31 @@ def summary(totals: dict[str, dict[str, dict[str, int]]]) -> str:
             acc = pooled.setdefault(category, {"total_count": 0, "success_count": 0})
             acc["total_count"] += row["total_count"]
             acc["success_count"] += row["success_count"]
+    lines.append(f"{'ALL':<16} {pooled_total(pooled)}")
+    return "\n".join(lines)
+
+
+def pooled_total(pooled: dict[str, dict[str, int]]) -> str:
+    """The headline: the seven-category mean, then the case-weighted rate beside it.
+
+    Two different numbers are published under the name "Total" and they are not interchangeable.
+    The pi0.5 paper (and so the number a reader compares against) averages the seven categories
+    with equal weight; the LIBERO-plus leaderboard instead pools every case. On this benchmark's
+    instance counts the two differ by about 1.5 points because Camera Viewpoints and Sensor Noise
+    carry 1599 and 1601 cases while Background Textures and Light Conditions carry 1076 and 1142,
+    so a pooled rate silently overweights the two hardest categories.
+
+    The paper's convention is the headline here because that is what the published 85.7 means;
+    the pooled rate stays visible because it is what a leaderboard number would be, and because
+    our own arms are compared against each other with it.
+    """
+    rates = [100 * row["success_count"] / row["total_count"]
+             for row in pooled.values() if row["total_count"]]
     total = sum(row["total_count"] for row in pooled.values())
     ok = sum(row["success_count"] for row in pooled.values())
-    lines.append(f"{'ALL':<16} {ok}/{total} = {100 * ok / total:.2f}%")
-    return "\n".join(lines)
+    mean = f"track mean {sum(rates) / len(rates):.2f}%" if rates else "track mean --"
+    pooled_rate = f"case-weighted {100 * ok / total:.2f}% ({ok}/{total})" if total else "case-weighted --"
+    return f"{mean}   {pooled_rate}   over {len(rates)} tracks"
 
 
 def pending(root: Path, candidates: Sequence[Unit]) -> Iterator[Unit]:

@@ -45,7 +45,6 @@ class Actor:
     prompt: str
     max_steps: int
     init_state: np.ndarray | None = None
-    preserve_robot_pose: bool = False
     observation: dict | None = None
     plan: list[np.ndarray] = field(default_factory=list)
     steps: int = 0
@@ -56,24 +55,20 @@ class Actor:
         return self.done or self.steps >= self.max_steps
 
     def start(self) -> None:
-        """Reset, apply the init state, and run the official settle steps.
+        """Reset, apply the instance's recorded state, and run the official settle steps.
 
-        ``preserve_robot_pose`` is for the Robot-Initial-States track: the variant lives in a
-        registered robot class, and writing the benchmark's row over it would erase the very
-        perturbation the instance is testing. The joints are taken *after* the reset, which is where
-        the variant's pose comes from.
+        The state is written verbatim, which is what the reference loop does
+        (``examples/libero/main.py``: ``env.set_init_state(init_states[0])`` then ten static steps).
+        It also settles a question this client got wrong twice: LIBERO-plus carries the
+        Robot-Initial-States perturbation in the variant robot class's ``init_qpos``, and the
+        benchmark's own state row already contains the joints that go with the instance. Preserving
+        the post-reset joints instead -- first from a shifted write, then from the class's declared
+        pose -- measured 56.7% and 25.4% on that track where the reference reports 78.8%, so the
+        row is applied as it comes.
         """
-        # LIBERO-plus's Sensor-Noise track draws motion-blur angles and blur permutations from the
-        # global numpy RNG while the episode runs, and the official client seeds it once at start.
-        # Seeding per episode makes a unit reproduce whatever order the queue hands it in.
-        np.random.seed(libero_env.SEED)
         self.env.reset()
-        state = self.init_state
-        if state is not None and self.preserve_robot_pose:
-            state = np.array(state, dtype=np.float64, copy=True)
-            state[:9] = np.asarray(self.env.get_sim_state(), dtype=np.float64)[:9]
-        self.observation = (self.env.set_init_state(state)
-                            if state is not None else self.env.reset())
+        self.observation = (self.env.set_init_state(self.init_state)
+                            if self.init_state is not None else self.env.reset())
         for _ in range(libero_env.NUM_STEPS_WAIT):
             self.observation, _, _, _ = self.env.step(libero_env.DUMMY_ACTION)
 

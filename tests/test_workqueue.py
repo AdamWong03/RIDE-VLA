@@ -117,7 +117,21 @@ def test_the_summary_pools_tracks_across_suites(tmp_path):
         q.report(tmp_path, unit, counts(10, 5))
     text = q.summary(q.aggregate(tmp_path, ["libero_goal", "libero_10"]))
     assert "libero_goal      5/10 = 50.00%" in text
-    assert "ALL              10/20 = 50.00%" in text
+    # the headline is the seven-category mean, so its digits are not the pooled ones
+    assert "track mean 50.00%" in text
+    assert "case-weighted 50.00% (10/20)" in text
+
+
+def test_the_headline_is_the_track_mean_and_the_weighted_rate_sits_beside_it():
+    """A reader compares against the paper's 85.7, which is the equal-weight mean."""
+    from ecsd.eval import workqueue as queue
+
+    pooled = {"hard": {"total_count": 900, "success_count": 300},
+              "easy": {"total_count": 100, "success_count": 90}}
+    text = queue.pooled_total(pooled)
+    assert "track mean 61.67%" in text          # (300/900 + 90/100) / 2
+    assert "case-weighted 39.00%" in text       # 390 / 1000
+    assert "over 2 tracks" in text
 
 
 def test_a_result_is_written_atomically(tmp_path):

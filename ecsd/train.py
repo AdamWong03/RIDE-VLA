@@ -86,8 +86,14 @@ def parse_args(argv=None):
     p.add_argument("--dataset-stats", required=True,
                    help="dataset_statistics.json: the q99/gripper block the chunks are normalised with")
     p.add_argument("--out", required=True)
-    p.add_argument("--steps", type=int, required=True)
-    p.add_argument("--batch", type=int, default=32, help="global batch (§4.1: 8 GPUs x 4)")
+    p.add_argument("--steps", type=int, default=0,
+                   help="optimizer steps; not needed by --calibrate-grad-share, which runs its own")
+    p.add_argument("--batch", type=int, default=32,
+                   help="global batch of one micro-batch; the effective batch is --batch x --accum")
+    p.add_argument("--accum", type=int, default=1,
+                   help="micro-batches accumulated per optimizer step. Memory is set by --batch, "
+                        "the budget and the schedule are set by --batch x --accum, so a run that "
+                        "does not fit in one micro-batch keeps the reference recipe's step count")
     # objective
     objective = p.add_mutually_exclusive_group()
     objective.add_argument("--aefd-weight", type=float, default=None,
@@ -102,10 +108,11 @@ def parse_args(argv=None):
     # optimisation (openpi pi05_libero: AdamW b2 0.95, wd 1e-10, clip 1.0, peak 5e-5)
     p.add_argument("--lr", type=float, default=5e-5)
     p.add_argument("--min-lr", type=float, default=5e-5, help="cosine floor; pi05_libero keeps it at peak")
-    p.add_argument("--warmup", type=int, default=500)
+    p.add_argument("--warmup", type=int, default=10_000,
+                   help="openpi's pi05_libero warms up for a third of its 30k steps")
     p.add_argument("--clip", type=float, default=1.0)
-    p.add_argument("--action-horizon", type=int, default=8,
-                   help="chunk length; §6/§7 fix one chunk at 8 actions, executed open-loop")
+    p.add_argument("--action-horizon", type=int, default=10,
+                   help="chunk length; openpi's pi05_libero predicts 10 and executes 5 of them")
     p.add_argument("--workers", type=int, default=6)
     p.add_argument("--seed", type=int, default=42)
     p.add_argument("--log-every", type=int, default=20)
@@ -130,6 +137,10 @@ def parse_args(argv=None):
     p.add_argument("--calibrate-target", type=float, default=0.15,
                    help="target AEFD share of the gradient norm (the previous project's 15%%)")
     args = p.parse_args(argv)
+    if args.accum < 1:
+        p.error("--accum must be at least 1")
+    if args.steps <= 0 and not args.calibrate_grad_share:
+        p.error("--steps must be positive unless --calibrate-grad-share is measuring a weight")
     if not 0 < args.calibrate_target < 1:
         p.error("--calibrate-target must be strictly between 0 and 1")
     if args.calibrate_grad_share < 0:
@@ -511,7 +522,13 @@ def main(argv=None) -> int:
     teacher_net = PrefixNet(teacher)
     ddp_net = None
     if world > 1 and not args.calibrate_grad_share:
-        ddp_net = ddp(net, args.ddp_static_graph,
+        # static_graph assumes one forward and one synchronised backward per optimizer step, so it
+        # cannot survive accumulation: the second micro-batch's backward trips
+        # ``expect_autograd_hooks_ INTERNAL ASSERT FAILED`` in the reducer. Accumulation therefore
+        # runs the ordinary reducer, which re-derives the unused-parameter set (pi0.5's two
+        # lm_heads never receive a gradient) on every step instead of caching it.
+        static_graph = args.ddp_static_graph and args.accum == 1
+        ddp_net = ddp(net, static_graph,
                       {"device_ids": [device.index] if device.type == "cuda" else None,
                        "gradient_as_bucket_view": args.ddp_bucket_view, "bucket_cap_mb": args.ddp_bucket_mb})
         net = ddp_net
@@ -557,9 +574,27 @@ def main(argv=None) -> int:
         weight = aefd_weight(step, weight=args.aefd_weight, warmup=args.aefd_warmup)
         decay = ema_decay(step, start=args.ema, end=args.ema_end, steps=args.ema_steps)
         t_compute = time.time()
-        terms = step_terms(net, student, teacher, teacher_net, inputs, batch, device)
-        loss = total_row_loss(terms.demo_row, terms.aefd_row, weight).mean()
-        loss.backward()
+        # Gradient accumulation: the mean loss of --accum micro-batches is the mean loss of one
+        # larger batch, so the gradient is the same one a bigger --batch would produce (both terms
+        # average over rows, and every micro-batch has the same row count). Only memory differs.
+        demo_sum = aefd_sum = last = None
+        for micro in range(args.accum):
+            if micro:
+                batch = next(batches)
+            # Only the last micro-batch may all-reduce. Under static_graph the DDP reducer records
+            # the parameter set on its first sync, so a second synchronised backward inside one
+            # optimizer step fails with "expected to have finished reduction in the prior
+            # iteration" -- which is how the first accumulated run died. /accum before the backward
+            # is what makes the sum of micro-batches the mean of one larger batch.
+            with no_sync(None if micro == args.accum - 1 else ddp_net):
+                terms = step_terms(net, student, teacher, teacher_net, inputs, batch, device)
+                scaled = dataclasses.replace(terms, demo_row=terms.demo_row / args.accum,
+                                             aefd_row=terms.aefd_row / args.accum)
+                total_row_loss(scaled.demo_row, scaled.aefd_row, weight).mean().backward()
+            demo_sum = scaled.demo_row if demo_sum is None else demo_sum + scaled.demo_row
+            aefd_sum = scaled.aefd_row if aefd_sum is None else aefd_sum + scaled.aefd_row
+            last = terms
+        loss = total_row_loss(demo_sum, aefd_sum, weight).mean()
         clip_norm = torch.nn.utils.clip_grad_norm_(student.parameters(), max_norm=args.clip)
         optim.step()
         optim.zero_grad(set_to_none=True)
@@ -573,7 +608,7 @@ def main(argv=None) -> int:
             raise RuntimeError(f"non-finite loss at step {step}")
 
         if is_main:
-            record = {key: float(value) for key, value in step_metrics(terms, weight=weight, decay=decay).items()}
+            record = {key: float(value) for key, value in step_metrics(last, weight=weight, decay=decay).items()}
             history.append(record | {"grad_norm": float(clip_norm), "data_s": data_s,
                                      "compute_s": compute_s, "wall_s": data_s + compute_s})
             if (step + 1) % args.log_every == 0 or step == args.steps - 1:

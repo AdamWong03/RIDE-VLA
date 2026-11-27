@@ -15,7 +15,6 @@ import hashlib
 import io
 import json
 import os
-import re
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -53,20 +52,30 @@ class Task:
 
 
 def read_tasks(libero_plus: Path, suite: str) -> list[Task]:
-    """The benchmark's own list: one ``task_classification.json`` keyed by suite.
+    """The benchmark's own list, in the benchmark's own order, with the benchmark's own prompt.
 
-    Each entry is ``{id, name, category, difficulty_level}``; ``name`` is the bddl stem, so the
-    instance's perturbation is encoded in the file name (``..._table_1``, ``..._add_10``,
-    ``..._initstate_7``) and the instruction lives in the bddl itself.
+    ``task_classification.json`` supplies the instance ids and the perturbation category. The
+    instruction comes from the suite object -- ``task.language`` -- because that is what the
+    reference client passes (openpi ``examples/libero/main.py``: ``task_description = task.language``)
+    and therefore what every published LIBERO-plus number was measured with.
+
+    For a variant whose name encodes the perturbation instead of a ``_language_`` file, LIBERO-plus
+    derives that language by splitting the file name
+    (``benchmark/__init__.py:grab_language_from_filename``), so the string ends with the descriptor:
+    ``pick up the black bowl ... on the plate view 0 0 100 0 0 initstate 12``. It is benchmark noise,
+    not an instruction, and removing it is worth about +1 point overall (LIBERO-plus issues #61,
+    #65) -- but the published table includes it, so reproducing the reference means keeping it.
     """
     root = Path(libero_plus) / "libero" / "libero"
     payload = json.loads((root / "benchmark" / "task_classification.json").read_text())[suite]
+    bench = suite_object(suite)
     tasks = []
     for entry in payload:
         name = str(entry["name"])
-        bddl = root / "bddl_files" / suite / f"{name}.bddl"
-        tasks.append(Task(suite=suite, task_id=int(entry["id"]), track=str(entry["category"]),
-                          bddl=str(bddl), instruction=language_from_bddl(loadable_bddl(bddl))))
+        task_id = int(entry["id"])
+        tasks.append(Task(suite=suite, task_id=task_id, track=str(entry["category"]),
+                          bddl=str(root / "bddl_files" / suite / f"{name}.bddl"),
+                          instruction=bench.get_task(task_id - 1).language))
     return tasks
 
 
@@ -106,28 +115,6 @@ def standard_tasks(libero_home: Path, suite: str, trials: int) -> list[Task]:
     return tasks
 
 
-def loadable_bddl(path: Path) -> Path:
-    """The file that exists for an instance whose name carries a camera/init variant.
-
-    LIBERO-plus encodes two tracks in the *file name* -- ``..._view_<params>_initstate_<n>`` -- and
-    its env wrapper splits that suffix off before opening anything, re-applying the camera and the
-    robot variant itself. So the name is passed through untouched, but the file to read for the
-    instruction is the base one.
-    """
-    stem = Path(path).stem
-    if "_view_" in stem and "_initstate_" in stem:
-        return Path(path).with_name(stem.split("_view_", 1)[0] + ".bddl")
-    return Path(path)
-
-
-def language_from_bddl(path: Path) -> str:
-    """The task's instruction, as the bddl states it."""
-    match = re.search(r':language\s+"?([^")\n]+)"?', Path(path).read_text())
-    if match is None:
-        raise ValueError(f"no :language in {path}")
-    return match.group(1)
-
-
 def plan(suites: list[str], *, unit: int, counts: dict[str, int],
          tracks: dict[str, list[str]] | None = None) -> list[queue.Unit]:
     """The work list: every instance, or the first ``unit`` of each track when ``tracks`` is given.
@@ -161,35 +148,29 @@ def suite_object(suite: str):
 
 
 def init_state_for(libero_plus: Path, suite: str, bddl: str, task_id: int,
-                   preset: np.ndarray | None = None) -> tuple[np.ndarray | None, bool]:
-    """The benchmark's own start state for one instance, and whether to keep the robot's pose.
+                   preset: np.ndarray | None = None) -> np.ndarray | None:
+    """The benchmark's own start state for one instance.
 
-    ``preset`` is a state the caller already holds -- plain LIBERO ships fifty per task and one
-    trial is one of them -- in which case no registry lookup happens and the robot pose is the one
-    that state describes.
+    ``preset`` is a state the caller already holds -- plain LIBERO ships fifty per task and one trial
+    is one of them -- in which case no registry lookup happens.
 
-    LIBERO-plus ships 50 init rows per task family and its evaluation applies ``init_states[0]``
-    (one trial per instance), so the state comes from the benchmark registry rather than from
-    guessing a row. Getting this wrong is silent and expensive: without it every episode starts
-    from a default reset pose, which measured 0/2 on two instances whose expected rate is ~98%.
-
-    The Robot-Initial-States track is the exception. Those instances map to a registered
-    ``OnTheGroundPandaN`` class carrying its own ``init_qpos``, and ``set_init_state`` looks the file
-    up by a name with ``_initstate_N`` stripped, writing the standard pose over the variant -- so
-    there the robot joints keep whatever ``env.reset()`` produced.
+    LIBERO-plus ships one row per instance and its protocol is one trial, so the row comes from the
+    benchmark registry (`get_task_init_states`), which also knows that the Objects Layout track keeps
+    its states under ``init_files/libero_newobj/``. Getting this wrong is silent and expensive:
+    without it every episode starts from a default reset pose, measured at 0/2 on two instances whose
+    expected rate is ~98%.
     """
-
     if preset is not None:
-        return np.asarray(preset, dtype=np.float64), False
+        return np.asarray(preset, dtype=np.float64)
     with contextlib.redirect_stdout(io.StringIO()):
         states = suite_object(suite).get_task_init_states(task_id - 1)
-    state = np.asarray(states[0], dtype=np.float64)
-    return state, "_initstate_" in Path(bddl).stem
+    return np.asarray(states[0], dtype=np.float64)
 
 
-def run_unit(tasks: list[Task], policy, *, suite: str, libero_plus: Path, envs_per_gpu: int,
+def run_unit(tasks: list[Task], policy, *, suite: str, libero_plus: Path,
              make_env=None, run_pool=None, replan_steps: int = 0,
-             max_steps: int = libero_env.STEP_BUDGET) -> dict[str, dict[str, int]]:
+             max_steps: int | None = None,
+             width: int = 1) -> dict[str, dict[str, int]]:
     """Score one unit, one environment per instance, tallying per track.
 
     Each instance gets its **own** environment, built from the instance's own bddl file. LIBERO-plus
@@ -202,27 +183,27 @@ def run_unit(tasks: list[Task], policy, *, suite: str, libero_plus: Path, envs_p
     reference checkpoint that ships with this repo read 46.8% on ``libero_goal`` where the paper's
     coverage protocol puts it near 75%.
 
-    The environments still run in lockstep, so one policy forward serves ``envs_per_gpu`` queries --
+    The environments still run in lockstep, so one policy forward serves ``width`` queries --
     the batching is what the pool was for, and it does not need shared environments to work.
     """
     make_env = make_env or libero_env.make_env
     run_pool = run_pool or actors_module.run_pool
+    budget = libero_env.max_steps_for(suite) if max_steps is None else max_steps
     rows: dict[str, dict[str, int]] = {}
-    for offset in range(0, len(tasks), envs_per_gpu):
-        batch = tasks[offset: offset + envs_per_gpu]
-        budget = max_steps if max_steps is not None else libero_env.STEP_BUDGET
-        envs = [make_env(Path(task.bddl), seed=SEED + index,
+    for offset in range(0, len(tasks), width):
+        batch = tasks[offset: offset + width]
+        envs = [make_env(Path(task.bddl), seed=SEED,
                          horizon=budget + libero_env.NUM_STEPS_WAIT)
-                for index, task in enumerate(batch)]
+                for task in batch]
         try:
             actors = []
             for env, task in zip(envs, batch, strict=True):
-                state, keep_robot_pose = init_state_for(libero_plus, suite, task.bddl, task.task_id,
-                                                       getattr(task, "init_state", None))
+                state = init_state_for(libero_plus, suite, task.bddl, task.task_id,
+                                       getattr(task, "init_state", None))
                 actors.append(actors_module.Actor(
                     env=env, prompt=task.instruction,
-                    max_steps=max_steps,
-                    init_state=state, preserve_robot_pose=keep_robot_pose))
+                    max_steps=budget,
+                    init_state=state))
             results = (run_pool(actors, policy) if replan_steps is None
                        else run_pool(actors, policy, replan_steps=replan_steps))
         finally:
@@ -235,7 +216,7 @@ def run_unit(tasks: list[Task], policy, *, suite: str, libero_plus: Path, envs_p
             row["success_count"] += int(ok)
             # a failure that ends exactly at the cap is a timeout, not a wrong action; the budget
             # has to be defensible before the rate is
-            if not ok and steps >= max_steps:
+            if not ok and steps >= budget:
                 row["timeout_count"] = row.get("timeout_count", 0) + 1
     return rows
 
@@ -255,7 +236,7 @@ def worker(gpu: int, args: argparse.Namespace, units: list[queue.Unit]) -> int:
     from ecsd.model import build_model, load_norm_stats, model_config
 
     config = model_config(action_horizon=args.action_horizon,
-                          discrete_state_input=bool(getattr(args, "discrete_state", True)))
+                          discrete_state_input=bool(args.discrete_state))
     model = build_model(config, args.ckpt, "cuda").eval()
     stats = load_norm_stats(args.norm_stats or checkpoint_stats(args.ckpt))
     policy = make_policy(model, stats, args)
@@ -264,8 +245,7 @@ def worker(gpu: int, args: argparse.Namespace, units: list[queue.Unit]) -> int:
         tasks = tasks_by_suite[unit.suite][unit.start - 1: unit.start - 1 + unit.count]
         queue.report(Path(args.out), unit,
                      run_unit(tasks, policy, suite=unit.suite, libero_plus=Path(args.libero_plus),
-                              envs_per_gpu=args.envs_per_gpu, replan_steps=args.replan_steps,
-                              max_steps=args.max_steps))
+                              width=args.envs_per_shard, replan_steps=args.replan_steps))
     return 0
 
 
@@ -318,7 +298,7 @@ def make_policy(model, norm_stats: dict, args):
 
     inputs = Inputs(norm_stats=norm_stats, action_dim=model.config.action_dim,
                     max_token_len=args.max_token_len,
-                    discrete_state=bool(getattr(args, "discrete_state", True)))
+                    discrete_state=bool(args.discrete_state))
 
     def policy(queries: list[tuple[np.ndarray, np.ndarray, str]]) -> np.ndarray:
         batch = policy_batch(queries)
@@ -343,7 +323,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--norm-stats", default=None, help="norm_stats.json; default: next to --ckpt")
     parser.add_argument("--libero-plus", default=None, help="LIBERO-plus checkout")
     parser.add_argument("--libero-home", default=None, help="plain LIBERO checkout")
-    parser.add_argument("--bench", default="libero_plus", choices=["libero_plus", "libero", "both"],
+    parser.add_argument("--bench", default="both", choices=["libero_plus", "libero", "both"],
                         help="which benchmark; 'both' runs plain LIBERO then LIBERO-plus")
     parser.add_argument("--out", required=True, help="results directory (claims/, results/)")
     parser.add_argument("--gpus", type=int, default=8, help="servers, one per card")
@@ -351,30 +331,23 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                         help="environment processes per card; the simulator, not the model, is the "
                              "bottleneck, so this is the throughput knob")
     parser.add_argument("--socket", default=None, help="socket a server binds or a shard connects to")
-    parser.add_argument("--trials", type=int, default=10,
+    parser.add_argument("--trials", type=int, default=50,
                         help="plain LIBERO: start states per task (published protocol uses 50)")
     parser.add_argument("--per-track", type=int, default=None,
                         help="first N instances of every track, to touch each code path cheaply")
     parser.add_argument("--unit", type=int, default=queue.DEFAULT_UNIT, help="instances per unit")
-    parser.add_argument("--discrete-state", action=argparse.BooleanOptionalAction, default=None,
-                        help="leave the state out of the prompt. pi0.5 has no other path for "
-                             "proprioception, so this evaluates a proprio-blind policy; measured "
-                             "-4.4 points on the released checkpoint, kept for the ablation")
-    parser.add_argument("--max-steps", type=int, default=0,
-                        help="steps per episode; 0 means the benchmark's own budget (LIBERO-plus: "
-                             "the simulator horizon, plain LIBERO: its published per-suite cap). "
-                             "Failures that end at the cap are reported as timeout_count")
-    parser.add_argument("--replan-steps", type=int, default=0,
+    parser.add_argument("--replan-steps", type=int, default=5,
                         help="actions executed open-loop before re-querying; 0 = the model's whole "
                              "chunk (the previous arms' setting), 5 = openpi's own LIBERO client")
-    parser.add_argument("--envs-per-gpu", type=int, default=1,
-                        help="environments in flight per worker; the ceiling is CPU cores, not memory")
+    parser.add_argument("--envs-per-shard", type=int, default=4,
+                        help="environments a shard steps in lockstep, so one request-reply buys "
+                             "that many chunks instead of one. Measured on one A100, eight shards: "
+                             "4 gives 1171 instances/h at mean batch 7.65 against 525/h at mean "
+                             "batch 3.21 for 1, and the marginal cost of a row caps the gain above "
+                             "that")
     parser.add_argument("--suites", nargs="+", default=list(INSTANCES))
     parser.add_argument("--max-tasks", type=int, default=0, help="cap per suite (smoke)")
     parser.add_argument("--flow-steps", type=int, default=10)
-    parser.add_argument("--action-horizon", type=int, default=None,
-                        help="chunk length the checkpoint was trained as (§6/§7: 8)")
-    parser.add_argument("--max-token-len", type=int, default=None)
     parser.add_argument("--dry-run", action="store_true", help="print the plan and stop")
     parser.add_argument("--report-only", action="store_true", help="aggregate what is finished")
     parser.add_argument("--progress", action="store_true", help="count finished units, never raise")
@@ -384,23 +357,50 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 
 def resolve_input_contract(args) -> None:
-    """Use the saved input interface; reject accidental overrides of a trained checkpoint."""
+    """Take the input interface from the checkpoint itself; there is no override.
+
+    A checkpoint's weights are only meaningful under the interface they were trained with -- the
+    horizon decides the action tensor's shape and ``discrete_state`` decides whether proprioception
+    reaches the model at all (pi0.5 has no state projection, only the prompt tokens). Every
+    checkpoint this repo writes records both in ``aefd.json``; one released without it is rejected
+    rather than guessed at, because a wrong horizon or a silently disabled state path changes the
+    score without changing anything that looks wrong.
+    """
     meta_path = Path(args.ckpt) / "aefd.json"
-    contract = json.loads(meta_path.read_text()).get("input_contract", {}) if meta_path.exists() else {}
-    for name, default in (("discrete_state", True), ("action_horizon", 8), ("max_token_len", 200)):
-        requested = getattr(args, name)
-        saved = contract.get(name)
-        if saved is not None and requested is not None and saved != requested:
-            raise ValueError(f"{name}={requested} disagrees with checkpoint input contract {saved}")
-        setattr(args, name, requested if requested is not None else contract.get(name, default))
+    if not meta_path.exists():
+        raise FileNotFoundError(f"{meta_path}: no recorded input contract, refusing to guess")
+    contract = json.loads(meta_path.read_text()).get("input_contract") or {}
+    for name in ("discrete_state", "action_horizon", "max_token_len"):
+        if name not in contract:
+            raise ValueError(f"{meta_path}: input_contract has no {name}")
+        setattr(args, name, contract[name])
 
 
 #: Settings that decide *how* an instance is scored. Deliberately not the work-selection keys
-#: (`suites`, `per_track`, `max_tasks`, `unit`, `envs_per_gpu`): sharded jobs share one `--out` and
+#: (`suites`, `per_track`, `max_tasks`, `unit`, `envs_per_shard`): sharded jobs share one `--out` and
 #: legitimately disagree on which instances they take and how many run at once. Guarding those
 #: made every suite after the first refuse to start with "evaluation protocol changed", which is a
 #: sharding pattern, not a protocol change.
 PROTOCOL_KEYS = ("discrete_state", "action_horizon", "max_token_len", "flow_steps", "replan_steps")
+
+
+def recorded_path(value) -> str:
+    """A path that identifies the experiment rather than the machine it ran on.
+
+    The same tree is reachable at a project path and at a task-container path -- the container
+    wrapper symlinks one to the other -- so ``resolve()`` returns a different absolute string in each
+    namespace. Comparing those strings made this guard reject a queue it had itself written, which
+    reads as "the protocol changed" when nothing did. ``ECSD_PATH_ROOT`` names the mount root and
+    everything is recorded relative to it; without it the absolute path is kept, which is the old
+    behaviour.
+    """
+    path = Path(value).resolve()
+    root = os.environ.get("ECSD_PATH_ROOT")
+    if not root:
+        return str(path)
+    with contextlib.suppress(ValueError):
+        return str(path.relative_to(Path(root).resolve()))
+    return str(path)
 
 
 def record_protocol(args) -> None:
@@ -409,13 +409,15 @@ def record_protocol(args) -> None:
     weights = ckpt / "model.safetensors"
     norm_path = Path(args.norm_stats or checkpoint_stats(ckpt)).resolve()
     protocol = {key: getattr(args, key) for key in PROTOCOL_KEYS}
-    protocol.update({"checkpoint": str(ckpt), "weights_bytes": weights.stat().st_size,
+    protocol.update({"checkpoint": recorded_path(ckpt), "weights_bytes": weights.stat().st_size,
                      "weights_mtime_ns": weights.stat().st_mtime_ns,
                      "norm_stats_sha256": hashlib.sha256(norm_path.read_bytes()).hexdigest(),
-                     "libero_plus": str(Path(args.libero_plus).resolve()), "seed": SEED,
+                     "libero_plus": recorded_path(args.libero_plus), "seed": SEED,
                      "state_contract": "raw_simulator_then_inputs_quantile_once",
                      "image_size": libero_env.RESIZE, "settle_steps": libero_env.NUM_STEPS_WAIT,
-                     "max_steps": libero_env.STEP_BUDGET, "stack": libero_env.FROZEN_STACK})
+                     "max_steps": libero_env.STEP_BUDGET,
+                     "prompt": "benchmark_task_language", "env_seed": SEED,
+                     "stack": libero_env.FROZEN_STACK})
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     path = out / "protocol.json"

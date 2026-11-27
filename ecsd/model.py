@@ -47,22 +47,25 @@ CLEAN = "images_clean"
 PERTURBED = "images_perturbed"
 
 
-def model_config(*, action_horizon: int = 8, paligemma_variant: str = "gemma_2b",
+def model_config(*, action_horizon: int = 10, paligemma_variant: str = "gemma_2b",
                  action_expert_variant: str = "gemma_300m", dtype: str = "bfloat16",
-                 discrete_state_input: bool = True) -> pi0_config.Pi0Config:
-    """The pinned pi05_libero config with explicit experimental input settings.
+                 discrete_state_input: bool | None = None) -> pi0_config.Pi0Config:
+    """The pinned pi05_libero config, leaving ``None`` meaning "whatever OpenPI's entry says".
 
-    AEFD defaults to eight actions and a discrete state prompt. OpenPI's official
-    pi05_libero entry uses ten actions and disables that prompt. The historical
-    112-instance comparison is coverage evidence only, not a full-benchmark result.
-    Save these choices with each checkpoint and use them unchanged during evaluation.
-    The repository sampler is uncompiled; compiling OpenPI's unused sampler is wasted work.
+    ``Pi0Config(pi05=True)`` defaults ``discrete_state_input`` to ``self.pi05``, so pi0.5 turns
+    the state prompt *on* unless told otherwise, while OpenPI's own ``pi05_libero`` entry turns it
+    off explicitly. An override here re-decided that question for every checkpoint this repository
+    staged, which is how released weights ended up carrying a contract the released entry does not
+    use. ``None`` keeps the official choice; pass a bool only to study the prompt itself, and
+    remember that the choice is saved into ``aefd.json`` and honoured unchanged at evaluation.
     """
     base = _config.get_config("pi05_libero").model
-    return dataclasses.replace(base, action_horizon=action_horizon, paligemma_variant=paligemma_variant,
-                               action_expert_variant=action_expert_variant, dtype=dtype,
-                               discrete_state_input=discrete_state_input,
-                               pytorch_compile_mode=None)
+    overrides = dict(action_horizon=action_horizon, paligemma_variant=paligemma_variant,
+                     action_expert_variant=action_expert_variant, dtype=dtype,
+                     pytorch_compile_mode=None)
+    if discrete_state_input is not None:
+        overrides["discrete_state_input"] = discrete_state_input
+    return dataclasses.replace(base, **overrides)
 
 
 def load_norm_stats(path: str | Path) -> dict:
@@ -75,6 +78,26 @@ def save_norm_stats(directory: str | Path, norm_stats: dict) -> Path:
     """Write ``norm_stats.json`` where ``serve_policy.py`` looks for it."""
     _normalize.save(directory, norm_stats)
     return Path(directory) / "norm_stats.json"
+
+
+def strip_root_prefix(state: dict[str, torch.Tensor], model: PI0Pytorch) -> dict[str, torch.Tensor]:
+    """``state`` with a single enclosing root removed when that is what its saver wrote.
+
+    OpenPI's own converter writes bare parameter names. ``lerobot/pi05_libero*`` holds the very
+    same pi0.5 under one ``model.`` root, because in LeRobot the policy is an ``nn.Module``
+    attribute named ``model``. Only a checkpoint whose every key carries the prefix *and* whose
+    stripped names actually hit the model is re-rooted; anything else is handed back untouched, so
+    ``load_state_dict`` still reports it as a genuine mismatch instead of a silent zero match.
+    """
+    expected = set(model.state_dict())
+    if expected & set(state):
+        return state
+    for prefix in ("model.",):
+        if state and all(name.startswith(prefix) for name in state):
+            stripped = {name[len(prefix):]: value for name, value in state.items()}
+            if expected & set(stripped):
+                return stripped
+    return state
 
 
 def build_model(config: pi0_config.Pi0Config, weights: str | Path, device, *, attention: str = "sdpa",
@@ -101,7 +124,13 @@ def build_model(config: pi0_config.Pi0Config, weights: str | Path, device, *, at
             model = PI0Pytorch(config)
     finally:
         torch.set_default_dtype(default)
-    state = safetensors.torch.load_file(str(path), device=str(device))
+    state = strip_root_prefix(safetensors.torch.load_file(str(path), device=str(device)), model)
+    # ``assign`` keeps each tensor's own dtype, so a checkpoint that stores its projections and
+    # norms in float32 next to bfloat16 weights -- LeRobot's pi05 does -- would leave the model
+    # mixed and fail at the first ``F.linear``. Cast to the dtype the parameters were built in.
+    dtypes = {name: tensor.dtype for name, tensor in model.state_dict().items()}
+    state = {name: value.to(dtypes[name]) if name in dtypes and value.dtype != dtypes[name] else value
+             for name, value in state.items()}
     missing, unexpected = model.load_state_dict(state, strict=False, assign=precision == "bf16")
     if unexpected:
         raise ValueError(f"unexpected keys in {path}: {unexpected[:5]}...")
