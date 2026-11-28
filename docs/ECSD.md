@@ -45,7 +45,7 @@ the evaluation record lives in `runs/<arm>__eval/protocol.json` plus `results/`.
 ## 4. Training configuration
 
 `python -m ecsd.train --help` is the authoritative list of run options. Defaults:
-8-action horizon, 32 internal action channels, discrete state prompt, and a lambda
+ten-action horizon, 32 internal action channels, no discrete state prompt, and a lambda
 taken from a calibration report rather than from a constant. Distillation is
 measured on LIBERO's seven physical control channels only; the padding channels
 carry no robot decision and receive FM supervision alone. Because both sides of the
@@ -80,13 +80,43 @@ died asking for 968 MiB more. The memory a step needs is set by rows *per rank*;
 by `batch x steps`. So the alignment run is **global 128 for 60,000 steps**, i.e. the same 7.7M
 samples at 16 rows per rank, with horizon 10 and warmup 10,000 to match the recipe.
 
-`--action-horizon 10` and `--warmup 10_000` are now the defaults. The EMA ramp (0.99 to 0.9995
-over 5,000 steps) stays: there the teacher is part of the method, not of the recipe. Discrete state
-input follows OpenPI's `pi05_libero` entry, which turns it off; the +4.4 points once quoted for
-turning it on were measured on a checkpoint that turned out not to be the released model (see
-§7.2). The lambda is
-horizon-invariant and batch-invariant, since both losses average over rows, horizon and the same
-seven channels, so a calibration taken at one shape transfers to the other.
+`--action-horizon 10`, `--warmup 10_000` and no discrete state prompt are the defaults, matching
+the entry. The lambda is horizon-invariant and batch-invariant, since both losses average over
+rows, horizon and the same seven channels, so a calibration taken at one shape transfers to the
+other.
+
+### 4.1.2 Starting from the released weights
+
+Two things the entry does not carry, and a third that cannot be copied from it.
+
+**The initialisation has to be converted.** `--init` reads a PyTorch directory holding
+`model.safetensors`; the released parameters are orbax. `tools/convert_official_checkpoint.py`
+runs OpenPI's own mapping and verifies the result against its source, so the weights this
+repository trains from are the published ones and not a re-export of unknown provenance:
+
+```bash
+JAX_PLATFORMS=cpu third_party/openpi/.venv/bin/python -m tools.convert_official_checkpoint \
+  --source /nfs/ofs-llm-ssd/models/openpi/pi05_base_gs \
+  --out    /nfs/ofs-llm-ssd/models/openpi/pi05_base_jax2pt --verify
+```
+
+**The statistics have to be named explicitly.** `pi05_base` ships per-robot statistics
+(`arx`, `droid`, `franka`, ...) and no LIBERO entry, so `--norm-stats` must point at the LIBERO
+statistics that the released LIBERO checkpoint carries:
+
+```
+/nfs/ofs-llm-ssd/models/openpi/pi05_libero_gs/assets/physical-intelligence/libero/norm_stats.json
+```
+
+This is not interchangeable with any other LIBERO `norm_stats.json` on disk: pi0.5 normalises by
+quantiles, and a different conversion of the same dataset puts `state.q01` a factor of two away in
+some dimensions, which changes the action scale the model is asked to produce.
+
+**The EMA is a different object.** OpenPI *saves and evaluates* the `ema_decay=0.999` shadow of the
+student. The `0.99 -> 0.9995` ramp here belongs to the teacher and is part of the method; the
+student is evaluated raw. Aligning every other hyperparameter therefore still compares two
+different objects, so either add a `0.999` student shadow to evaluate, or say plainly in the writeup
+that the number is a raw-weight number.
 
 ## 5. Active repository
 
