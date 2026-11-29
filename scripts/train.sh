@@ -21,6 +21,8 @@
 #                    same dataset, and `space.validate_norm_stats` enforces it
 #   ECSD_PAIRS       the same-state pair cache                                (required)
 #   ECSD_CACHE       root for the per-rank compile caches (default ./runs/.cache)
+#   DISCRETE_STATE   1 to put the state in the prompt (a model path as well, one contract),
+#                    0 to leave it out, unset to follow OpenPI's pi05_libero entry (out)
 #   PYTHON           interpreter with torch and this package (default python)
 #   GPUS             processes to start (default: every visible card)
 #
@@ -69,11 +71,19 @@ SHAPE=(
     --save-every "${SAVE_EVERY:-5000}"
 )
 
+STATE_ARGS=()
+case "${DISCRETE_STATE:-}" in
+    1|true|True) STATE_ARGS=(--discrete-state) ;;
+    0|false|False) STATE_ARGS=(--no-discrete-state) ;;
+    "") ;;
+    *) echo "ERROR: DISCRETE_STATE must be 0, 1 or unset, got '$DISCRETE_STATE'" >&2; exit 2 ;;
+esac
+
 case "$MODE" in
     calibrate)
         # 50 steps, no optimiser step and no EMA movement; writes runs/$TAG/grad_share.json and exits
         launch --init "$ECSD_INIT" "${SHAPE[@]}" \
-            --out "$REPO/runs/$TAG" --calibrate-grad-share "${CALIBRATE_STEPS:-50}"
+            --out "$REPO/runs/$TAG" --calibrate-grad-share "${CALIBRATE_STEPS:-50}" "${STATE_ARGS[@]}"
         ;;
     *)
         ARM=$MODE
@@ -93,6 +103,6 @@ case "$MODE" in
                 ;;
         esac
         launch --init "$ECSD_INIT" "${SHAPE[@]}" \
-            --out "$REPO/runs/$ARM" --steps "${STEPS:-30000}" "${OBJECTIVE_ARGS[@]}"
+            --out "$REPO/runs/$ARM" --steps "${STEPS:-30000}" "${STATE_ARGS[@]}" "${OBJECTIVE_ARGS[@]}"
         ;;
 esac

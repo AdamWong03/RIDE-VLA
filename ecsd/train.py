@@ -130,6 +130,15 @@ def parse_args(argv=None):
                    help="gradient all-reduce bucket size; 100-200 suits a 3.6b model on NVLink")
     p.add_argument("--paligemma-variant", default="gemma_2b")
     p.add_argument("--action-expert-variant", default="gemma_300m")
+    # The state question is one contract, not two switches: OpenPI's pi05_libero entry turns the
+    # discrete state prompt off, and a checkpoint trained with it on must be evaluated with it on.
+    # Leaving this at None follows the entry. Before this flag existed, `Inputs` defaulted to True
+    # while the config followed the entry (False), so the trainer wrote "State: <8 numbers>" into
+    # every prompt and the evaluator, reading the recorded contract, did not -- the two arms of
+    # 2026-11-29 trained and were evaluated under different prompts (fm8: 24.6% LIBERO-plus while
+    # its own earlier arm at the same data scored 64.9% under the 220-280-300-520 budget).
+    p.add_argument("--discrete-state", action=argparse.BooleanOptionalAction, default=None,
+                   help="state prompt; None follows the OpenPI entry, else on/off explicitly")
     # gradient-share calibration (Gate C)
     p.add_argument("--calibrate-grad-share", type=int, default=0, metavar="N",
                    help="measure the AEFD/FM gradient-norm ratio over N steps, print the weight that puts "
@@ -499,9 +508,13 @@ def main(argv=None) -> int:
         (out / "args.json").write_text(json.dumps(vars(args), indent=1, default=str))
 
     config = model_config(action_horizon=args.action_horizon, paligemma_variant=args.paligemma_variant,
-                          action_expert_variant=args.action_expert_variant)
+                          action_expert_variant=args.action_expert_variant,
+                          discrete_state_input=args.discrete_state)
     norm_stats = load_norm_stats(args.norm_stats)
-    inputs = Inputs(norm_stats=norm_stats, action_dim=config.action_dim, max_token_len=config.max_token_len)
+    # one source of truth: the prompt and the model's state path are the same decision, so the
+    # data pipeline reads it off the config instead of defaulting on its own
+    inputs = Inputs(norm_stats=norm_stats, action_dim=config.action_dim, max_token_len=config.max_token_len,
+                    discrete_state=bool(config.discrete_state_input))
     space = DatasetSpace.from_statistics(args.dataset_stats)
     space.validate_norm_stats(norm_stats)
     dataset = PairedDataset(args.data, space=space, horizon=args.action_horizon, seed=args.seed)
@@ -542,7 +555,7 @@ def main(argv=None) -> int:
         teacher_net = torch.compile(teacher_net, mode="default", dynamic=False)
     optim = adamw(student, args)
     meta = {"objective": "aefd", "aefd_channels": ACTION_DIM_REAL, "init": args.init, "args": vars(args),
-            "input_contract": {"discrete_state": bool(config.discrete_state_input),
+            "input_contract": {"discrete_state": bool(inputs.discrete_state),
                                "state": "raw_simulator", "state_normalization": "inputs_quantile_once",
                                "action_horizon": config.action_horizon,
                                "action_dim": config.action_dim,
