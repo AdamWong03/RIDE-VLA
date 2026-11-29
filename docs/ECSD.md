@@ -77,8 +77,9 @@ factor is real and not a units mistake.
 
 A global 256 does not fit on an 80 GB card: at 32 rows per rank the step reached 78.27 GiB and
 died asking for 968 MiB more. The memory a step needs is set by rows *per rank*; the budget is set
-by `batch x steps`. So the alignment run is **global 128 for 60,000 steps**, i.e. the same 7.7M
-samples at 16 rows per rank, with horizon 10 and warmup 10,000 to match the recipe.
+by `batch x steps`. The shape this section first proposed, global 128 for 60,000 steps, is
+superseded by §4.1.3: `--accum` decouples the two quantities, and the same-base literature says the
+7.7M samples were never what carried the result.
 
 `--action-horizon 10`, `--warmup 10_000` and no discrete state prompt are the defaults, matching
 the entry. The lambda is horizon-invariant and batch-invariant, since both losses average over
@@ -117,6 +118,61 @@ student. The `0.99 -> 0.9995` ramp here belongs to the teacher and is part of th
 student is evaluated raw. Aligning every other hyperparameter therefore still compares two
 different objects, so either add a `0.999` student shadow to evaluate, or say plainly in the writeup
 that the number is a raw-weight number.
+
+### 4.1.3 The alignment run: 64 rows for 30,000 steps
+
+The budget question was settled by counting samples, not by copying the entry's batch. Runs whose
+base is the same openpi pi0.5 checkpoint and whose benchmark is LIBERO, restricted to those that
+report a closed-loop number:
+
+| Run | Batch | Steps | Samples | Mean success |
+|---|---|---|---|---|
+| LeRobot "Reproducing pi0.5" (`pi05_libero`) | 256 | 6,000 | 1.54M | 97.5 (97/99/98/96) |
+| Jinfeng50 reproduction (`pi05_base`, openpi recipe) | 64 | 30,000 | 1.92M | 96.35 (98.4/98.4/96.8/91.8) |
+| openpi `pi05_libero` (`pi05_base`) | 256 | 30,000 | 7.68M | 96.85 |
+
+The 7.68M budget therefore does not carry the result: 1.92M sits half a point under the entry and
+1.54M beats it in a different harness. Eight times the compute does not buy back half a point. The
+run is **global 64 for 30,000 steps** - 1.92M samples, 8 rows per rank, `--accum 1`, which keeps
+`static_graph` on because accumulation is no longer needed. On this repository's 230,963 states that
+is 8.3 passes, against the entry's 28 passes over 273,465 LIBERO frames.
+
+What the same-base runs agree on, and this run therefore keeps: AdamW betas (0.9, 0.95), weight
+decay 1e-10, gradient clipper 1.0, action horizon 10 on LIBERO (50 on RoboTwin and real robot, 16 on
+DROID). What travels with the batch is the learning rate and the warmup: the 256-row cluster holds
+5e-5 after a 10,000-step warmup, the 32-64-row cluster runs 2.5e-5 to 2.5e-6 with a 1,000-step
+warmup. The reproduction above kept the 5e-5 / 10,000 schedule at 64 rows and landed at 96.35, so
+this run keeps it too rather than moving two things at once.
+
+The lambda is re-measured at this shape instead of carried from `runs/calib7`: `calib7` was taken at
+horizon 8 and normalised with `pi05_libero_v044` statistics, and §4.1.2 makes the `_gs` file
+mandatory. The gradient-share target stays at 15%, and the gate refuses a report whose
+`aefd_channels` is not 7.
+
+```bash
+# Gate C at the launch shape; writes runs/calib8/grad_share.json and exits
+torchrun --nproc_per_node 8 -m ecsd.train \
+  --init /nfs/ofs-llm-ssd/models/openpi/pi05_base_jax2pt \
+  --norm-stats /nfs/ofs-llm-ssd/models/openpi/pi05_libero_gs/assets/physical-intelligence/libero/norm_stats.json \
+  --dataset-stats /nfs/ofs-llm-ssd/models/openpi/pi05_libero_gs/assets/physical-intelligence/libero/norm_stats.json \
+  --data /nfs/ofs-llm-ssd/user/shengrenren_i/data/libero/libero/pairs_v1 \
+  --out runs/calib8 --calibrate-grad-share 50 --batch 64 --action-horizon 10
+
+# the two arms, same shape; only the objective differs
+... --out runs/aefd8 --aefd-calibration runs/calib8/grad_share.json --steps 30000 --batch 64
+... --out runs/fm8   --aefd-weight 0                          --steps 30000 --batch 64
+```
+
+**One control this run does not have.** Cross-View Action Consistency reports that shuffling the
+pairs, so the consistency term sees non-matching states, collapses its gain to 25.8%, which is how
+they show the term needs action-equivalent pairing rather than acting as smoothing. This run pairs
+`aefd8` against `fm8` only, so it can show the term helps and cannot show why. Say that in the
+writeup rather than leaving it for a reviewer to ask.
+
+**One discontinuity to carry.** The four arms recorded under §3 read their quantiles from
+`.../pi05_libero_v044/assets/libero/norm_stats.json`, which is no longer on this disk; only `_gs`
+and `_jax2pt` remain. Every arm from §4.1.2 onwards normalises with `_gs`, so a comparison across
+that boundary spans two normalisations, and the earlier arms cannot be re-run bit for bit.
 
 ## 5. Active repository
 
