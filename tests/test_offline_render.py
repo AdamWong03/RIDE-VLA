@@ -162,3 +162,22 @@ def test_draw_perturbations_falls_back_cleanly_without_camera_pose():
     sampler = PairedPerturbationSampler({"category_probs": {"camera": 1.0}}, seed=3)
     examples = draw_perturbations(sampler, 10, "open the drawer", renderer=renderer)
     assert all(ex.render is not None and ex.render.parameters["jitter_wrist"] is False for ex in examples)
+
+
+def test_render_cache_reads_workspace_offset_for_floor_and_living_room_arenas():
+    """libero_object (FloorArena) and libero_10 have table_offset=None and expose workspace_offset."""
+    renderer = FakeRenderer(with_camera_pose=True)
+    # Simulate libero_object: cam_z=0.65, workspace_offset[2]=-0.035, NO table_offset attribute
+    renderer.model.cam_pos[0] = np.array([0.897, 0.0, 0.65], dtype=np.float64)
+    renderer.model.cam_quat[0] = np.array([0.618, 0.343, 0.343, 0.618], dtype=np.float64)
+    renderer.env = SimpleNamespace(env=SimpleNamespace(workspace_offset=np.array([0.0, 0.0, -0.035])))
+
+    sampler = PairedPerturbationSampler({"category_probs": {"camera": 1.0}}, seed=5)
+    examples = draw_perturbations(sampler, 60, "pick up the bbq sauce and place it in the basket",
+                                  renderer=renderer)
+    families = {ex.render.parameters["family"] for ex in examples}
+    assert families == {"distance", "orbit", "rotation"}
+    for ex in examples:
+        if ex.render.parameters["family"] == "orbit":
+            moved_z = 0.65 + ex.render.parameters["translation"][2]
+            assert moved_z - (-0.035) >= 0.15 - 1e-6

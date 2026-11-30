@@ -210,12 +210,17 @@ def build_renderer(env) -> LiberoSceneRenderer:
 
 
 # --------------------------------------------------------------- the episode
-def _table_z(renderer: LiberoSceneRenderer) -> float:
+def _workspace_z(renderer: LiberoSceneRenderer) -> float:
+    """Height of the scene's workspace surface (floor, coffee table, desk or tabletop)."""
     env = getattr(getattr(renderer, "env", None), "env", None)
-    offset = getattr(env, "table_offset", None)
-    if offset is not None and len(offset) >= 3:
-        return float(offset[2])
-    return 0.8
+    for attr in ("workspace_offset", "table_offset"):
+        offset = getattr(env, attr, None)
+        if offset is not None and len(offset) >= 3:
+            return float(offset[2])
+    raise ValueError(
+        "cannot determine workspace surface height from renderer.env.env "
+        "(expected workspace_offset or table_offset)"
+    )
 
 
 def refine_camera_perturbation(
@@ -236,7 +241,7 @@ def refine_camera_perturbation(
         rng,
         model.cam_pos[cam_id],
         model.cam_quat[cam_id],
-        _table_z(renderer),
+        _workspace_z(renderer),
     )
     severity = cam_pert.severity if example.category == "camera" else example.severity
     return PairedExample(

@@ -65,6 +65,11 @@ def look_at_point(position: np.ndarray, rotation: np.ndarray, target_z: float) -
     forward = -rotation[:, 2]
     if forward[2] >= -1e-6:
         raise ValueError("camera does not look down at the workspace")
+    if float(target_z) >= float(position[2]):
+        raise ValueError(
+            f"target_z ({target_z:.3f}) is at or above camera z ({position[2]:.3f}); "
+            "pass the scene's workspace_offset[2], not a hardcoded tabletop height"
+        )
     return position + forward * ((target_z - position[2]) / forward[2])
 
 
