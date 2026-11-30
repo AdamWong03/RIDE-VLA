@@ -101,6 +101,8 @@ def parse_args(argv=None):
                            help="use the weight from a corrected 7-channel grad_share.json")
     p.add_argument("--aefd-warmup", type=int, default=AEFD_WARMUP,
                    help="optimizer steps to ramp the AEFD weight over")
+    p.add_argument("--clean-fm-prob", type=float, default=0.2,
+                   help="fraction of rows fed images_clean to student FM (masked out of AEFD) to anchor clean views")
     p.add_argument("--ema", type=float, default=EMA_START, help="teacher decay at step 0")
     p.add_argument("--ema-end", type=float, default=EMA_END, help="teacher decay from --ema-steps on")
     p.add_argument("--ema-steps", type=int, default=EMA_STEPS, help="optimizer steps to ramp the decay over")
@@ -166,6 +168,8 @@ def parse_args(argv=None):
         args.aefd_weight = AEFD_WEIGHT
     if not math.isfinite(args.aefd_weight) or args.aefd_weight < 0:
         p.error("--aefd-weight must be finite and nonnegative")
+    if not math.isfinite(args.clean_fm_prob) or not 0.0 <= args.clean_fm_prob < 1.0:
+        p.error("--clean-fm-prob must be in [0, 1)")
     return args
 
 
@@ -272,11 +276,30 @@ class StepTerms:
     demo_row: torch.Tensor
     aefd_row: torch.Tensor
     padding_row: torch.Tensor | None = None
+    clean_mask: torch.Tensor | None = None
+
+
+def sample_clean_mask(rows: int, prob: float, device) -> torch.Tensor:
+    """Stratified stochastic boolean mask of shape ``(rows,)`` with exact mean ``prob``.
+
+    Stochastic rounding picks ``floor(rows * prob)`` or ``ceil(rows * prob)`` clean rows per
+    microbatch so the expectation is exact while preventing all-clean microbatches when ``rows >= 2``.
+    """
+    if prob <= 0.0 or rows <= 0:
+        return torch.zeros(rows, dtype=torch.bool, device=device)
+    expected = rows * prob
+    low = math.floor(expected)
+    count = low + int(float(torch.rand((), device=device)) < (expected - low))
+    if count <= 0:
+        return torch.zeros(rows, dtype=torch.bool, device=device)
+    if count >= rows:
+        return torch.ones(rows, dtype=torch.bool, device=device)
+    return torch.randperm(rows, device=device) < count
 
 
 def step_terms(net, model: PI0Pytorch, teacher: PI0Pytorch, teacher_net, inputs: Inputs, batch: dict,
-               device) -> StepTerms:
-    """One flow state per row, the student's pass, the teacher's reference and the cross decode."""
+               device, *, compute_aefd: bool = True, clean_fm_prob: float = 0.0) -> StepTerms:
+    """One flow state per row, the student's pass, and (when AEFD is active) teacher + cross decode."""
     actions = inputs.actions(batch, device)  # (B, H, 32), §6's q99-normalised actions, zero-padded
     rows = actions.shape[0]
 
@@ -287,7 +310,21 @@ def step_terms(net, model: PI0Pytorch, teacher: PI0Pytorch, teacher_net, inputs:
     time = model.sample_time(rows, device)
     x_t, u_t = flow_terms(actions, noise, time)
 
-    student_out, states, prefix_pad = net(inputs.observation(batch, image_key=PERTURBED, device=device), x_t, time)
+    clean_mask = sample_clean_mask(rows, clean_fm_prob, device) if clean_fm_prob > 0.0 else None
+    student_batch = batch
+    if clean_mask is not None and bool(clean_mask.any()):
+        mask_np = clean_mask.cpu().numpy()[:, None, None, None, None]
+        student_batch = dict(batch)
+        student_batch[PERTURBED] = np.where(mask_np, batch[CLEAN], batch[PERTURBED])
+
+    student_out, states, prefix_pad = net(inputs.observation(student_batch, image_key=PERTURBED, device=device),
+                                          x_t, time)
+    demo_row = demo_row_loss(student_out, u_t)
+    if not compute_aefd:
+        return StepTerms(demo_row=demo_row,
+                         aefd_row=torch.zeros(rows, device=device, dtype=torch.float32),
+                         padding_row=None, clean_mask=clean_mask)
+
     with torch.inference_mode():
         # the EMA teacher reads the clean view; a target, so no graph and no activation memory
         teacher_states, teacher_pad = teacher_net(inputs.observation(batch, image_key=CLEAN, device=device),
@@ -297,12 +334,19 @@ def step_terms(net, model: PI0Pytorch, teacher: PI0Pytorch, teacher_net, inputs:
         # and a difference loss must not contain that difference (docs §1)
         teacher_out = cross_velocity(teacher, teacher_states, teacher_pad, x_t, time)
     cross = cross_velocity(teacher, states, prefix_pad, x_t, time)
+    aefd_row = aefd_row_loss(cross, teacher_out)
+    if clean_mask is not None:
+        # Clean rows anchor L_FM on nominal observations only; scale perturbed rows by 1/(1-p)
+        # so E[aefd_row.mean()] stays equal to the per-perturbed-row MSE and additive across ranks.
+        keep = (~clean_mask).to(dtype=aefd_row.dtype)
+        aefd_row = aefd_row * (keep / (1.0 - clean_fm_prob))
 
     # Diagnostic only: padding error never enters the optimisation objective.
     with torch.no_grad():
         padding_row = (cross[..., ACTION_DIM_REAL:] - teacher_out[..., ACTION_DIM_REAL:]).pow(2).mean(dim=(1, 2))
-    return StepTerms(demo_row=demo_row_loss(student_out, u_t),
-                     aefd_row=aefd_row_loss(cross, teacher_out), padding_row=padding_row)
+        if clean_mask is not None:
+            padding_row = padding_row * (~clean_mask).to(dtype=padding_row.dtype) / (1.0 - clean_fm_prob)
+    return StepTerms(demo_row=demo_row, aefd_row=aefd_row, padding_row=padding_row, clean_mask=clean_mask)
 
 
 def step_metrics(terms: StepTerms, *, weight: float, decay: float) -> dict:
@@ -313,6 +357,8 @@ def step_metrics(terms: StepTerms, *, weight: float, decay: float) -> dict:
         "aefd_weight": weight,
         "ema_decay": decay,
     }
+    if terms.clean_mask is not None:
+        metrics["clean_fm_frac"] = terms.clean_mask.float().mean().detach()
     if terms.padding_row is not None:
         metrics["aefd_padding_mse"] = terms.padding_row.mean().detach()
     return metrics
@@ -356,7 +402,7 @@ def average_gradients(parameters) -> None:
 
 
 def calibrate(net, model: PI0Pytorch, teacher: PI0Pytorch, teacher_net, ddp_net, inputs: Inputs, batches, device,
-              *, steps: int, target: float) -> dict:
+              *, steps: int, target: float, clean_fm_prob: float = 0.0) -> dict:
     """The AEFD/FM gradient-norm ratio over ``steps`` steps, and the weight that puts AEFD at ``target``.
 
     Two backwards out of one graph per step: the norm of ``d mean(L_demo)`` and of ``d mean(L_AEFD)``
@@ -376,7 +422,8 @@ def calibrate(net, model: PI0Pytorch, teacher: PI0Pytorch, teacher_net, ddp_net,
     for _ in range(steps):
         batch = next(batches)
         with no_sync(ddp_net):
-            terms = step_terms(net, model, teacher, teacher_net, inputs, batch, device)
+            terms = step_terms(net, model, teacher, teacher_net, inputs, batch, device,
+                               compute_aefd=True, clean_fm_prob=clean_fm_prob)
             terms.demo_row.mean().backward(retain_graph=True)
             average_gradients(parameters)
             demo_norms.append(grad_norm(parameters))
@@ -398,6 +445,7 @@ def calibrate(net, model: PI0Pytorch, teacher: PI0Pytorch, teacher_net, ddp_net,
             "target_share": target, "weight": weight,
             "weighted_grad_share": weight * aefd_mean / (demo_mean + weight * aefd_mean),
             "loss": "fm_plus_weight_aefd", "aefd_channels": ACTION_DIM_REAL,
+            "clean_fm_prob": clean_fm_prob,
             "gradient_scope": "all_student_parameters_global_batch"}
 
 
@@ -408,18 +456,28 @@ def no_sync(ddp_net):
 
 # ----------------------------------------------------------------------------- data
 
+def _seed_worker(_worker_id: int) -> None:
+    """Give each forked DataLoader worker its own variant RNG stream."""
+    info = torch.utils.data.get_worker_info()
+    if info is not None and hasattr(info.dataset, "reseed"):
+        info.dataset.reseed(int(info.seed) % (2**63 - 1))
+
+
 def paired_loader(dataset: PairedDataset, batch: int, *, workers: int, seed: int):
     """One §6 batch per step, endless and rank-distinct.
 
     ``pairset.collate`` stacks the samples into the §6 dict; the batch size is fixed because a graph
     whose batch changes per step is what makes dynamo recompile (§4.4). The seed differs per rank so
-    the ranks do not all train on the same pairs.
+    the ranks do not all train on the same pairs, and ``_seed_worker`` diverges each worker's
+    variant stream.
     """
     generator = torch.Generator().manual_seed(seed)
     sampler = torch.utils.data.RandomSampler(dataset, replacement=True, num_samples=2**62, generator=generator)
     loader = torch.utils.data.DataLoader(dataset, batch_size=batch, sampler=sampler, num_workers=workers,
                                          collate_fn=collate, pin_memory=True, drop_last=True,
-                                         persistent_workers=workers > 0)
+                                         persistent_workers=workers > 0,
+                                         worker_init_fn=_seed_worker if workers > 0 else None,
+                                         generator=generator)
     return iter(loader)
 
 
@@ -671,7 +729,10 @@ def main(argv=None) -> int:
                     discrete_state=bool(config.discrete_state_input))
     space = DatasetSpace.from_statistics(args.norm_stats)
     space.validate_norm_stats(norm_stats)
-    dataset = PairedDataset(args.data, space=space, horizon=args.action_horizon, seed=args.seed)
+    # Bound per-worker resident cache (1 GiB x 48 workers on 8xA100 = <=48 GiB private RAM;
+    # the OS page cache shares the 34 GB .npz files once across all workers).
+    dataset = PairedDataset(args.data, space=space, horizon=args.action_horizon,
+                            seed=args.seed * 1000 + rank, max_resident=128, max_bytes=1 * 2**30)
     if args.batch % world:
         raise SystemExit(f"--batch {args.batch} is not divisible by world size {world}")
     batches = paired_loader(dataset, args.batch // world, workers=args.workers, seed=args.seed * 1000 + rank)
@@ -706,10 +767,12 @@ def main(argv=None) -> int:
         net = torch.compile(net, mode="default", dynamic=False)
         # the teacher's trunk is inference and constant-shape: same treatment, 0.18 -> 0.10 s of a
         # 0.88 s step on 8xA100. Its decode stays eager (it carries a key/value cache).
-        teacher_net = torch.compile(teacher_net, mode="default", dynamic=False)
+        if args.aefd_weight > 0 or args.calibrate_grad_share:
+            teacher_net = torch.compile(teacher_net, mode="default", dynamic=False)
     optim = adamw(student, args)
     meta = {"objective": "aefd", "aefd_channels": ACTION_DIM_REAL, "init": args.init,
-            "optimizer_precision": "fp32_master", "args": vars(args),
+            "optimizer_precision": "fp32_master", "clean_fm_prob": args.clean_fm_prob,
+            "args": vars(args),
             "input_contract": {"discrete_state": bool(inputs.discrete_state),
                                "state": "raw_simulator", "state_normalization": "inputs_quantile_once",
                                "action_horizon": config.action_horizon,
@@ -719,7 +782,8 @@ def main(argv=None) -> int:
     net.train()
     if args.calibrate_grad_share:
         report = calibrate(net, student, teacher, teacher_net, ddp_net, inputs, batches, device,
-                           steps=args.calibrate_grad_share, target=args.calibrate_target)
+                           steps=args.calibrate_grad_share, target=args.calibrate_target,
+                           clean_fm_prob=args.clean_fm_prob)
         if is_main:
             report["init"] = args.init
             report["norm_stats"] = args.norm_stats
@@ -754,15 +818,19 @@ def main(argv=None) -> int:
             # optimizer step fails with "expected to have finished reduction in the prior
             # iteration" -- which is how the first accumulated run died. /accum before the backward
             # is what makes the sum of micro-batches the mean of one larger batch.
+            compute_aefd = args.aefd_weight > 0
             with no_sync(None if micro == args.accum - 1 else ddp_net):
-                terms = step_terms(net, student, teacher, teacher_net, inputs, batch, device)
+                terms = step_terms(net, student, teacher, teacher_net, inputs, batch, device,
+                                   compute_aefd=compute_aefd, clean_fm_prob=args.clean_fm_prob)
                 scaled = dataclasses.replace(terms, demo_row=terms.demo_row / args.accum,
                                              aefd_row=terms.aefd_row / args.accum)
-                total_row_loss(scaled.demo_row, scaled.aefd_row, weight).mean().backward()
+                micro_loss = (total_row_loss(scaled.demo_row, scaled.aefd_row, weight).mean()
+                              if compute_aefd else scaled.demo_row.mean())
+                micro_loss.backward()
             demo_sum = scaled.demo_row if demo_sum is None else demo_sum + scaled.demo_row
             aefd_sum = scaled.aefd_row if aefd_sum is None else aefd_sum + scaled.aefd_row
             last = terms
-        loss = total_row_loss(demo_sum, aefd_sum, weight).mean()
+        loss = total_row_loss(demo_sum, aefd_sum, weight).mean() if args.aefd_weight > 0 else demo_sum.mean()
         clip_norm = clip_grad_norm_fp32(student.parameters(), max_norm=args.clip)
         optim.step()
         optim.zero_grad(set_to_none=True)

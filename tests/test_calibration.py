@@ -12,7 +12,7 @@ def test_calibration_reaches_the_requested_norm_share(monkeypatch, tmp_path):
     with torch.no_grad():
         model.weight.fill_(1)
 
-    def terms(*_args):
+    def terms(*_args, **_kwargs):
         value = model.weight.square().reshape(1)
         return StepTerms(value, 0.1 * value)
 
@@ -32,6 +32,7 @@ def test_calibration_reaches_the_requested_norm_share(monkeypatch, tmp_path):
                        "--data", "pairs", "--out", "run", "--steps", "10",
                        "--aefd-calibration", str(path)])
     assert args.aefd_weight == report["weight"]
+    assert args.clean_fm_prob == pytest.approx(0.2)
     report["weight"] = 0.638
     path.write_text(json.dumps(report))
     with pytest.raises(SystemExit):

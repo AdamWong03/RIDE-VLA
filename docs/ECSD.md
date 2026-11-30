@@ -68,8 +68,11 @@ decay ramping 0.99 to 0.9995 over 5,000 steps. The student runs forward/backward
 `MasterWeightAdamW` maintains FP32 master weights and FP32 AdamW moments sharded across DDP
 ranks (ZeRO-1 style) with FP32 global L2 gradient clipping, preventing BF16 rounding stalls at
 `lr=5e-5`. Both student (`step_<N>`, `final`) and EMA teacher (`step_<N>_ema`, `final_ema`)
-checkpoints are saved automatically. The paired-FM control uses the identical pipeline with
-`--aefd-weight 0`.
+checkpoints are saved automatically. By default `--clean-fm-prob 0.2` feeds 20% of rows in each microbatch (stratified) the clean
+view on the student FM branch while masking those rows out of `L_AEFD` (scaling perturbed rows
+by `1 / (1 - p)`), anchoring both student and EMA teacher on nominal clean views without
+changing tensor shapes or cache layout. The paired-FM control uses the identical pipeline and
+data mix with `--aefd-weight 0` (skipping the unused teacher/cross-decode graph for speed).
 
 The previous 8x A100 30k runs reported about 0.93 s/step; that is a historical
 measurement, not a timing claim for this revision. Full-model cross-decode checks

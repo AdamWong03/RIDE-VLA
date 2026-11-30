@@ -160,8 +160,9 @@ class PairedDataset:
         seed: int = 0,
         image_size: int = FRAME_SIDE,
         max_resident: int = 512,
+        max_bytes: int = 4 * 2**30,
     ) -> None:
-        self.cache = EpisodeCache(Path(root), max_resident=max_resident)
+        self.cache = EpisodeCache(Path(root), max_resident=max_resident, max_bytes=max_bytes)
         self.space = space
         self.horizon = int(horizon)
         self.image_size = int(image_size)
@@ -181,8 +182,13 @@ class PairedDataset:
             self.entries.extend((position, frame) for frame in range(header.frames))
         # A stream, not a per-index seed: a loader that revisits the same order next epoch must
         # still get a different variant per access. Give every worker its own ``seed``.
-        self.rng = np.random.default_rng(seed)
-        self.sampler = PairedPerturbationSampler(seed=seed)
+        self.reseed(seed)
+
+    def reseed(self, seed: int) -> None:
+        """Reset the variant draw stream (called per DataLoader worker so workers diverge)."""
+        self.seed = int(seed)
+        self.rng = np.random.default_rng(self.seed)
+        self.sampler = PairedPerturbationSampler(seed=self.seed)
 
     def __len__(self) -> int:
         return len(self.entries)

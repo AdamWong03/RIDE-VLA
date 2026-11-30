@@ -307,3 +307,20 @@ def test_a_cache_missing_a_camera_is_refused(tmp_path):
     build_cache(root, cameras=(CAMERAS[0],))
     with pytest.raises(ValueError, match="robot0_eye_in_hand_image"):
         PairedDataset(root, space=SPACE, horizon=HORIZON, seed=0, image_size=SIZE)
+
+
+def test_reseed_diverges_variant_streams_and_max_bytes_is_forwarded(tmp_path):
+    root = tmp_path / "reseed"
+    build_cache(
+        root,
+        variants=(("camera", "mild", 0), ("lighting", "mild", 20),
+                  ("background", "mild", 40), ("camera", "moderate", 60)),
+    )
+    a = PairedDataset(root, space=SPACE, horizon=HORIZON, seed=0, image_size=SIZE, max_bytes=2 * 2**20)
+    b = PairedDataset(root, space=SPACE, horizon=HORIZON, seed=0, image_size=SIZE, max_bytes=2 * 2**20)
+    assert a.cache.max_bytes == 2 * 2**20
+    a.reseed(101)
+    b.reseed(202)
+    seq_a = [a[i % len(a)]["meta"]["category"] for i in range(40)]
+    seq_b = [b[i % len(b)]["meta"]["category"] for i in range(40)]
+    assert seq_a != seq_b
