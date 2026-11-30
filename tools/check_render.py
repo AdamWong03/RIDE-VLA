@@ -172,7 +172,7 @@ def main(argv=None) -> int:
     if failures:
         print(f"[render] restore() is not exact for {failures}", file=sys.stderr)
         return 1
-    weakest = min(min(row[c] for c in row if c.startswith("mae_")) for row in rows)
+    weakest = min(row.get("mae_agentview_image", max(row[c] for c in row if c.startswith("mae_"))) for row in rows)
     return 0 if weakest > 0.5 else 2
 
 

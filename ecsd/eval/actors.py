@@ -45,6 +45,7 @@ class Actor:
     prompt: str
     max_steps: int
     init_state: np.ndarray | None = None
+    seed: int | None = libero_env.SEED
     observation: dict | None = None
     plan: list[np.ndarray] = field(default_factory=list)
     steps: int = 0
@@ -66,9 +67,11 @@ class Actor:
         pose -- measured 56.7% and 25.4% on that track where the reference reports 78.8%, so the
         row is applied as it comes.
         """
-        self.env.reset()
+        if self.seed is not None and hasattr(self.env, "seed"):
+            self.env.seed(self.seed)
+        obs = self.env.reset()
         self.observation = (self.env.set_init_state(self.init_state)
-                            if self.init_state is not None else self.env.reset())
+                            if self.init_state is not None else obs)
         for _ in range(libero_env.NUM_STEPS_WAIT):
             self.observation, _, _, _ = self.env.step(libero_env.DUMMY_ACTION)
 

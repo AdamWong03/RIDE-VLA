@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Mapping, Sequence
+from copy import deepcopy
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -48,28 +49,23 @@ DEFAULT_CONFIG: dict[str, Any] = {
     # the image-domain perturbations lives in ride_perturbation.py.
     "category_probs": {"camera": 0.45, "lighting": 0.30, "background": 0.25},
     "severity_probs": {"mild": 0.70, "moderate": 0.30},
-    # Camera: metres of translation, radians of rotation applied to the camera's own frame.
-    # A 3 cm move already changes the frame by MAE 11.7; 6 cm starts cropping the table.
-    "camera": {"translation": {"mild": [0.01, 0.03], "moderate": [0.03, 0.06]},
-               "rotation": {"mild": [0.005, 0.015], "moderate": [0.015, 0.03]},
-               "jitter_wrist_camera": True},
+    # Camera: metres of translation, radians of rotation applied to the camera's own frame,
+    # with an independent random sign on each axis. Wrist camera stays fixed by default
+    # because it is rigidly mounted on the gripper and LIBERO-plus only perturbs agentview.
+    "camera": {"translation": {"mild": [0.015, 0.04], "moderate": [0.04, 0.08]},
+               "rotation": {"mild": [0.015, 0.04], "moderate": [0.04, 0.09]}},
     # Lighting is expressed as a *relative change with a floor*, not as a multiplier range:
-    # a uniform draw from [0.85, 1.15] lands near 1.0 often enough to produce frames that
-    # differ by MAE 1.9 (measured), i.e. a second forward that trains nothing.
-    # Dimming is the reliable direction: 8.4 MAE (mild) and 23.5 (moderate). Brightening
-    # saturates against LIBERO's already-lit table and measured only 2.8-4.4 MAE at 1.6-1.7x
-    # -- a second forward that trains nothing -- so it is off by default and kept as a knob.
+    # dimming is the stronger direction (8-24 MAE), while brightening adds gentle exposure
+    # variation (~4 MAE) so lighting is not strictly one-sided. Position shift is signed.
     "lighting": {"intensity": {"mild": [0.75, 0.88], "moderate": [0.45, 0.75]},
                  "brighten": {"mild": [1.45, 1.80], "moderate": [1.80, 2.40]},
-                 "brighten_prob": 0.0,
+                 "brighten_prob": 0.25,
                  "shift": {"mild": [0.05, 0.15], "moderate": [0.15, 0.35]}},
-    # Background colour is a deviation with a floor, and because LIBERO's table and walls
-    # are *textured*, the colour only shows once the texture is flattened -- an rgba-only
-    # change measured MAE 0.4 against 34.5 with the texture dropped. The gain always
-    # *darkens*: brightening saturates against white materials and measured MAE 2.3.
+    # Background colour modulates material rgba (with signed hue shift) and mixes flattened
+    # solid backgrounds with recoloured textured backgrounds (measured ~31-48 MAE).
     "background": {"gain": {"mild": [0.65, 0.80], "moderate": [0.35, 0.65]},
                    "hue_delta": {"mild": [0.05, 0.15], "moderate": [0.15, 0.35]},
-                   "flatten_texture_prob": 1.0},
+                   "flatten_texture_prob": 0.50},
     "seed": None,
 }
 
@@ -81,6 +77,11 @@ def choose(rng: np.random.Generator, weights: Mapping[str, float]) -> str:
 
 def uniform(rng, bounds) -> float:
     return float(rng.uniform(float(bounds[0]), float(bounds[1])))
+
+
+def signed_uniform(rng: np.random.Generator, bounds) -> float:
+    sign = -1.0 if rng.random() < 0.5 else 1.0
+    return sign * uniform(rng, bounds)
 
 
 @dataclass
@@ -108,31 +109,35 @@ def sample_perturbation(rng: np.random.Generator,
     overriding a probability table merges it, which is how a one-category draw ended up
     summing to 1.55.
     """
-    cfg = dict(DEFAULT_CONFIG)
-    for key, value in (config or {}).items():
-        if key in cfg and isinstance(cfg[key], dict) and isinstance(value, Mapping):
-            cfg[key].update(value)
-        elif key in cfg:
-            cfg[key] = value
+    def _merge(dst: dict[str, Any], updates: Mapping[str, Any]) -> None:
+        for key, value in updates.items():
+            if key in dst and isinstance(dst[key], dict) and isinstance(value, Mapping):
+                _merge(dst[key], value)
+            elif key in dst:
+                dst[key] = value
+
+    cfg = deepcopy(DEFAULT_CONFIG)
+    _merge(cfg, config or {})
     category = str(category) if category is not None else choose(rng, cfg["category_probs"])
     severity = str(severity) if severity is not None else choose(rng, cfg["severity_probs"])
     parameters: dict[str, Any] = {}
     if category == "camera":
         parameters = {
-            "translation": [uniform(rng, cfg["camera"]["translation"][severity]) for _ in range(3)],
-            "rotation": [uniform(rng, cfg["camera"]["rotation"][severity]) for _ in range(3)],
+            "translation": [signed_uniform(rng, cfg["camera"]["translation"][severity]) for _ in range(3)],
+            "rotation": [signed_uniform(rng, cfg["camera"]["rotation"][severity]) for _ in range(3)],
+            "jitter_wrist": False,
         }
     elif category == "lighting":
         brighten = rng.random() < float(cfg["lighting"]["brighten_prob"])
         key = "brighten" if brighten else "intensity"
         parameters = {
             "intensity": uniform(rng, cfg["lighting"][key][severity]),
-            "shift": [uniform(rng, cfg["lighting"]["shift"][severity]) for _ in range(3)],
+            "shift": [signed_uniform(rng, cfg["lighting"]["shift"][severity]) for _ in range(3)],
         }
     elif category == "background":
         parameters = {
             "gain": uniform(rng, cfg["background"]["gain"][severity]),
-            "hue_delta": uniform(rng, cfg["background"]["hue_delta"][severity]),
+            "hue_delta": signed_uniform(rng, cfg["background"]["hue_delta"][severity]),
             "flatten_texture": rng.random() < float(cfg["background"]["flatten_texture_prob"]),
         }
     else:
@@ -219,7 +224,7 @@ class LiberoSceneRenderer:
             translation = np.asarray(params["translation"], dtype=np.float64)
             rotation = np.asarray(params["rotation"], dtype=np.float64)
             for name, cam_id in self.camera_ids.items():
-                if name != "agentview" and not params.get("jitter_wrist", True):
+                if name != "agentview":
                     continue
                 self.model.cam_pos[cam_id] = self.model.cam_pos[cam_id] + translation
                 self.model.cam_quat[cam_id] = rotate_local(

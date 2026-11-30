@@ -178,3 +178,15 @@ def test_a_dead_owner_does_not_hold_a_claim_for_an_hour(tmp_path):
     # another host can only be judged by the lease
     (tmp_path / "claims" / f"{unit.name}.claim").write_text("999999 0 somewhere-else\n")
     assert queue.claim(tmp_path, unit) is False
+
+
+def test_units_for_tracks_cuts_selected_tracks_and_rejects_unknown():
+    tracks = ["bg", "bg", "bg", "cam", "cam", "cam", "cam", "cam", "sensor"]
+    subset = q.units_for_tracks("goal", tracks, size=2, wanted=["cam"])
+    assert [u.name for u in subset] == ["goal_from4_2", "goal_from6_2", "goal_from8_1"]
+
+    by_track = q.units_by_track("goal", tracks, size=2, wanted=["cam", "sensor"])
+    assert [u.name for u in by_track] == ["goal_from4_2", "goal_from9_1"]
+
+    with pytest.raises(ValueError, match="unknown track"):
+        q.units_for_tracks("goal", tracks, size=2, wanted=["nonexistent"])

@@ -57,8 +57,10 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
+from PIL import Image
 
 from ecsd.data.cache import write_episode
+from ecsd.data.cameras import sample_camera_perturbation
 from ecsd.data.index import (
     HDF5_DEMO_GROUP,
     LeRobotEpisode,
@@ -72,6 +74,7 @@ from ecsd.data.index import (
     resolve_state_window,
     task_from_hdf5_path,
 )
+from ecsd.data.pairs import DEFAULT_CONFIG as PAIR_DEFAULT_CONFIG
 from ecsd.data.pairs import PairedExample, PairedPerturbationSampler
 from ecsd.data.render import LiberoSceneRenderer
 from ecsd.data.space import ACTION_LAYOUT, STATE_LAYOUT
@@ -84,11 +87,9 @@ SOURCE = "same_state_render"
 #: Name of the yield report written next to the episodes.
 MANIFEST = "manifest.json"
 
-#: A stored variant is a MuJoCo re-render of the same state, so only the render categories can
-#: be built offline. The shares are the declared ones from docs/ECSD.md §2 (camera .50,
-#: lighting .12, background .10); the sampler renormalises them over the categories a re-render
-#: worker can actually build, and reports the declared sum it was given.
-RENDER_SHARES = {"camera": 0.50, "lighting": 0.12, "background": 0.10}
+#: Full offline taxonomy (docs/ECSD.md §2): render categories (camera, lighting, background),
+#: image-domain categories (sensor, appearance), and combined (render + image-domain).
+ALL_SHARES = dict(PAIR_DEFAULT_CONFIG["category_probs"])
 
 #: HDF5 observation arrays the recorded 8-wide proprioception is made of: end-effector pose and
 #: the two finger positions (``ecsd.data.space.STATE_LAYOUT``).
@@ -209,23 +210,79 @@ def build_renderer(env) -> LiberoSceneRenderer:
 
 
 # --------------------------------------------------------------- the episode
-def draw_perturbations(sampler: PairedPerturbationSampler, count: int, task: str) -> list[PairedExample]:
-    """``count`` re-render requests, drawn with ``renderer=True``.
+def _table_z(renderer: LiberoSceneRenderer) -> float:
+    env = getattr(getattr(renderer, "env", None), "env", None)
+    offset = getattr(env, "table_offset", None)
+    if offset is not None and len(offset) >= 3:
+        return float(offset[2])
+    return 0.8
 
-    The sampler is configured with the render categories only, so a draw that does not ask for a
-    re-render means the taxonomy changed under the cache; that is raised where it happens rather
-    than served as an image-domain variant of a render pair.
-    """
+
+def refine_camera_perturbation(
+    example: PairedExample,
+    renderer: LiberoSceneRenderer | None,
+    rng: np.random.Generator,
+) -> PairedExample:
+    """Upgrade a camera draw to a LIBERO-plus-aligned orbit/distance/rotation when camera pose is available."""
+    if renderer is None:
+        return example
+    if example.render is None or example.render.category != "camera":
+        return example
+    cam_id = getattr(renderer, "camera_ids", {}).get("agentview")
+    model = getattr(renderer, "model", None)
+    if cam_id is None or model is None or not hasattr(model, "cam_pos") or not hasattr(model, "cam_quat"):
+        return example
+    cam_pert = sample_camera_perturbation(
+        rng,
+        model.cam_pos[cam_id],
+        model.cam_quat[cam_id],
+        _table_z(renderer),
+    )
+    severity = cam_pert.severity if example.category == "camera" else example.severity
+    return PairedExample(
+        category=example.category,
+        severity=severity,
+        applied=example.applied,
+        render=cam_pert,
+        images=example.images,
+        detail=example.detail,
+    )
+
+
+def draw_perturbations(
+    sampler: PairedPerturbationSampler,
+    count: int,
+    task: str,
+    *,
+    renderer: LiberoSceneRenderer | None = None,
+) -> list[PairedExample]:
+    """``count`` offline variant plans across render, image-domain and combined categories."""
     requests = []
     for _ in range(count):
         example = sampler.sample([], task, renderer=True)
-        if not example.needs_render:
-            raise RuntimeError(
-                f"perturbation category {example.category!r} is not a re-render; this cache "
-                f"stores renders only (shares: {sorted(RENDER_SHARES)})"
-            )
+        example = refine_camera_perturbation(example, renderer, sampler.rng)
         requests.append(example)
     return requests
+
+
+def _apply_variant_image_ops(
+    frame_dict: dict[str, np.ndarray],
+    cameras: Sequence[str],
+    example: PairedExample,
+    sampler: PairedPerturbationSampler,
+) -> dict[str, np.ndarray]:
+    """Apply sensor (agentview only, matching LIBERO-plus) or appearance (all cameras) ops."""
+    has_sensor = "sensor" in example.applied
+    has_appearance = "appearance" in example.applied
+    if not has_sensor and not has_appearance:
+        return frame_dict
+    out = dict(frame_dict)
+    targets = ["agentview_image"] if (has_sensor and "agentview_image" in out) else list(cameras)
+    pil_in = [Image.fromarray(np.asarray(out[cam], dtype=np.uint8), "RGB") for cam in targets]
+    pil_out = sampler.apply_image_ops(pil_in, example)
+    for cam, img in zip(targets, pil_out, strict=True):
+        out[cam] = np.asarray(img, dtype=np.uint8)
+    return out
 
 
 def render_episode(
@@ -242,9 +299,10 @@ def render_episode(
 ) -> SameStateEpisode:
     """Render the clean branch and ``variants`` perturbed branches of every frame of one demo.
 
-    Every frame is rendered, so the stored episode is the whole demonstration; a reader may
-    start an action chunk at ``t`` only while ``t + horizon <= len(proprio)`` (see
-    `ecsd.data.pairset.PairedDataset`).
+    Every frame is rendered, so the stored episode is the whole demonstration. Pure render
+    variants re-render the simulator state; pure image-domain variants (``sensor``, ``appearance``)
+    transform the already-rendered clean frames with zero extra MuJoCo renders; ``combined``
+    variants re-render first and then apply the image-domain transform on top.
     """
     if len(proprio) != len(states) or len(actions) != len(states):
         raise ValueError(
@@ -254,13 +312,14 @@ def render_episode(
     window = resolve_state_window(states, range(len(states)), 0)
     if window is None:
         raise ValueError(f"{task}: states do not cover frames 0..{len(states) - 1}")
-    examples = draw_perturbations(sampler, variants, task)
+    examples = draw_perturbations(sampler, variants, task, renderer=renderer)
     cameras = [f"{name}_image" for name in renderer.camera_keys]
 
     clean: dict[str, list[np.ndarray]] = {camera: [] for camera in cameras}
     perturbed: list[dict[str, list[np.ndarray]]] = [
         {camera: [] for camera in cameras} for _ in examples
     ]
+    changed_any = [False] * len(examples)
     for state in window:
         rendered = renderer.render(state)
         missing = [camera for camera in cameras if camera not in rendered]
@@ -269,11 +328,24 @@ def render_episode(
         for camera in cameras:
             clean[camera].append(rendered[camera])
         for position, example in enumerate(examples):
-            renderer.apply(example.render)
-            changed = renderer.render(state)
-            renderer.restore()
+            if example.needs_render:
+                renderer.apply(example.render)
+                try:
+                    changed = renderer.render(state)
+                finally:
+                    renderer.restore()
+            else:
+                changed = rendered
+            changed = _apply_variant_image_ops(changed, cameras, example, sampler)
             for camera in cameras:
+                if not changed_any[position] and not np.array_equal(changed[camera], rendered[camera]):
+                    changed_any[position] = True
                 perturbed[position][camera].append(changed[camera])
+    for did_change in changed_any:
+        if did_change:
+            sampler.effective += 1
+        else:
+            sampler.fallbacks["identity"] += 1
     return SameStateEpisode(
         suite=suite,
         task=task,
@@ -288,8 +360,13 @@ def render_episode(
                 "perturbation": {
                     "category": example.category,
                     "severity": example.severity,
-                    "parameters": example.render.parameters,
+                    "parameters": (
+                        example.render.parameters
+                        if example.render is not None
+                        else dict(example.detail)
+                    ),
                     "applied": list(example.applied),
+                    **({"detail": dict(example.detail)} if example.detail else {}),
                 },
             }
             for position, example in enumerate(examples)
@@ -309,7 +386,6 @@ def build_task(
     suite: str,
     task: str,
     episodes: Sequence[LeRobotEpisode],
-    horizon: int,
     variants: int,
     resolution: int,
     seed: int,
@@ -336,10 +412,8 @@ def build_task(
         LOG.info("[%s] renderer %s", task, renderer.describe())
         for demo, lerobot_episode in pairs:
             states = demo_states[demo]
-            if len(states) < horizon:
-                raise ValueError(
-                    f"{task}: demo {demo} has {len(states)} frames, fewer than one {horizon}-action chunk"
-                )
+            if len(states) < 1:
+                raise ValueError(f"{task}: demo {demo} has no frames")
             episode = render_episode(
                 renderer=renderer,
                 sampler=sampler,
@@ -409,9 +483,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--suite", required=True,
                         help="LeRobot dataset directory name, e.g. libero_goal_no_noops_1.0.0_lerobot")
     parser.add_argument("--out", type=Path, required=True, help="directory for the .npz episodes")
-    parser.add_argument("--variants", type=int, required=True, help="perturbed branches per frame (K)")
+    parser.add_argument("--variants", type=int, default=4, help="perturbed branches per frame (K)")
     parser.add_argument("--resolution", type=int, default=224, help="render resolution, square")
-    parser.add_argument("--horizon", type=int, default=8, help="action-chunk length a pair will be read with")
     parser.add_argument("--seed", type=int, default=0, help="perturbation seed")
     parser.add_argument("--tasks", default=None,
                         help="comma-separated task strings to build; default: every task in the suite")
@@ -426,7 +499,7 @@ def main(argv: list[str] | None = None) -> int:
         raise ValueError(f"--variants must be >= 1, got {args.variants}: a cache with no perturbed branch is no pair")
     prepare_out(args.out, args.overwrite)
 
-    sampler = PairedPerturbationSampler({"category_probs": RENDER_SHARES}, seed=args.seed)
+    sampler = PairedPerturbationSampler({"category_probs": ALL_SHARES}, seed=args.seed)
     manifest: dict[str, Any] = {
         "suite": args.suite,
         "lerobot_root": str(args.lerobot_root),
@@ -434,7 +507,6 @@ def main(argv: list[str] | None = None) -> int:
         "out": str(args.out),
         "source": SOURCE,
         "resolution": args.resolution,
-        "horizon": args.horizon,
         "variants": args.variants,
         "seed": args.seed,
         "perturbation_seed": sampler.seed,
@@ -457,7 +529,6 @@ def main(argv: list[str] | None = None) -> int:
             suite=args.suite,
             task=task,
             episodes=lerobot_episodes,
-            horizon=args.horizon,
             variants=args.variants,
             resolution=args.resolution,
             seed=args.seed,

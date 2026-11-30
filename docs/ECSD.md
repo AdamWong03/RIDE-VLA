@@ -31,10 +31,16 @@ The EMA teacher uses FP32 shadow parameters and BF16 forward parameters.
 
 ## 2. Perturbations
 
-`ecsd/data/render_cache.py` builds observation pairs at the same recorded simulator
-state. `ecsd/data/pairs.py` defines camera, lighting, background and sensor variants.
-No new physical-state trajectories are introduced by this objective. Training reads
-the cache without running MuJoCo. Both images use the same orientation and resize.
+`ecsd/data/render_cache.py` builds observation pairs offline at the same recorded simulator
+state across all six categories in `ecsd/data/pairs.py` (`camera`, `lighting`, `background`,
+`sensor`, `appearance`, `combined`). Camera variants use LIBERO-plus-aligned orbit, distance
+and in-place rotation moves (`ecsd/data/cameras.py`) with the wrist camera kept fixed;
+lighting and background shifts are bidirectional; pure `sensor` (applied to `agentview` only,
+matching LIBERO-plus) and `appearance` variants reuse the clean rendered frames with zero
+extra simulator renders; `combined` re-renders first and then applies the image-domain op.
+No new physical-state trajectories are introduced. Training reads the offline cache without
+running MuJoCo or online augmentations, and `ecsd/data/pairset.py` keeps all frames of every
+episode by repeating the final action past episode end (matching LeRobot).
 
 ## 3. Results and provenance
 
@@ -54,12 +60,16 @@ distillation are zero on those channels, a 32-wide mean square is exactly
 small once the padding is excluded -- the reason `--aefd-calibration` refuses a
 report whose `aefd_channels` is not 7.
 
-The calibration in use (`runs/calib7/grad_share.json`, 50 steps, 15% target) reads
-`aefd_per_demo = 1.0006`, i.e. the two gradients have almost identical norms under
-the corrected state contract, so the weight that puts AEFD at 15% of the gradient is
-**0.1764**. Warmup 1,000 steps, EMA 0.99 to 0.9995 over 5,000 steps. The CLI takes the
-training budget and global batch explicitly. The paired-FM control uses exactly
-the same pipeline with `--aefd-weight 0`.
+Calibration (`--calibrate-grad-share 50 --calibrate-target 0.15`) must be run against the
+active checkpoint and offline pair cache before training. Defaults are tuned for 8xA100 80 GB:
+global `--batch 64` (8 rows/rank, `--accum 1`), `--steps 30000`, `--warmup 10000`, `--lr 5e-5`,
+`--min-lr 5e-5`, `--action-horizon 10`, `--save-every 5000`, AEFD warmup 1,000 steps, and EMA
+decay ramping 0.99 to 0.9995 over 5,000 steps. The student runs forward/backward in BF16 while
+`MasterWeightAdamW` maintains FP32 master weights and FP32 AdamW moments sharded across DDP
+ranks (ZeRO-1 style) with FP32 global L2 gradient clipping, preventing BF16 rounding stalls at
+`lr=5e-5`. Both student (`step_<N>`, `final`) and EMA teacher (`step_<N>_ema`, `final_ema`)
+checkpoints are saved automatically. The paired-FM control uses the identical pipeline with
+`--aefd-weight 0`.
 
 The previous 8x A100 30k runs reported about 0.93 s/step; that is a historical
 measurement, not a timing claim for this revision. Full-model cross-decode checks
@@ -113,11 +123,10 @@ This is not interchangeable with any other LIBERO `norm_stats.json` on disk: pi0
 quantiles, and a different conversion of the same dataset puts `state.q01` a factor of two away in
 some dimensions, which changes the action scale the model is asked to produce.
 
-**The EMA is a different object.** OpenPI *saves and evaluates* the `ema_decay=0.999` shadow of the
-student. The `0.99 -> 0.9995` ramp here belongs to the teacher and is part of the method; the
-student is evaluated raw. Aligning every other hyperparameter therefore still compares two
-different objects, so either add a `0.999` student shadow to evaluate, or say plainly in the writeup
-that the number is a raw-weight number.
+**EMA checkpoints are saved alongside student checkpoints.** Both `final` (raw student) and
+`final_ema` (the FP32 EMA shadow cast to BF16, plus intermediate `step_<N>_ema` snapshots) are
+written as evaluable OpenPI checkpoints so closed-loop evaluation can score EMA weights directly,
+matching OpenPI's own evaluation of EMA weights.
 
 ### 4.1.3 The alignment run: 64 rows for 30,000 steps
 
@@ -144,23 +153,20 @@ DROID). What travels with the batch is the learning rate and the warmup: the 256
 warmup. The reproduction above kept the 5e-5 / 10,000 schedule at 64 rows and landed at 96.35, so
 this run keeps it too rather than moving two things at once.
 
-The lambda is re-measured at this shape instead of carried from `runs/calib7`: `calib7` was taken at
-horizon 8 and normalised with `pi05_libero_v044` statistics, and §4.1.2 makes the `_gs` file
-mandatory. The gradient-share target stays at 15%, and the gate refuses a report whose
-`aefd_channels` is not 7.
+The gradient-share target stays at 15%, and the gate refuses a report whose `aefd_channels`
+is not 7. With 8xA100 defaults built into `ecsd.train` (`--batch 64`, `--steps 30000`,
+`--action-horizon 10`, `--save-every 5000`, single `--norm-stats`), launching a run only
+needs paths and objective:
 
 ```bash
-# Gate C at the launch shape; writes runs/calib8/grad_share.json and exits
+# Gate C at the launch shape; writes runs/calib/grad_share.json and exits
 torchrun --nproc_per_node 8 -m ecsd.train \
-  --init /nfs/ofs-llm-ssd/models/openpi/pi05_base_jax2pt \
-  --norm-stats /nfs/ofs-llm-ssd/models/openpi/pi05_libero_gs/assets/physical-intelligence/libero/norm_stats.json \
-  --dataset-stats /nfs/ofs-llm-ssd/models/openpi/pi05_libero_gs/assets/physical-intelligence/libero/norm_stats.json \
-  --data /nfs/ofs-llm-ssd/user/shengrenren_i/data/libero/libero/pairs_v1 \
-  --out runs/calib8 --calibrate-grad-share 50 --batch 64 --action-horizon 10
+  --init "$ECSD_INIT" --norm-stats "$ECSD_NORM_STATS" --data "$ECSD_PAIRS" \
+  --out runs/calib --calibrate-grad-share 50
 
 # the two arms, same shape; only the objective differs
-... --out runs/aefd8 --aefd-calibration runs/calib8/grad_share.json --steps 30000 --batch 64
-... --out runs/fm8   --aefd-weight 0                          --steps 30000 --batch 64
+... --out runs/aefd --aefd-calibration runs/calib/grad_share.json
+... --out runs/fm   --aefd-weight 0
 ```
 
 **One control this run does not have.** Cross-View Action Consistency reports that shuffling the
@@ -199,23 +205,21 @@ checkpoint, and the protocol that produced it is the one described above.
 | `actions` | B,H,7 | all seven channels q99-normalised, including signed gripper |
 | `prompt` | B strings | task instruction |
 
-Training: cache raw state → PairedDataset raw state → Inputs quantile normalisation
-once → eight discretised state values in the prompt.
+Training: cache raw state → `PairedDataset` raw state → `Inputs` quantile normalisation once
+(and prompt tokenisation under the checkpoint's `discrete_state` setting; OpenPI's `pi05_libero`
+default is `False`).
 
-Evaluation: environment raw state → policy_batch → the same Inputs operation →
-the same prompt format. The separate observation state tensor is padded to 32;
-the prompt currently contains eight physical state values, not 32 padded values.
+Evaluation: environment raw state → `policy_batch` → the same `Inputs` operation → the same
+prompt format.
 
-The trainer compares the state/action q01/q99 values in `--dataset-stats` against
-`--norm-stats` before model loading. A mismatch fails. The latter statistics are
-saved with the checkpoint and loaded by evaluation. Inputs scales uint8 images to
-[-1, 1] once; action labels are only padded to 32, not normalised a second time.
+A single `--norm-stats` file drives both `DatasetSpace` action normalisation and the saved
+checkpoint assets (`validate_norm_stats` verifies exact agreement). `Inputs` scales uint8
+images to `[-1, 1]` once; action labels are only zero-padded to 32, not normalised a second time.
 
-`aefd.json` records the actual weight, seven-channel objective and input contract.
-Evaluation reads its state-prompt flag, horizon and token limit and rejects a
-conflicting override. Bare external checkpoints need explicitly chosen settings;
-the fallback remains state prompt on, horizon 8, token limit 200, which differs
-from the official `pi05_libero` configuration and must not be called identical.
+`aefd.json` records the objective, weight, optimizer precision (`fp32_master`), checkpoint weight
+source (`student` or `ema`), and `input_contract`. Evaluation reads `discrete_state`,
+`action_horizon` and `max_token_len` from `aefd.json` and rejects checkpoints without a recorded
+contract.
 
 ## 7. Evaluation protocol and unresolved baseline
 
@@ -236,26 +240,21 @@ explicit settings: `--flow-steps 10 --replan-steps 5` executes five actions from
 ten-action chunk.
 
 A run writes `protocol.json` with checkpoint identity, statistics digest, model input
-settings, suite selection and execution settings. It refuses to reuse a results queue
-with different settings. `--per-track 4` is coverage only (112 instances).
+settings, suite selection, execution settings and `"egl_context_guard": true` (runtime
+per-call EGL `make_current()` wrapper in `ecsd/eval/libero_env.py` preventing cross-env FBO
+corruption when `--envs-per-shard > 1`, plus `env.seed(7)` before every reset). It refuses
+to reuse a results queue from a mismatched or pre-fix protocol. `--per-track 4` is coverage
+only (112 instances).
 
-The first AEFD record reports a large reference-model gap on the full sweep. Two
-candidate causes have since been tested and neither survived:
-
-* scene and init-state mapping. Instances of the object-layout family resolve to their
-  own per-instance state file (`init_files/libero_newobj/<suite>/<instance>.pruned_init`,
-  one per instance, `benchmark/__init__.py:226`) and that state agrees with the
-  environment's own reset to 0.03, so the client is not overwriting a layout with the
-  base one. Applying a *different* instance's state does erase the layout, which is what
-  a wrong index would look like -- the index is right.
-* initial robot pose. The state is applied with the robot joints taken from the
-  environment after reset, which is what the variant robot classes require.
-
-The step budget above is the measured cause of the gap and the only protocol change
-adopted here. The reference gap is still open until the reference is re-scored under
-this budget; until then no arm-to-published comparison is quoted.
-A valid comparison needs the same checkpoint, statistics, tasks and execution settings,
-and a complete reference run. Partial rates on different subsets are not paired evidence.
+An earlier multi-env (`--envs-per-shard 4`) reference-model gap on LIBERO-plus was traced to
+robosuite's `MjRenderContext` omitting `self.gl_ctx.make_current()` before offscreen GL/MuJoCo
+render calls when multiple environments share one shard process, causing cross-env framebuffer
+bleed (most visible on Objects Layout and mixed scenes). `ecsd/eval/libero_env.py` now installs
+an idempotent runtime EGL context guard (`patch_robosuite_render_context`) and seeds every
+environment before `reset()`, giving exact 0.0 pixel MAE between `--envs-per-shard 4` and `1`
+without modifying `.venv` site-packages. A valid comparison still requires the same checkpoint
+protocol, statistics, complete task sets, and a clean reference run recorded with
+`"egl_context_guard": true`.
 
 ### 7.1 Process topology, and why the client was replaced
 

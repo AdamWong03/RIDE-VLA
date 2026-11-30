@@ -53,6 +53,8 @@ class DatasetSpace:
         data = source
         if isinstance(source, str | Path):
             path = Path(source).expanduser()
+            if path.is_dir():
+                path = path / "norm_stats.json"
             if not path.is_file():
                 raise FileNotFoundError(f"dataset statistics not found: {path}")
             with path.open(encoding="utf-8") as handle:

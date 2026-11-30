@@ -187,3 +187,87 @@ def test_run_unit_builds_one_environment_per_instance():
     assert batches == [["do 0", "do 1"], ["do 2", "do 3"], ["do 4"]], "instances stay in order"
     # batches 1 and 3 report success (2 instances + 1), batch 2 reports none
     assert rows["Camera Viewpoints"] == {"total_count": 5, "success_count": 3}
+
+
+def test_patch_robosuite_render_context_binds_gl_context_before_every_gl_call():
+    """Multi-env rendering inside one process requires binding each env's own EGL context."""
+    from ecsd.eval.libero_env import patch_robosuite_render_context
+
+    events: list[tuple[str, str]] = []
+
+    class FakeGLCtx:
+        def __init__(self, name: str, active: bool = True) -> None:
+            self.name = name
+            self._context = object() if active else None
+
+        def make_current(self) -> None:
+            events.append((self.name, "make_current"))
+
+    class FakeRenderContext:
+        def __init__(self, name: str, active: bool = True) -> None:
+            self.gl_ctx = FakeGLCtx(name, active=active)
+
+        def render(self, w: int, h: int) -> str:
+            events.append((self.gl_ctx.name, "render"))
+            return f"{w}x{h}"
+
+        def read_pixels(self, w: int, h: int) -> str:
+            events.append((self.gl_ctx.name, "read_pixels"))
+            return "rgb"
+
+        def update_offscreen_size(self, w: int, h: int) -> None:
+            events.append((self.gl_ctx.name, "update_offscreen_size"))
+
+        def _set_mujoco_context_and_buffers(self) -> None:
+            events.append((self.gl_ctx.name, "_set_mujoco_context_and_buffers"))
+
+        def __del__(self) -> None:
+            events.append((self.gl_ctx.name, "__del__"))
+
+    patch_robosuite_render_context(FakeRenderContext)
+    patch_robosuite_render_context(FakeRenderContext)  # idempotent: must not double-wrap
+
+    ctx = FakeRenderContext("env0")
+    assert ctx.render(256, 256) == "256x256"
+    assert ctx.read_pixels(256, 256) == "rgb"
+    ctx.update_offscreen_size(256, 256)
+    ctx._set_mujoco_context_and_buffers()
+    ctx.__del__()
+
+    assert events == [
+        ("env0", "make_current"), ("env0", "render"),
+        ("env0", "make_current"), ("env0", "read_pixels"),
+        ("env0", "make_current"), ("env0", "update_offscreen_size"),
+        ("env0", "make_current"), ("env0", "_set_mujoco_context_and_buffers"),
+        ("env0", "make_current"), ("env0", "__del__"),
+    ]
+
+    events.clear()
+    freed = FakeRenderContext("env1", active=False)
+    freed.__del__()
+    assert events == [("env1", "__del__")]
+
+
+def test_actor_start_seeds_each_environment_before_reset():
+    """Lockstep pools must seed each env immediately before its own reset."""
+    calls: list[tuple[int, str]] = []
+
+    class SeededEnv(FakeEnv):
+        def __init__(self, idx: int) -> None:
+            super().__init__(succeed_at=1)
+            self.idx = idx
+
+        def seed(self, value: int) -> None:
+            calls.append((self.idx, f"seed:{value}"))
+
+        def reset(self):
+            calls.append((self.idx, "reset"))
+            return super().reset()
+
+    actors = [Actor(env=SeededEnv(i), prompt=f"t{i}", max_steps=5, seed=7) for i in range(3)]
+    run_pool(actors, policy_recording([]), replan_steps=5)
+    assert calls == [
+        (0, "seed:7"), (0, "reset"),
+        (1, "seed:7"), (1, "reset"),
+        (2, "seed:7"), (2, "reset"),
+    ]

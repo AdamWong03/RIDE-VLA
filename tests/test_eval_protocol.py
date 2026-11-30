@@ -84,3 +84,67 @@ def test_without_a_path_root_the_absolute_path_is_recorded(monkeypatch, tmp_path
     target = tmp_path / "somewhere"
     target.mkdir()
     assert recorded_path(target) == str(target.resolve())
+
+
+def test_record_protocol_preserves_custom_max_steps_and_rejects_legacy_unpatched_dir(tmp_path):
+    from ecsd.eval import libero_env
+
+    args = arguments(tmp_path)
+    resolve_input_contract(args)
+    record_protocol(args)
+    saved = json.loads((tmp_path / "eval" / "protocol.json").read_text())
+    assert saved["max_steps"] == libero_env.STEP_BUDGET
+    assert saved["egl_context_guard"] is True
+
+    # Changing --max-steps must be caught as a protocol change, not silently overwritten.
+    args.max_steps = 800
+    with pytest.raises(ValueError, match="protocol changed"):
+        record_protocol(args)
+
+    # Fresh dir with custom --max-steps records the override verbatim.
+    args.out = str(tmp_path / "eval_800")
+    record_protocol(args)
+    saved_800 = json.loads((tmp_path / "eval_800" / "protocol.json").read_text())
+    assert saved_800["max_steps"] == 800
+
+    # A pre-fix directory lacking egl_context_guard must not be silently resumed/mixed.
+    legacy = json.loads((tmp_path / "eval" / "protocol.json").read_text())
+    legacy.pop("egl_context_guard")
+    (tmp_path / "eval" / "protocol.json").write_text(json.dumps(legacy))
+    args.out = str(tmp_path / "eval")
+    args.max_steps = 0
+    with pytest.raises(ValueError, match="protocol changed"):
+        record_protocol(args)
+
+
+def test_cluster_passthrough_phase_env_and_dry_run(tmp_path):
+    from ecsd.eval import cluster
+
+    args = arguments(tmp_path)
+    args.norm_stats = str(tmp_path / "ckpt/assets/norm_stats.json")
+    args.max_steps = 600
+    args.only_tracks = ["Objects Layout", "Camera Viewpoints"]
+    args.dry_run = True
+
+    forwarded = cluster.passthrough(args, gpus=2, shards=4)
+    reparsed = parse_args(forwarded)
+    assert reparsed.norm_stats == args.norm_stats
+    assert reparsed.max_steps == 600
+    assert reparsed.only_tracks == ["Objects Layout", "Camera Viewpoints"]
+    assert reparsed.dry_run is True
+
+    libero_dir = tmp_path / "libero_plus"
+    (libero_dir / "libero" / "libero" / "assets").mkdir(parents=True)
+    args.libero_plus = str(libero_dir)
+    env_vars = cluster.phase_env(args, "libero_plus")
+    cfg = (tmp_path / "eval" / "config" / "libero_plus" / "config.yaml").read_text()
+    assert f"assets: {libero_dir.resolve() / 'libero' / 'libero' / 'assets'}" in cfg
+    assert env_vars["LIBERO_CONFIG_PATH"].endswith("config/libero_plus")
+
+    # --dry-run on cluster.main must print plan and exit 0 without writing protocol.json
+    dry_out = tmp_path / "dry_cluster"
+    rc = cluster.main(["--ckpt", str(tmp_path / "ckpt"), "--bench", "libero",
+                       "--suites", "libero_goal", "--trials", "2", "--unit", "5",
+                       "--out", str(dry_out), "--dry-run"])
+    assert rc == 0
+    assert not (dry_out / "protocol.json").exists()

@@ -7,6 +7,8 @@ sharing these utilities alone does not establish benchmark equivalence.
 
 from __future__ import annotations
 
+import contextlib
+import functools
 import math
 import pathlib
 
@@ -95,6 +97,52 @@ def check_stack() -> None:
             )
 
 
+def patch_robosuite_render_context(render_context_cls=None) -> None:
+    """Bind each render context's own GL context before every GL operation.
+
+    robosuite 1.4.0 creates an unshared EGL context per environment (``EGL_NO_CONTEXT``), binds it
+    only in ``MjRenderContext.__init__`` and ``upload_texture``, and never calls ``make_current``
+    in ``render``, ``read_pixels``, ``update_offscreen_size``, ``_set_mujoco_context_and_buffers``,
+    or ``__del__``. When multiple environments coexist in one process (``--envs-per-shard > 1``),
+    every earlier environment renders through the last environment's EGL context, corrupting frames
+    (blank skyboxes, missing fixtures, swapped meshes/textures) whenever environments differ.
+    """
+    if render_context_cls is None:
+        from robosuite.utils.binding_utils import MjRenderContext
+
+        render_context_cls = MjRenderContext
+    if getattr(render_context_cls, "_ecsd_gl_context_patched", False):
+        return
+
+    for method_name in ("render", "read_pixels", "update_offscreen_size",
+                        "_set_mujoco_context_and_buffers"):
+        original = getattr(render_context_cls, method_name, None)
+        if original is None:
+            continue
+
+        @functools.wraps(original)
+        def bound(self, *args, _orig=original, **kwargs):
+            self.gl_ctx.make_current()
+            return _orig(self, *args, **kwargs)
+
+        setattr(render_context_cls, method_name, bound)
+
+    original_del = getattr(render_context_cls, "__del__", None)
+    if original_del is not None:
+
+        @functools.wraps(original_del)
+        def bound_del(self):
+            gl_ctx = getattr(self, "gl_ctx", None)
+            if gl_ctx is not None and getattr(gl_ctx, "_context", True):
+                with contextlib.suppress(Exception):
+                    gl_ctx.make_current()
+            return original_del(self)
+
+        render_context_cls.__del__ = bound_del
+
+    render_context_cls._ecsd_gl_context_patched = True
+
+
 def make_env(bddl_file: str | pathlib.Path, seed: int = 7, horizon: int | None = None):
     """``OffScreenRenderEnv`` for one task file, seeded like the official client.
 
@@ -126,6 +174,7 @@ def make_env(bddl_file: str | pathlib.Path, seed: int = 7, horizon: int | None =
             "PYTHONPATH and LIBERO_CONFIG_PATH name different checkouts; put the one whose files "
             "this run reads first on PYTHONPATH.")
 
+    patch_robosuite_render_context()
     kwargs = {} if horizon is None else {"horizon": horizon}
     env = OffScreenRenderEnv(bddl_file_name=str(bddl_file),
                              camera_heights=ENV_RESOLUTION, camera_widths=ENV_RESOLUTION, **kwargs)
@@ -134,7 +183,8 @@ def make_env(bddl_file: str | pathlib.Path, seed: int = 7, horizon: int | None =
 
 
 def run_episode(env, policy, *, prompt: str, max_steps: int, replan_steps: int = 5,
-                init_state: np.ndarray | None = None, settle: bool = True) -> tuple[bool, int]:
+                init_state: np.ndarray | None = None, settle: bool = True,
+                seed: int | None = SEED) -> tuple[bool, int]:
     """One closed-loop episode: ``(success, steps)``.
 
     ``init_state`` is a flattened MuJoCo state. ``settle`` runs the official 10-step wait after it.
@@ -142,8 +192,11 @@ def run_episode(env, policy, *, prompt: str, max_steps: int, replan_steps: int =
     executed open-loop before the policy is asked again, which is the official behaviour and also
     what the chunk-length caveat in docs/ECSD.md §7 refers to.
     """
-    env.reset()
-    obs = env.set_init_state(init_state) if init_state is not None else env.reset()
+    if seed is not None and hasattr(env, "seed"):
+        env.seed(seed)
+    obs = env.reset()
+    if init_state is not None:
+        obs = env.set_init_state(init_state)
     if settle:
         for _ in range(NUM_STEPS_WAIT):
             obs, _, _, _ = env.step(DUMMY_ACTION)

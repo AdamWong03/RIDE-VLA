@@ -221,7 +221,8 @@ def shard(socket_path: Path, args, units) -> int:
     for unit in workqueue.pending(Path(args.out), units):
         rows = run_unit(tasks_by_suite[unit.suite][unit.start - 1: unit.start - 1 + unit.count],
                         policy, suite=unit.suite, libero_plus=libero_root,
-                        width=args.envs_per_shard, replan_steps=args.replan_steps)
+                        width=args.envs_per_shard, replan_steps=args.replan_steps,
+                        max_steps=getattr(args, "max_steps", 0) or None)
         workqueue.report(Path(args.out), unit, rows)
     with contextlib.suppress(Exception):
         sock.close()
@@ -243,22 +244,51 @@ def connect(socket_path: Path, attempts: int = 600) -> socket.socket:
     raise RuntimeError(f"policy server never appeared at {socket_path}: {last}")
 
 
+def planned_units(args):
+    from ecsd.eval.libero_plus import plan
+
+    wanted = getattr(args, "only_tracks", None) if args.bench == "libero_plus" else None
+    return plan(args.suites, unit=unit_size(args), counts=counts_for(args),
+                tracks=tracks_for(args), wanted=wanted,
+                full_tracks=bool(wanted and not args.per_track))
+
+
 def main(argv: list[str] | None = None) -> int:
-    from ecsd.eval.libero_plus import parse_args, plan, record_protocol, resolve_input_contract
+    from ecsd.eval.libero_plus import parse_args, record_protocol, resolve_input_contract
 
     argv = list(sys.argv[1:] if argv is None else argv)
     role = argv.pop(0) if argv and argv[0] in ("server", "shard", "all") else "all"
     args = parse_args(argv)
-    resolve_input_contract(args)  # the horizon and the state flag come from the checkpoint
     if role == "all" and args.bench == "both":
         return both(args)
     if role == "server":
+        resolve_input_contract(args)
         return Server(build_policy(args), args.shards).run(Path(args.socket))
     if role == "shard":
-        return shard(Path(args.socket), args, plan(args.suites, unit=unit_size(args),
-                                                   counts=counts_for(args), tracks=tracks_for(args)))
+        resolve_input_contract(args)
+        return shard(Path(args.socket), args, planned_units(args))
+
+    units = planned_units(args)
+    out = Path(args.out)
+    if args.progress:
+        print(workqueue.progress(out, units), flush=True)
+        return 0
+    if args.report_only:
+        print(workqueue.summary(workqueue.aggregate(out, args.suites)), flush=True)
+        return 0
+    if args.dry_run:
+        total = sum(unit.count for unit in units)
+        print(f"{args.bench}: {len(units)} unit(s) over {args.gpus} server(s) x {args.shards} shard(s), "
+              f"{total} instances", flush=True)
+        for unit in units[:5]:
+            print(f"  {unit.name}", flush=True)
+        if len(units) > 5:
+            print("  ...", flush=True)
+        print("remaining:", len(workqueue.missing(out, units)), flush=True)
+        return 0
+
+    resolve_input_contract(args)  # the horizon and the state flag come from the checkpoint
     record_protocol(args)
-    units = plan(args.suites, unit=unit_size(args), counts=counts_for(args), tracks=tracks_for(args))
     if not units:
         print("nothing to do: every unit is already reported", flush=True)
         return 0
@@ -300,7 +330,8 @@ def phase_env(args, bench: str) -> dict:
         f"benchmark_root: {inner}\n"
         f"bddl_files: {inner / 'bddl_files'}\n"
         f"init_states: {inner / 'init_files'}\n"
-        f"datasets: {inner / 'datasets'}\n")
+        f"datasets: {inner / 'datasets'}\n"
+        f"assets: {inner / 'assets'}\n")
     return {"LIBERO_CONFIG_PATH": str(config_dir),
             "PYTHONPATH": os.pathsep.join([str(root), os.environ.get("PYTHONPATH", "")]).strip(":")}
 
@@ -357,11 +388,18 @@ def passthrough(args, *, gpus: int = 1, shards: int = 1) -> list[str]:
     # checkpoint itself, and forwarding the orchestrator's resolved copy made every child die on
     # "unrecognized arguments" after those flags stopped existing
     optional = {"--flow-steps": args.flow_steps,
-                "--norm_stats": args.norm_stats, "--max-tasks": args.max_tasks,
-                "--per-track": args.per_track, "--trials": args.trials}
+                "--norm-stats": args.norm_stats, "--max-tasks": args.max_tasks,
+                "--per-track": args.per_track, "--trials": args.trials,
+                "--max-steps": getattr(args, "max_steps", 0)}
     for flag, value in optional.items():
         if value:  # an empty value is not a flag a child can parse
             kept += [flag, str(value)]
+    if getattr(args, "only_tracks", None):
+        kept += ["--only-tracks", *args.only_tracks]
+    for flag, attr in (("--dry-run", "dry_run"), ("--report-only", "report_only"),
+                       ("--progress", "progress")):
+        if getattr(args, attr, False):
+            kept.append(flag)
     if args.libero_plus:
         kept += ["--libero-plus", str(args.libero_plus)]
     if args.libero_home:
@@ -384,11 +422,13 @@ def counts_for(args):
 
 def tracks_for(args):
     """One track name per instance, in task order -- what ``plan(tracks=...)`` cuts units by."""
-    if not args.per_track:
+    if args.bench == "libero":
+        if not args.per_track:
+            return None
+        return {suite: [suite] * counts_for(args)[suite] for suite in args.suites}
+    if not args.per_track and not getattr(args, "only_tracks", None):
         return None
     from ecsd.eval.libero_plus import read_tasks
-    if args.bench == "libero":
-        return {suite: [suite] * counts_for(args)[suite] for suite in args.suites}
     return {suite: [task.track for task in read_tasks(Path(args.libero_plus), suite)]
             for suite in args.suites}
 

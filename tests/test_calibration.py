@@ -28,14 +28,14 @@ def test_calibration_reaches_the_requested_norm_share(monkeypatch, tmp_path):
     assert report["weighted_grad_share"] == pytest.approx(0.15)
     path = tmp_path / "grad_share.json"
     path.write_text(json.dumps(report))
-    args = parse_args(["--init", "base", "--norm-stats", "stats", "--dataset-stats", "stats",
+    args = parse_args(["--init", "base", "--norm-stats", "stats",
                        "--data", "pairs", "--out", "run", "--steps", "10",
                        "--aefd-calibration", str(path)])
     assert args.aefd_weight == report["weight"]
     report["weight"] = 0.638
     path.write_text(json.dumps(report))
     with pytest.raises(SystemExit):
-        parse_args(["--init", "base", "--norm-stats", "stats", "--dataset-stats", "stats",
+        parse_args(["--init", "base", "--norm-stats", "stats",
                     "--data", "pairs", "--out", "run", "--steps", "10",
                     "--aefd-calibration", str(path)])
 

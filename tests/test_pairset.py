@@ -168,12 +168,13 @@ def test_sample_matches_the_interfaces_contract(dataset):
 
 def test_both_branches_are_frame_t_of_the_same_episode(dataset):
     pairs, episodes = dataset
+    assert len(pairs) == len(episodes) * FRAMES
     centre = SIZE // 2
     for index in range(len(pairs)):
         sample = pairs[index]
         meta = sample["meta"]
         stored = episodes[meta["episode"]]
-        assert meta["frame"] + HORIZON <= len(stored.proprio)
+        assert 0 <= meta["frame"] < len(stored.proprio)
         delta = VARIANT_DELTA[(meta["category"], meta["severity"])]
         for plane, camera in enumerate(CAMERAS):
             clean = frame_colour(meta["frame"], camera)
@@ -184,14 +185,27 @@ def test_both_branches_are_frame_t_of_the_same_episode(dataset):
 
 def test_state_and_action_chunk_are_one_chunk_of_that_frame(dataset):
     pairs, episodes = dataset
-    sample = pairs[5]
+    # Interior frame: exact unpadded slice.
+    sample = pairs[1]
     meta = sample["meta"]
     stored = episodes[meta["episode"]]
     frame = meta["frame"]
+    assert frame == 1
     np.testing.assert_allclose(sample["state"], stored.proprio[frame], rtol=0, atol=1e-6)
     np.testing.assert_allclose(
         sample["actions"], SPACE.action(stored.actions[frame:frame + HORIZON]), rtol=0, atol=1e-6
     )
+
+    # Terminal frames: retained instead of dropped, padding past episode end with the final action.
+    for tail_frame in (FRAMES - 2, FRAMES - 1):
+        tail_sample = pairs[tail_frame]
+        tail_meta = tail_sample["meta"]
+        assert tail_meta["frame"] == tail_frame
+        tail_stored = episodes[tail_meta["episode"]]
+        raw_indices = [min(FRAMES - 1, tail_frame + step) for step in range(HORIZON)]
+        expected = SPACE.action(tail_stored.actions[raw_indices])
+        np.testing.assert_allclose(tail_sample["state"], tail_stored.proprio[tail_frame], rtol=0, atol=1e-6)
+        np.testing.assert_allclose(tail_sample["actions"], expected, rtol=0, atol=1e-6)
 
 
 def test_an_identity_variant_makes_both_branches_byte_identical(tmp_path):
@@ -277,11 +291,15 @@ def test_a_cache_without_a_perturbed_branch_is_refused(tmp_path):
         PairedDataset(root, space=SPACE, horizon=HORIZON, seed=0, image_size=SIZE)
 
 
-def test_an_episode_that_cannot_hold_one_action_chunk_is_refused(tmp_path):
+def test_a_short_episode_pads_cleanly_and_nonpositive_horizon_is_refused(tmp_path):
     root = tmp_path / "short"
-    build_cache(root, frames=HORIZON - 1)
-    with pytest.raises(ValueError, match="cannot supply one"):
-        PairedDataset(root, space=SPACE, horizon=HORIZON, seed=0, image_size=SIZE)
+    episodes = build_cache(root, episodes=1, frames=HORIZON - 1)
+    pairs = PairedDataset(root, space=SPACE, horizon=HORIZON, seed=0, image_size=SIZE)
+    assert len(pairs) == HORIZON - 1
+    expected = SPACE.action(episodes[0].actions[[min(HORIZON - 2, i) for i in range(HORIZON)]])
+    np.testing.assert_allclose(pairs[0]["actions"], expected, rtol=0, atol=1e-6)
+    with pytest.raises(ValueError, match="horizon must be >= 1"):
+        PairedDataset(root, space=SPACE, horizon=0, seed=0, image_size=SIZE)
 
 
 def test_a_cache_missing_a_camera_is_refused(tmp_path):

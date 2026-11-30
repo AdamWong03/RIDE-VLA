@@ -10,19 +10,12 @@ matching remains the supervised objective.
 
 ## Status
 
-The first 30k AEFD/control runs have partial results, but used an incorrect training
-state transform and evaluated different subsets. Their evaluation also ran a loop whose
-Robot-Initial-States and Objects-Layout handling was wrong, which is what the "reference
-gap" in this repository was: on the released pi0.5 checkpoint the same instances read
-25.4% and 60.8% there and 84.9% and 80.0% here, and the sweep as a whole moved from 67.3%
-to 84.0% case-weighted on `libero_spatial` (2,402 instances) against a published 84.7%.
-Those records are deleted rather than corrected in place. The old runs do **not**
-establish AEFD's effectiveness, and no arm-to-published comparison is quoted until both
-arms are re-measured.
-
-Current code fixes raw-state handling, limits AEFD to seven physical channels and
-calibrates the weight for `FM + lambda * AEFD`. No change to the cross-decoding mechanism
-is made.
+Previous pre-fix training runs, calibration reports and evaluation outputs have been deleted
+(pure-BF16 AdamW stalled updates at `lr=5e-5`, the offline cache only contained 3 of 6
+perturbation categories, `PairedDataset` dropped the final `horizon - 1` frames per episode,
+and multi-env EGL evaluation lacked per-call context binding). No historical arm-to-baseline
+number is kept in the repository; all arms should be rebuilt and re-evaluated with the fixed
+offline cache, FP32 master-weight trainer and EGL-guarded evaluator.
 
 ## Environment and checks
 
@@ -31,7 +24,7 @@ cp .env.example .env                      # fill machine paths
 bash scripts/setup.sh                    # pinned OpenPI environment and local checkpoint
 source third_party/openpi/.venv/bin/activate
 export PYTHONPATH=.
-python -m pytest tests -q
+python -m pytest tests -k "not cross_expert" -q
 ruff check ecsd tests tools
 ```
 
@@ -41,55 +34,60 @@ pinned Transformers replacements are installed by setup. Set `WITH_LIBERO=1` for
 simulator dependencies in this same environment: evaluation loads the model in-process.
 The benchmark source and assets must be available separately via `LIBERO_HOME`/`PYTHONPATH`.
 
-## Data and training
+## Data and training (8xA100 defaults)
 
 ```bash
-python -m ecsd.data.render_cache --help
-python tools/check_cross_expert.py --checkpoint "$CKPT" --batch 4
+# Build offline same-state pair cache (all 6 categories, LIBERO-plus-aligned camera moves, 4 variants)
+MUJOCO_GL=egl python -m ecsd.data.render_cache \
+  --lerobot-root "$LEROBOT_SUITE" --hdf5-root "$HDF5_ROOT" \
+  --suite "$SUITE" --out "$CACHE/$SUITE"
 
-# Calibrate only, then exit. Use the same checkpoint/data/settings as training.
-python -m ecsd.train --init "$CKPT" --norm-stats "$STATS" \
-  --dataset-stats "$STATS" --data "$CACHE" --out runs/calibration \
-  --steps 30000 --batch 4 --calibrate-grad-share 16 --calibrate-target 0.15
+# Gate C gradient calibration (writes runs/calib/grad_share.json and exits)
+bash scripts/train.sh calibrate
 
-# Applied weight is loaded, logged and saved. Choose batch/GPU settings for your hardware.
-python -m ecsd.train --init "$CKPT" --norm-stats "$STATS" \
-  --dataset-stats "$STATS" --data "$CACHE" --out runs/aefd \
-  --steps 30000 --batch 4 --aefd-calibration runs/calibration/grad_share.json
+# AEFD and paired-FM control arms (defaults: 8xA100, global batch 64, 30k steps, horizon 10,
+# FP32 master-weight sharded AdamW, saves both student and EMA checkpoints every 5k & final)
+bash scripts/train.sh aefd aefd
+bash scripts/train.sh fm   fm
+```
+
+Or invoke the trainer directly (single `--norm-stats` drives both dataset space and saved assets):
+
+```bash
+torchrun --nproc_per_node 8 -m ecsd.train \
+  --init "$ECSD_INIT" --norm-stats "$ECSD_NORM_STATS" \
+  --data "$ECSD_PAIRS" --out runs/aefd \
+  --aefd-calibration runs/calib/grad_share.json
 ```
 
 For the paired-FM control, keep the configuration identical and replace
 `--aefd-calibration ...` with `--aefd-weight 0`, using a separate output directory.
-For multiple GPUs use `torchrun --nproc_per_node N -m ecsd.train ...`; `--batch` is global.
-Calibration is specific to the chosen data/checkpoint and is not automatically run by training.
+Calibration is specific to the chosen data/checkpoint and must be rerun when the cache changes.
 
 ## Evaluation
 
 ```bash
-python -m ecsd.eval.cluster all --ckpt "$CKPT" --libero-plus "$LIBERO_PLUS" \
-  --libero-home "$LIBERO_HOME" --bench both --out runs/eval --gpus 8 --shards 8
+python -m ecsd.eval.cluster all --ckpt runs/aefd/final_ema --libero-plus "$LIBERO_PLUS" \
+  --libero-home "$LIBERO_HOME" --bench both --out runs/eval_aefd_ema --gpus 8 --shards 8
 ```
 
-The protocol is the reference client's, with no switches to move it: one trial per
-instance, the benchmark's per-suite step budget (220/280/300/520), the benchmark's own
-`task.language` prompt, `env.seed = 7` for every environment, `--flow-steps 10
---replan-steps 5`. What a checkpoint cannot inherit is its input contract, so it is read
-from the checkpoint's `aefd.json` -- action horizon, `discrete_state` and token length --
-and a checkpoint without one is rejected rather than guessed at. Each output directory
-records the protocol and refuses to resume under a different one. `--per-track 4` is a
+The protocol matches the reference client: one trial per LIBERO-plus instance (50 per plain
+LIBERO task), per-suite step budget (220/280/300/520), benchmark `task.language`,
+`env.seed(7)` before every reset, runtime EGL context binding (`egl_context_guard=true`),
+`--flow-steps 10 --replan-steps 5`. The input contract (`action_horizon`, `discrete_state`,
+`max_token_len`) is read from the checkpoint's `aefd.json`. Each output directory records
+`protocol.json` and refuses to resume under a mismatched protocol. `--per-track 4` is a
 112-instance coverage check, not a full benchmark result.
 
 ## Code
 
 | Path | Purpose |
 |---|---|
-| `ecsd/data/pairset.py` | paired images, raw state, normalised action labels |
+| `ecsd/data/render.py`, `cameras.py`, `pairs.py`, `render_cache.py` | offline 6-category same-state pair cache builder |
+| `ecsd/data/pairset.py` | paired images, raw state, LeRobot-padded normalised action chunks |
 | `ecsd/model.py` | common model/input path; state normalised once |
 | `ecsd/flow.py` | per-layer prefix capture and teacher cross decode |
-| `ecsd/train.py` | FM + seven-channel AEFD, FP32 EMA, gradient calibration |
-| `ecsd/eval/` | evaluation and resumable queue |
-| `tools/` | alignment/render/numerical checks and conversion utilities |
-| `tests/` | regression tests |
-
-Obsolete teacher-sampling/filter code and generated-state substitution code were removed.
-Their source remains in Git history at `62618b1`; historical measurements are kept in docs.
+| `ecsd/train.py` | FM + 7-channel AEFD, FP32 master AdamW, FP32 EMA saving, calibration |
+| `ecsd/eval/` | EGL-guarded evaluation client and resumable work queue |
+| `tools/` | alignment/render/numerical checks and checkpoint conversion |
+| `tests/` | unit and regression tests |

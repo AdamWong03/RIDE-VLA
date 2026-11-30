@@ -32,7 +32,7 @@ STATS = "/nfs/ofs-llm-ssd/models/openpi/pi05_libero_jax2pt/assets/physical-intel
 
 def observation(rows: int, device: str):
     space = DatasetSpace.from_statistics(STATS)
-    dataset = PairedDataset(CACHE, space=space, horizon=8, seed=0)
+    dataset = PairedDataset(CACHE, space=space, horizon=10, seed=0)
     samples = [dataset[index] for index in range(rows)]
     batch = {"images_perturbed": np.stack([sample["images_clean"] for sample in samples]),
              "images_clean": np.stack([sample["images_clean"] for sample in samples]),

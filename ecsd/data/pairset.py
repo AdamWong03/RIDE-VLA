@@ -118,6 +118,23 @@ def cameras(images: Mapping[str, FrameSource], frame: int, size: int) -> np.ndar
     return np.stack(planes)
 
 
+def action_chunk(actions: np.ndarray, frame: int, horizon: int) -> np.ndarray:
+    """``(horizon, A)`` starting at ``frame``, repeating the last action past episode end.
+
+    Matches LeRobot's ``LeRobotDataset._get_query_indices`` (``min(ep_end - 1, idx + delta)``),
+    so terminal task-completion frames are kept instead of dropping the last ``horizon - 1``
+    frames of every episode.
+    """
+    if horizon < 1:
+        raise ValueError(f"horizon must be >= 1, got {horizon}")
+    end = frame + horizon
+    if end <= len(actions):
+        return actions[frame:end]
+    tail = actions[frame:]
+    pad = np.repeat(actions[-1:], end - len(actions), axis=0)
+    return np.concatenate([tail, pad], axis=0)
+
+
 class PairedDataset:
     """``(frame, variant)`` pairs over a cache built by `ecsd.data.render_cache`.
 
@@ -139,7 +156,7 @@ class PairedDataset:
         root: str | Path,
         *,
         space: DatasetSpace,
-        horizon: int = 8,
+        horizon: int = 10,
         seed: int = 0,
         image_size: int = FRAME_SIDE,
         max_resident: int = 512,
@@ -152,18 +169,16 @@ class PairedDataset:
 
     # -- index -------------------------------------------------------------
     def install(self, paths: list[Path], headers: list[EpisodeHeader], seed: int) -> None:
+        if self.horizon < 1:
+            raise ValueError(f"horizon must be >= 1, got {self.horizon}")
         self.paths = paths
         self.headers = headers
         self.seed = seed
         self.entries: list[tuple[int, int]] = []
         for position, header in enumerate(headers):
-            starts = header.frames - self.horizon + 1
-            if starts < 1:
-                raise ValueError(
-                    f"{header.path.name}: {header.frames} frames cannot supply one "
-                    f"{self.horizon}-action chunk (rebuild with a smaller --horizon)"
-                )
-            self.entries.extend((position, frame) for frame in range(starts))
+            if header.frames < 1:
+                raise ValueError(f"{header.path.name}: {header.frames} frames")
+            self.entries.extend((position, frame) for frame in range(header.frames))
         # A stream, not a per-index seed: a loader that revisits the same order next epoch must
         # still get a different variant per access. Give every worker its own ``seed``.
         self.rng = np.random.default_rng(seed)
@@ -185,7 +200,7 @@ class PairedDataset:
             "images_perturbed": cameras(variant["images"], frame, self.image_size),
             "state": np.asarray(episode.proprio[frame], dtype=np.float32),
             "actions": np.asarray(
-                self.space.action(episode.actions[frame:frame + self.horizon]), dtype=np.float32
+                self.space.action(action_chunk(episode.actions, frame, self.horizon)), dtype=np.float32
             ),
             "prompt": episode.task,
             "meta": {

@@ -2,8 +2,8 @@
 
 Method: docs/ECSD.md §1 (the objective), §4 (budget), §6 (interfaces), §8 (Gate C).
 
-    PYTHONPATH=$ECSD_REPO torchrun --nproc_per_node 8 train.py --init CKPT/ --norm-stats ASSETS/ \
-        --data CACHE/ --dataset-stats dataset_statistics.json --out RUN/ --steps 30000
+    PYTHONPATH=$ECSD_REPO torchrun --nproc_per_node 8 -m ecsd.train --init CKPT/ \
+        --norm-stats norm_stats.json --data CACHE/ --out RUN/
 
 One step, one flow state per row and three decodes of it:
 
@@ -81,15 +81,14 @@ EMA_STEPS = 5000
 def parse_args(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--init", required=True, help="PyTorch checkpoint directory (model.safetensors)")
-    p.add_argument("--norm-stats", required=True, help="norm_stats.json or its directory")
+    p.add_argument("--norm-stats", required=True,
+                   help="norm_stats.json (or its directory), used for state/action normalisation and checkpoint assets")
     p.add_argument("--data", required=True, help="episode cache with the same-state render variants")
-    p.add_argument("--dataset-stats", required=True,
-                   help="dataset_statistics.json: the q99/gripper block the chunks are normalised with")
     p.add_argument("--out", required=True)
-    p.add_argument("--steps", type=int, default=0,
-                   help="optimizer steps; not needed by --calibrate-grad-share, which runs its own")
-    p.add_argument("--batch", type=int, default=32,
-                   help="global batch of one micro-batch; the effective batch is --batch x --accum")
+    p.add_argument("--steps", type=int, default=30_000,
+                   help="optimizer steps (ignored by --calibrate-grad-share)")
+    p.add_argument("--batch", type=int, default=64,
+                   help="global batch of one micro-batch (8 rows/rank on 8xA100); effective batch is --batch x --accum")
     p.add_argument("--accum", type=int, default=1,
                    help="micro-batches accumulated per optimizer step. Memory is set by --batch, "
                         "the budget and the schedule are set by --batch x --accum, so a run that "
@@ -116,7 +115,8 @@ def parse_args(argv=None):
     p.add_argument("--workers", type=int, default=6)
     p.add_argument("--seed", type=int, default=42)
     p.add_argument("--log-every", type=int, default=20)
-    p.add_argument("--save-every", type=int, default=0, help="0: only the final checkpoint")
+    p.add_argument("--save-every", type=int, default=5000,
+                   help="save student and EMA checkpoints every N steps (0: final only)")
     # performance knobs (§4.4): compile once, keep the graph's shape set constant
     p.add_argument("--compile", action=argparse.BooleanOptionalAction, default=True,
                    help="torch.compile the student and the teacher's trunk: one graph each, compiled once")
@@ -449,10 +449,158 @@ def ddp(module, static_graph: bool, kwargs):
         broadcast_buffers=False, **kwargs)
 
 
-def adamw(model: nn.Module, args) -> torch.optim.AdamW:
-    """openpi's optimiser; ``fused`` runs the same update in one kernel per parameter (§4.4)."""
-    return torch.optim.AdamW(model.parameters(), lr=args.lr, betas=(0.9, 0.95), eps=1e-8,
-                             weight_decay=1e-10, fused=True)
+@torch.no_grad()
+def clip_grad_norm_fp32(parameters, max_norm: float) -> float:
+    """Global L2 gradient clipping with FP32 norm reduction (safe for bf16 gradients)."""
+    grads = [p.grad for p in parameters if p.grad is not None]
+    if not grads:
+        return 0.0
+    norms = [torch.linalg.vector_norm(g.detach(), dtype=torch.float32) for g in grads]
+    total_norm = float(torch.linalg.vector_norm(torch.stack(norms), dtype=torch.float32))
+    clip_coef = float(max_norm) / (total_norm + 1e-6)
+    if math.isfinite(clip_coef) and clip_coef < 1.0:
+        torch._foreach_mul_(grads, clip_coef)
+    return total_norm
+
+
+def _partition_parameters(parameters: list[nn.Parameter], world: int) -> list[int]:
+    """Deterministic greedy bin-packing of parameters across ``world`` ranks by element count."""
+    if world <= 1:
+        return [0] * len(parameters)
+    loads = [0] * world
+    owners = [0] * len(parameters)
+    for idx in sorted(range(len(parameters)), key=lambda i: (-parameters[i].numel(), i)):
+        rank = min(range(world), key=lambda r: (loads[r], r))
+        owners[idx] = rank
+        loads[rank] += parameters[idx].numel()
+    return owners
+
+
+class MasterWeightAdamW:
+    """FP32 master-weight AdamW for BF16 models, with ZeRO-1 sharding across DDP ranks.
+
+    Pure-BF16 AdamW stalls at OpenPI's learning rate (5e-5): for any weight with ``|w| >= 0.013``,
+    half a BF16 ULP is ``>= 5e-5``, so updates round back to zero every step. Keeping FP32 master
+    weights and FP32 AdamW moments accumulates every update exactly, then casts back to BF16 for
+    forward/backward.
+
+    Under distributed data parallel (``world > 1``), each rank owns ~1/world of the FP32 master
+    weights and optimizer states, steps its shard in FP32, casts back to BF16, and broadcasts the
+    updated BF16 parameters to peers -- keeping per-rank optimizer VRAM low on multi-GPU nodes.
+    """
+
+    def __init__(
+        self,
+        parameters,
+        *,
+        lr: float,
+        betas: tuple[float, float] = (0.9, 0.95),
+        eps: float = 1e-8,
+        weight_decay: float = 1e-10,
+        fused: bool | None = None,
+        shard: bool = True,
+    ) -> None:
+        seen: set[int] = set()
+        params: list[nn.Parameter] = []
+        for parameter in parameters:
+            if parameter.requires_grad and id(parameter) not in seen:
+                seen.add(id(parameter))
+                params.append(parameter)
+        self._params = params
+        distributed = shard and dist.is_initialized() and dist.get_world_size() > 1
+        self._world = dist.get_world_size() if distributed else 1
+        self._rank = dist.get_rank() if distributed else 0
+        self._owners = _partition_parameters(params, self._world)
+        self._owned_indices = [i for i, owner in enumerate(self._owners) if owner == self._rank]
+        self._masters = [
+            nn.Parameter(params[i].detach().to(dtype=torch.float32, copy=True))
+            for i in self._owned_indices
+        ]
+        if fused is None:
+            fused = bool(self._masters) and all(master.is_cuda for master in self._masters)
+        self._optim: torch.optim.AdamW | None = (
+            torch.optim.AdamW(
+                self._masters,
+                lr=lr,
+                betas=betas,
+                eps=eps,
+                weight_decay=weight_decay,
+                fused=fused,
+            )
+            if self._masters
+            else None
+        )
+        self._fallback_groups: list[dict] = (
+            []
+            if self._optim is not None
+            else [{"lr": lr, "betas": betas, "eps": eps, "weight_decay": weight_decay}]
+        )
+
+    @property
+    def param_groups(self) -> list[dict]:
+        return self._optim.param_groups if self._optim is not None else self._fallback_groups
+
+    @torch.no_grad()
+    def step(self) -> None:
+        updated_owned: list[tuple[nn.Parameter, nn.Parameter]] = []
+        if self._optim is not None:
+            for idx, master in zip(self._owned_indices, self._masters, strict=True):
+                grad = self._params[idx].grad
+                if grad is None:
+                    master.grad = None
+                else:
+                    master.grad = grad.detach().to(dtype=torch.float32)
+                    updated_owned.append((self._params[idx], master))
+            if updated_owned:
+                self._optim.step()
+                self._optim.zero_grad(set_to_none=True)
+                for param, master in updated_owned:
+                    param.data.copy_(master.data)
+        if self._world > 1:
+            handles = []
+            for idx, param in enumerate(self._params):
+                if param.grad is None:
+                    continue
+                handles.append(dist.broadcast(param.data, src=self._owners[idx], async_op=True))
+                if len(handles) >= 32:
+                    for handle in handles:
+                        handle.wait()
+                    handles.clear()
+            for handle in handles:
+                handle.wait()
+
+    def zero_grad(self, set_to_none: bool = True) -> None:
+        if self._optim is not None:
+            self._optim.zero_grad(set_to_none=set_to_none)
+        for param in self._params:
+            if param.grad is not None:
+                if set_to_none:
+                    param.grad = None
+                else:
+                    param.grad.zero_()
+
+    def state_dict(self) -> dict:
+        return {
+            "rank": self._rank,
+            "world": self._world,
+            "owned_indices": list(self._owned_indices),
+            "masters": [master.detach().cpu() for master in self._masters],
+            "optim": self._optim.state_dict() if self._optim is not None else None,
+        }
+
+    def load_state_dict(self, state: dict) -> None:
+        if state.get("owned_indices") != self._owned_indices:
+            raise ValueError("MasterWeightAdamW state_dict partition mismatch")
+        for master, saved in zip(self._masters, state["masters"], strict=True):
+            master.data.copy_(saved.to(device=master.device, dtype=torch.float32))
+        if self._optim is not None and state["optim"] is not None:
+            self._optim.load_state_dict(state["optim"])
+
+
+def adamw(model: nn.Module, args) -> MasterWeightAdamW:
+    """openpi's AdamW over FP32 master weights, sharded across DDP ranks when distributed."""
+    return MasterWeightAdamW(model.parameters(), lr=args.lr, betas=(0.9, 0.95), eps=1e-8,
+                             weight_decay=1e-10)
 
 
 def lr_at(step: int, args) -> float:
@@ -493,6 +641,12 @@ def save(model: PI0Pytorch, out: Path, name: str, norm_stats, meta: dict) -> Pat
     return final
 
 
+def save_ema(ema: EmaTeacher, out: Path, name: str, norm_stats, meta: dict) -> Path:
+    """Save the EMA teacher as an evaluable openpi PyTorch checkpoint."""
+    ema.copy_to_model()
+    return save(ema.model, out, name, norm_stats, meta | {"weights": "ema"})
+
+
 # ----------------------------------------------------------------------------- main
 
 def main(argv=None) -> int:
@@ -515,7 +669,7 @@ def main(argv=None) -> int:
     # data pipeline reads it off the config instead of defaulting on its own
     inputs = Inputs(norm_stats=norm_stats, action_dim=config.action_dim, max_token_len=config.max_token_len,
                     discrete_state=bool(config.discrete_state_input))
-    space = DatasetSpace.from_statistics(args.dataset_stats)
+    space = DatasetSpace.from_statistics(args.norm_stats)
     space.validate_norm_stats(norm_stats)
     dataset = PairedDataset(args.data, space=space, horizon=args.action_horizon, seed=args.seed)
     if args.batch % world:
@@ -554,7 +708,8 @@ def main(argv=None) -> int:
         # 0.88 s step on 8xA100. Its decode stays eager (it carries a key/value cache).
         teacher_net = torch.compile(teacher_net, mode="default", dynamic=False)
     optim = adamw(student, args)
-    meta = {"objective": "aefd", "aefd_channels": ACTION_DIM_REAL, "init": args.init, "args": vars(args),
+    meta = {"objective": "aefd", "aefd_channels": ACTION_DIM_REAL, "init": args.init,
+            "optimizer_precision": "fp32_master", "args": vars(args),
             "input_contract": {"discrete_state": bool(inputs.discrete_state),
                                "state": "raw_simulator", "state_normalization": "inputs_quantile_once",
                                "action_horizon": config.action_horizon,
@@ -608,7 +763,7 @@ def main(argv=None) -> int:
             aefd_sum = scaled.aefd_row if aefd_sum is None else aefd_sum + scaled.aefd_row
             last = terms
         loss = total_row_loss(demo_sum, aefd_sum, weight).mean()
-        clip_norm = torch.nn.utils.clip_grad_norm_(student.parameters(), max_norm=args.clip)
+        clip_norm = clip_grad_norm_fp32(student.parameters(), max_norm=args.clip)
         optim.step()
         optim.zero_grad(set_to_none=True)
         ema.update(student, decay)  # one update per completed optimizer step, never per microbatch
@@ -633,10 +788,13 @@ def main(argv=None) -> int:
                 metrics_file.flush()
                 history, started = [], time.time()
             if args.save_every and (step + 1) % args.save_every == 0 and step + 1 < args.steps:
-                save(student, out, f"step_{step + 1}", norm_stats, meta | {"step": step + 1})
+                save(student, out, f"step_{step + 1}", norm_stats,
+                     meta | {"step": step + 1, "weights": "student"})
+                save_ema(ema, out, f"step_{step + 1}_ema", norm_stats, meta | {"step": step + 1})
     if is_main:
-        path = save(student, out, "final", norm_stats, meta | {"step": args.steps})
-        log.info("saved %s", path)
+        path = save(student, out, "final", norm_stats, meta | {"step": args.steps, "weights": "student"})
+        ema_path = save_ema(ema, out, "final_ema", norm_stats, meta | {"step": args.steps})
+        log.info("saved %s and %s", path, ema_path)
     if dist.is_initialized():
         dist.barrier()
         dist.destroy_process_group()

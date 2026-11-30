@@ -62,14 +62,8 @@ def units(suite: str, tasks: int, size: int = DEFAULT_UNIT) -> list[Unit]:
     return [Unit(suite, start, min(size, tasks - start + 1)) for start in range(1, tasks + 1, size)]
 
 
-def units_by_track(suite: str, tracks: Sequence[str], size: int) -> list[Unit]:
-    """One unit per contiguous run of ``size`` instances inside each track.
-
-    LIBERO-plus orders ``task_classification.json`` by track, so the first ``size`` instances of a
-    track are a contiguous range and a unit can name them as ``from<start>_<count>``. A track that
-    were interleaved would make that name a lie, so it is an error rather than a range that silently
-    spills into the next track.
-    """
+def _track_runs(suite: str, tracks: Sequence[str],
+                wanted: Sequence[str] | None = None) -> list[tuple[str, int, int]]:
     runs: list[tuple[str, int, int]] = []
     for index, track in enumerate(tracks, start=1):
         if runs and runs[-1][0] == track and runs[-1][1] + runs[-1][2] == index:
@@ -79,7 +73,40 @@ def units_by_track(suite: str, tracks: Sequence[str], size: int) -> list[Unit]:
             runs.append((track, index, 1))
     if len(runs) != len({name for name, _, _ in runs}):
         raise ValueError(f"suite {suite}: a track is not contiguous, --per-track cannot cut it")
+    if wanted is not None:
+        available = [name for name, _, _ in runs]
+        unknown = sorted(set(wanted) - set(available))
+        if unknown:
+            raise ValueError(f"suite {suite}: unknown track(s) {unknown}; available: {available}")
+        runs = [run for run in runs if run[0] in wanted]
+    return runs
+
+
+def units_by_track(suite: str, tracks: Sequence[str], size: int,
+                   wanted: Sequence[str] | None = None) -> list[Unit]:
+    """One unit per contiguous run of ``size`` instances inside each track.
+
+    LIBERO-plus orders ``task_classification.json`` by track, so the first ``size`` instances of a
+    track are a contiguous range and a unit can name them as ``from<start>_<count>``. A track that
+    were interleaved would make that name a lie, so it is an error rather than a range that silently
+    spills into the next track.
+    """
+    if size <= 0:
+        raise ValueError(f"unit size must be positive, got {size}")
+    runs = _track_runs(suite, tracks, wanted=wanted)
     return [Unit(suite, start, min(size, count)) for _, start, count in runs]
+
+
+def units_for_tracks(suite: str, tracks: Sequence[str], size: int = DEFAULT_UNIT,
+                     wanted: Sequence[str] | None = None) -> list[Unit]:
+    """Cut every instance of the selected contiguous track(s) into units of at most ``size``."""
+    if size <= 0:
+        raise ValueError(f"unit size must be positive, got {size}")
+    result: list[Unit] = []
+    for _, start, count in _track_runs(suite, tracks, wanted=wanted):
+        for offset in range(0, count, size):
+            result.append(Unit(suite, start + offset, min(size, count - offset)))
+    return result
 
 
 def holder_is_alive(path: Path) -> bool:

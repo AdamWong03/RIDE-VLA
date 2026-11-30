@@ -163,6 +163,55 @@ def tokens(text: str) -> set[str]:
     return {word.strip(".,;:!?\"'()").lower() for word in str(text).split()}
 
 
+def apply_appearance_ops(images: Sequence[Image.Image], ops: Mapping[str, float]) -> list[Image.Image]:
+    """Apply a sampled appearance spec to ``images`` (reusable across frames of one variant)."""
+    out = []
+    for original in images:
+        img = original.convert("RGB")
+        for op, value in ops.items():
+            factor = float(value)
+            if op == "brightness":
+                img = ImageEnhance.Brightness(img).enhance(factor)
+            elif op == "contrast":
+                img = ImageEnhance.Contrast(img).enhance(factor)
+            elif op == "saturation":
+                img = ImageEnhance.Color(img).enhance(factor)
+            elif op == "gamma":
+                img = gamma_adjust(img, factor)
+            else:
+                raise ValueError(f"unknown appearance op: {op}")
+        out.append(img)
+    return out
+
+
+def apply_sensor_ops(
+    images: Sequence[Image.Image],
+    ops: Mapping[str, float | int],
+    rng: np.random.Generator,
+) -> list[Image.Image]:
+    """Apply a sampled sensor spec to ``images`` (fresh Gaussian noise per frame)."""
+    out = []
+    for original in images:
+        img = original.convert("RGB")
+        for op, value in ops.items():
+            if op == "gaussian_noise":
+                arr = np.asarray(img, dtype=np.float32) / 255.0
+                noise = rng.normal(0.0, float(value), size=arr.shape)
+                img = Image.fromarray(np.uint8(np.clip(np.rint((arr + noise) * 255.0), 0, 255)), "RGB")
+            elif op == "gaussian_blur":
+                img = img.filter(ImageFilter.GaussianBlur(radius=float(value)))
+            elif op == "jpeg":
+                buf = io.BytesIO()
+                img.save(buf, format="JPEG", quality=int(value))
+                buf.seek(0)
+                with Image.open(buf) as decoded:
+                    img = decoded.convert("RGB")
+            else:
+                raise ValueError(f"unknown sensor op: {op}")
+        out.append(img)
+    return out
+
+
 class PairedPerturbationSampler:
     """Draws the perturbation for one sample and counts what was really built.
 
@@ -257,48 +306,30 @@ class PairedPerturbationSampler:
         if colour_critical:
             options.remove("saturation")
         n_ops = int(self.rng.integers(1, min(int(self.cfg["appearance"]["max_ops"]), len(options)) + 1))
-        ops = list(self.rng.choice(options, n_ops, replace=False))
+        ops = [str(op) for op in self.rng.choice(options, n_ops, replace=False)]
         values = {
             op: signed_magnitude(self.rng, self.cfg["appearance"][op][actual], floor) for op in ops
         }
-        out = []
-        for original in images:
-            img = original.convert("RGB")
-            for op, value in values.items():
-                if op == "brightness":
-                    img = ImageEnhance.Brightness(img).enhance(value)
-                elif op == "contrast":
-                    img = ImageEnhance.Contrast(img).enhance(value)
-                elif op == "saturation":
-                    img = ImageEnhance.Color(img).enhance(value)
-                else:
-                    img = gamma_adjust(img, value)
-            out.append(img)
+        out = apply_appearance_ops(images, values)
         return out, {"ops": values, "color_protected": colour_critical, "effective_severity": actual}
 
     def sensor(self, images: list[Image.Image], severity: str):
         cfg = self.cfg["sensor"]
         op = choose(self.rng, cfg["type_probs"])
-        value = uniform(self.rng, cfg[op][severity])
+        value: float | int = uniform(self.rng, cfg[op][severity])
         if op == "jpeg":
             value = round(value)
-        out = []
-        for original in images:
-            img = original.convert("RGB")
-            if op == "gaussian_noise":
-                arr = np.asarray(img, dtype=np.float32) / 255.0
-                noise = self.rng.normal(0.0, value, size=arr.shape)
-                img = Image.fromarray(np.uint8(np.clip(np.rint((arr + noise) * 255.0), 0, 255)), "RGB")
-            elif op == "gaussian_blur":
-                img = img.filter(ImageFilter.GaussianBlur(radius=value))
-            else:
-                buf = io.BytesIO()
-                img.save(buf, format="JPEG", quality=value)
-                buf.seek(0)
-                with Image.open(buf) as decoded:
-                    img = decoded.convert("RGB")
-            out.append(img)
+        out = apply_sensor_ops(images, {op: value}, self.rng)
         return out, {"ops": {op: value}, "effective_severity": severity}
+
+    def apply_image_ops(self, images: Sequence[Image.Image], example: PairedExample) -> list[Image.Image]:
+        """Apply the image-domain portion of a sampled ``PairedExample`` to ``images``."""
+        ops = example.detail.get("ops") or {}
+        if "sensor" in example.applied:
+            return apply_sensor_ops(images, ops, self.rng)
+        if "appearance" in example.applied:
+            return apply_appearance_ops(images, ops)
+        return [img.convert("RGB") for img in images]
 
     # -- one draw ----------------------------------------------------------
     def sample(
@@ -339,14 +370,16 @@ class PairedPerturbationSampler:
                 out, detail = self.sensor(list(images), severity)
             else:
                 out, detail = self.appearance(list(images), instruction, severity)
-            self.note_effective(images, out)
+            if images:
+                self.note_effective(images, out)
             return PairedExample(category="combined", severity=severity,
                                  applied=(render_name, image_op), render=request,
                                  images=out, detail=detail)
 
         out, detail = (self.sensor(list(images), severity) if category == "sensor"
                        else self.appearance(list(images), instruction, severity))
-        self.note_effective(images, out)
+        if images:
+            self.note_effective(images, out)
         return PairedExample(category=category, severity=severity, applied=(category,),
                              images=out, detail=detail)
 

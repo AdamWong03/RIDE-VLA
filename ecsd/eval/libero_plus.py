@@ -116,18 +116,23 @@ def standard_tasks(libero_home: Path, suite: str, trials: int) -> list[Task]:
 
 
 def plan(suites: list[str], *, unit: int, counts: dict[str, int],
-         tracks: dict[str, list[str]] | None = None) -> list[queue.Unit]:
-    """The work list: every instance, or the first ``unit`` of each track when ``tracks`` is given.
+         tracks: dict[str, list[str]] | None = None,
+         wanted: list[str] | None = None,
+         full_tracks: bool = False) -> list[queue.Unit]:
+    """The work list: every instance, a track subset, or the first ``unit`` of each track.
 
     ``--per-track N`` is the cheap way to touch every code path -- seven tracks times four suites in
     a couple of minutes instead of the full 10030 -- without pretending it is a headline number.
+    When ``full_tracks`` is true, every instance of each selected track is cut into ``unit`` chunks.
     """
     units: list[queue.Unit] = []
     for suite in suites:
         if tracks is None:
             units.extend(queue.units(suite, counts[suite], size=unit))
+        elif full_tracks:
+            units.extend(queue.units_for_tracks(suite, tracks[suite], size=unit, wanted=wanted))
         else:
-            units.extend(queue.units_by_track(suite, tracks[suite], size=unit))
+            units.extend(queue.units_by_track(suite, tracks[suite], size=unit, wanted=wanted))
     return units
 
 
@@ -203,7 +208,8 @@ def run_unit(tasks: list[Task], policy, *, suite: str, libero_plus: Path,
                 actors.append(actors_module.Actor(
                     env=env, prompt=task.instruction,
                     max_steps=budget,
-                    init_state=state))
+                    init_state=state,
+                    seed=SEED))
             results = (run_pool(actors, policy) if replan_steps is None
                        else run_pool(actors, policy, replan_steps=replan_steps))
         finally:
@@ -245,7 +251,8 @@ def worker(gpu: int, args: argparse.Namespace, units: list[queue.Unit]) -> int:
         tasks = tasks_by_suite[unit.suite][unit.start - 1: unit.start - 1 + unit.count]
         queue.report(Path(args.out), unit,
                      run_unit(tasks, policy, suite=unit.suite, libero_plus=Path(args.libero_plus),
-                              width=args.envs_per_shard, replan_steps=args.replan_steps))
+                              width=args.envs_per_shard, replan_steps=args.replan_steps,
+                              max_steps=getattr(args, "max_steps", 0) or None))
     return 0
 
 
@@ -335,6 +342,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                         help="plain LIBERO: start states per task (published protocol uses 50)")
     parser.add_argument("--per-track", type=int, default=None,
                         help="first N instances of every track, to touch each code path cheaply")
+    parser.add_argument("--only-tracks", nargs="+", default=None, metavar="TRACK",
+                        help="restrict to these perturbation tracks; works with --per-track N "
+                             "(first N per track) or without it (every instance of each track)")
+    parser.add_argument("--max-steps", type=int, default=0,
+                        help="per-episode step cap override; 0 keeps the benchmark's own per-suite "
+                             "table (220/280/300/520)")
     parser.add_argument("--unit", type=int, default=queue.DEFAULT_UNIT, help="instances per unit")
     parser.add_argument("--replan-steps", type=int, default=5,
                         help="actions executed open-loop before re-querying; 0 = the model's whole "
@@ -408,6 +421,7 @@ def record_protocol(args) -> None:
     ckpt = Path(args.ckpt).resolve()
     weights = ckpt / "model.safetensors"
     norm_path = Path(args.norm_stats or checkpoint_stats(ckpt)).resolve()
+    step_budget = args.max_steps if getattr(args, "max_steps", 0) else libero_env.STEP_BUDGET
     protocol = {key: getattr(args, key) for key in PROTOCOL_KEYS}
     protocol.update({"checkpoint": recorded_path(ckpt), "weights_bytes": weights.stat().st_size,
                      "weights_mtime_ns": weights.stat().st_mtime_ns,
@@ -415,8 +429,9 @@ def record_protocol(args) -> None:
                      "libero_plus": recorded_path(args.libero_plus), "seed": SEED,
                      "state_contract": "raw_simulator_then_inputs_quantile_once",
                      "image_size": libero_env.RESIZE, "settle_steps": libero_env.NUM_STEPS_WAIT,
-                     "max_steps": libero_env.STEP_BUDGET,
+                     "max_steps": step_budget,
                      "prompt": "benchmark_task_language", "env_seed": SEED,
+                     "egl_context_guard": True,
                      "stack": libero_env.FROZEN_STACK})
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
@@ -437,10 +452,11 @@ def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     out = Path(args.out)
     counts = {suite: (args.max_tasks or INSTANCES[suite]) for suite in args.suites}
-    if args.per_track:
+    if args.per_track or args.only_tracks:
         tracks = {suite: [task.track for task in read_tasks(Path(args.libero_plus), suite)]
                   for suite in args.suites}
-        units = plan(args.suites, unit=args.per_track, counts=counts, tracks=tracks)
+        units = plan(args.suites, unit=args.per_track or args.unit, counts=counts, tracks=tracks,
+                     wanted=args.only_tracks, full_tracks=not args.per_track)
     else:
         units = plan(args.suites, unit=args.unit, counts=counts)
 
@@ -452,7 +468,8 @@ def main(argv: list[str] | None = None) -> int:
         print(queue.summary(queue.aggregate(out, args.suites)))
         return 0
     if args.dry_run:
-        print(f"{len(units)} unit(s) over {args.gpus} worker(s), {sum(counts.values())} instances")
+        total = sum(unit.count for unit in units)
+        print(f"{len(units)} unit(s) over {args.gpus} worker(s), {total} instances")
         for unit in units[:5]:
             print(f"  {unit.name}")
         print("  ..." if len(units) > 5 else "")

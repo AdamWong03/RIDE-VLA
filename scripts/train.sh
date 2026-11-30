@@ -16,9 +16,7 @@
 # cache and a statistics file are properties of a disk:
 #
 #   ECSD_INIT        PyTorch checkpoint directory holding model.safetensors   (required)
-#   ECSD_NORM_STATS  LIBERO quantile statistics, both --norm-stats and        (required)
-#                    --dataset-stats: §4.1.2 forbids two conversions of the
-#                    same dataset, and `space.validate_norm_stats` enforces it
+#   ECSD_NORM_STATS  LIBERO quantile norm_stats.json                          (required)
 #   ECSD_PAIRS       the same-state pair cache                                (required)
 #   ECSD_CACHE       root for the per-rank compile caches (default ./runs/.cache)
 #   DISCRETE_STATE   1 to put the state in the prompt (a model path as well, one contract),
@@ -58,7 +56,6 @@ launch() {
 
 SHAPE=(
     --norm-stats "$ECSD_NORM_STATS"
-    --dataset-stats "$ECSD_NORM_STATS"
     --data "$ECSD_PAIRS"
     --batch "${BATCH:-64}"
     --accum "${ACCUM:-1}"
