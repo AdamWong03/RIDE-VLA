@@ -117,8 +117,7 @@ filesystem stalled while rank 0 wrote a 7.2 GB checkpoint, ranks 1..7 sat at the
 ALLREDUCE … NumelIn=75016224`). Recovered state: `step_20000` written but `step_20000_ema` not,
 and a half-written `.tmp_step_15000`. Two changes came out of it: `--save-every` now defaults to
 **0** (final only, no mid-run 14 GB write), and `setup_distributed` asks for a **30-minute**
-collective timeout. The runs reported here completed clean with
-that policy.
+collective timeout. The runs reported here completed clean with that policy.
 
 ## Artifacts
 
@@ -128,4 +127,3 @@ that policy.
 | `runs/calib/grad_share.json` | Gate C report (λ, 7 channels, `clean_fm_prob`) |
 | `runs/eval_ref` | released `pi05_libero_jax2pt`, 1,005 + 200 units |
 | `runs/eval_fm_ema`, `runs/eval_aefd_ema` | the two arms, same unit names |
-

@@ -224,7 +224,7 @@ source (`student` or `ema`), and `input_contract`. Evaluation reads `discrete_st
 `action_horizon` and `max_token_len` from `aefd.json` and rejects checkpoints without a recorded
 contract.
 
-## 7. Evaluation protocol and unresolved baseline
+## 7. Evaluation protocol and the reference baseline
 
 The client is openpi's LIBERO client with LIBERO-plus's one protocol change: one trial
 per instance instead of fifty per task. Full counts are Spatial 2402, Object 2518,
@@ -255,9 +255,19 @@ render calls when multiple environments share one shard process, causing cross-e
 bleed (most visible on Objects Layout and mixed scenes). `ecsd/eval/libero_env.py` now installs
 an idempotent runtime EGL context guard (`patch_robosuite_render_context`) and seeds every
 environment before `reset()`, giving exact 0.0 pixel MAE between `--envs-per-shard 4` and `1`
-without modifying `.venv` site-packages. A valid comparison still requires the same checkpoint
-protocol, statistics, complete task sets, and a clean reference run recorded with
-`"egl_context_guard": true`.
+without modifying `.venv` site-packages.
+
+**The baseline is measured, not pending.** The released pi0.5 LIBERO checkpoint, scored with this
+client on the complete sweep under this protocol, reads **84.1% of the 10,030 LIBERO-plus
+instances** — Camera Viewpoints 71.6, Robot Initial States 74.9, Objects Layout 86.0, Language
+Instructions 84.7, Sensor Noise 85.8, Background Textures 96.3, Light Conditions 96.6 — and
+**97.0% of the 2,000 plain LIBERO instances** (Spatial 99.0, Object 99.2, Goal 98.0, Long 92.0).
+The 25.4% and 60.8% the camera and robot-initial tracks read in the pre-fix records were the
+framebuffer bleed, not the checkpoint: the same client, on the same instances, moved 25-45 points
+once every environment bound its own GL context. Arms are compared against these numbers rather
+than against a published figure measured by a different client; the first pair so compared is
+`docs/experiments/2026-12-02-aefd-vs-paired-fm-8xa100.md` (+3.9 and +3.3 pt over the reference on
+LIBERO-plus, with the AEFD term indistinguishable from the paired-FM control).
 
 ### 7.1 Process topology, and why the client was replaced
 
