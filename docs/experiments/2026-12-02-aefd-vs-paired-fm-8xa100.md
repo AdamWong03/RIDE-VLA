@@ -127,3 +127,7 @@ collective timeout. The runs reported here completed clean with that policy.
 | `runs/calib/grad_share.json` | Gate C report (λ, 7 channels, `clean_fm_prob`) |
 | `runs/eval_ref` | released `pi05_libero_jax2pt`, 1,005 + 200 units |
 | `runs/eval_fm_ema`, `runs/eval_aefd_ema` | the two arms, same unit names |
+
+## Follow-up
+
+First-principles diagnosis of why AEFD failed to beat `fm` (96.4% EMA-lag hijacking of the distillation loss, unadapted `pi05_base` teacher, flat LR / calibration drift, and disabled online photometric augmentation) plus held-out micro-ablation results and the Stage-2 improvement plan are recorded in [2026-12-02-aefd-diagnosis-and-improvement-plan.md](2026-12-02-aefd-diagnosis-and-improvement-plan.md).
