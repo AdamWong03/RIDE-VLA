@@ -66,7 +66,7 @@ SHAPE=(
     --clip 1.0
     --clean-fm-prob "${CLEAN_FM_PROB:-0.2}"
     --log-every "${LOG_EVERY:-20}"
-    --save-every "${SAVE_EVERY:-5000}"
+    --save-every "${SAVE_EVERY:-0}"
 )
 
 STATE_ARGS=()

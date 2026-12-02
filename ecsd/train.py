@@ -35,6 +35,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import dataclasses
+import datetime
 import json
 import logging
 import math
@@ -117,8 +118,8 @@ def parse_args(argv=None):
     p.add_argument("--workers", type=int, default=6)
     p.add_argument("--seed", type=int, default=42)
     p.add_argument("--log-every", type=int, default=20)
-    p.add_argument("--save-every", type=int, default=5000,
-                   help="save student and EMA checkpoints every N steps (0: final only)")
+    p.add_argument("--save-every", type=int, default=0,
+                   help="also save student and EMA checkpoints every N steps (default 0: final only)")
     # performance knobs (§4.4): compile once, keep the graph's shape set constant
     p.add_argument("--compile", action=argparse.BooleanOptionalAction, default=True,
                    help="torch.compile the student and the teacher's trunk: one graph each, compiled once")
@@ -486,7 +487,12 @@ def paired_loader(dataset: PairedDataset, batch: int, *, workers: int, seed: int
 def setup_distributed():
     world = int(os.environ.get("WORLD_SIZE", "1"))
     if world > 1 and not dist.is_initialized():
-        dist.init_process_group(backend="nccl" if torch.cuda.is_available() else "gloo")
+        # The default 600 s watchdog kills a run when ranks 1..N-1 wait at the final barrier for rank
+        # 0 to finish writing a 7.2 GB checkpoint to shared storage: two 30k-step runs died that way
+        # (at step 14.7k and 20k) when the filesystem stalled. Patience costs nothing here -- a rank
+        # that is really gone still fails, just later.
+        dist.init_process_group(backend="nccl" if torch.cuda.is_available() else "gloo",
+                                timeout=datetime.timedelta(minutes=30))
     rank = dist.get_rank() if dist.is_initialized() else 0
     local = int(os.environ.get("LOCAL_RANK", "0"))
     device = torch.device(f"cuda:{local}" if torch.cuda.is_available() else "cpu")

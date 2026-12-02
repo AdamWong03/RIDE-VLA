@@ -63,7 +63,7 @@ report whose `aefd_channels` is not 7.
 Calibration (`--calibrate-grad-share 50 --calibrate-target 0.15`) must be run against the
 active checkpoint and offline pair cache before training. Defaults are tuned for 8xA100 80 GB:
 global `--batch 64` (8 rows/rank, `--accum 1`), `--steps 30000`, `--warmup 10000`, `--lr 5e-5`,
-`--min-lr 5e-5`, `--action-horizon 10`, `--save-every 5000`, AEFD warmup 1,000 steps, and EMA
+`--min-lr 5e-5`, `--action-horizon 10`, `--save-every 0` (final only), AEFD warmup 1,000 steps, and EMA
 decay ramping 0.99 to 0.9995 over 5,000 steps. The student runs forward/backward in BF16 while
 `MasterWeightAdamW` maintains FP32 master weights and FP32 AdamW moments sharded across DDP
 ranks (ZeRO-1 style) with FP32 global L2 gradient clipping, preventing BF16 rounding stalls at
@@ -158,7 +158,7 @@ this run keeps it too rather than moving two things at once.
 
 The gradient-share target stays at 15%, and the gate refuses a report whose `aefd_channels`
 is not 7. With 8xA100 defaults built into `ecsd.train` (`--batch 64`, `--steps 30000`,
-`--action-horizon 10`, `--save-every 5000`, single `--norm-stats`), launching a run only
+`--action-horizon 10`, `--save-every 0`, single `--norm-stats`), launching a run only
 needs paths and objective:
 
 ```bash

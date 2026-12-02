@@ -13,9 +13,15 @@ matching remains the supervised objective.
 Previous pre-fix training runs, calibration reports and evaluation outputs have been deleted
 (pure-BF16 AdamW stalled updates at `lr=5e-5`, the offline cache only contained 3 of 6
 perturbation categories, `PairedDataset` dropped the final `horizon - 1` frames per episode,
-and multi-env EGL evaluation lacked per-call context binding). No historical arm-to-baseline
-number is kept in the repository; all arms should be rebuilt and re-evaluated with the fixed
-offline cache, FP32 master-weight trainer and EGL-guarded evaluator.
+and multi-env EGL evaluation lacked per-call context binding).
+
+The first pair re-trained and re-evaluated on the fixed cache, trainer and evaluator, with the
+released pi0.5 checkpoint re-scored under the same protocol, is
+[docs/experiments/2026-12-02-aefd-vs-paired-fm-8xa100.md](docs/experiments/2026-12-02-aefd-vs-paired-fm-8xa100.md):
+both arms beat the released checkpoint on LIBERO-plus (+3.9 / +3.3 pt, the gain concentrated on
+Camera Viewpoints and Sensor Noise), and **AEFD adds nothing measurable over the paired-FM
+control** (−0.6 pt [−1.3, +0.1] on LIBERO-plus, −1.2 pt [−2.4, −0.05] on plain LIBERO, one seed
+per arm). The paired same-state data carries the effect; the distillation term does not.
 
 ## Environment and checks
 
@@ -46,7 +52,7 @@ MUJOCO_GL=egl python -m ecsd.data.render_cache \
 bash scripts/train.sh calibrate
 
 # AEFD and paired-FM control arms (defaults: 8xA100, global batch 64, 30k steps, horizon 10,
-# FP32 master-weight sharded AdamW, saves both student and EMA checkpoints every 5k & final)
+# FP32 master-weight sharded AdamW, saves student and EMA checkpoints at the end only)
 bash scripts/train.sh aefd aefd
 bash scripts/train.sh fm   fm
 ```
