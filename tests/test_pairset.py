@@ -153,7 +153,8 @@ def test_default_dataset_image_size_is_the_policy_resolution(cache):
 def test_sample_matches_the_interfaces_contract(dataset):
     pairs, _ = dataset
     sample = pairs[0]
-    assert set(sample) == {"images_clean", "images_perturbed", "state", "actions", "prompt", "meta"}
+    assert set(sample) == {"images_clean", "images_perturbed", "state", "actions", "prompt",
+                          "prompt_perturbed", "meta"}
     for key in ("images_clean", "images_perturbed"):
         assert sample[key].shape == (2, 3, SIZE, SIZE)
         assert sample[key].dtype == np.uint8
@@ -162,6 +163,7 @@ def test_sample_matches_the_interfaces_contract(dataset):
     assert sample["actions"].shape == (HORIZON, 7)
     assert sample["actions"].dtype == np.float32
     assert sample["prompt"] == TASK
+    assert sample["prompt_perturbed"] == TASK
     assert set(sample["meta"]) == {"suite", "task", "episode", "frame", "category", "severity"}
     assert sample["meta"]["suite"] == SUITE
 
@@ -255,6 +257,71 @@ def test_split_by_episode_refuses_a_single_episode_cache(tmp_path):
     pairs = PairedDataset(root, space=SPACE, horizon=HORIZON, seed=0, image_size=SIZE)
     with pytest.raises(ValueError, match="cannot be split"):
         pairs.split_by_episode(0.5, seed=0)
+
+
+# ------------------------------------------------------------------- paraphrases
+PARAPHRASES = ["set the cream cheese down in the bowl", "place the cream cheese inside the bowl"]
+
+
+def banked(root: Path, bank: dict[str, list[str]], *, prob: float = 0.0) -> PairedDataset:
+    """A dataset over ``root`` drawing from ``bank``, with the gate pinned to ``prob``.
+
+    The constructor validates the gate to ``[0, 1)``; the draws themselves read the stored value,
+    so pinning it to 1.0 afterwards is how the bank's total coverage is exercised.
+    """
+    pairs = PairedDataset(root, space=SPACE, horizon=HORIZON, seed=0, image_size=SIZE,
+                          paraphrases=bank, paraphrase_prob=0.0)
+    pairs.paraphrase_prob = prob
+    return pairs
+
+
+def test_a_bank_at_unit_probability_always_serves_a_paraphrase_on_the_perturbed_key(cache):
+    root, _ = cache
+    pairs = banked(root, {TASK: PARAPHRASES}, prob=1.0)
+    for index in range(len(pairs)):
+        sample = pairs[index]
+        assert sample["prompt"] == TASK  # the canonical instruction is never rewritten
+        assert sample["prompt_perturbed"] in PARAPHRASES
+
+
+def test_zero_probability_never_paraphrases(cache):
+    root, _ = cache
+    pairs = banked(root, {TASK: PARAPHRASES}, prob=0.0)
+    assert all(pairs[index]["prompt_perturbed"] == TASK for index in range(len(pairs)))
+
+
+def test_a_task_the_bank_does_not_cover_keeps_the_canonical_prompt(cache):
+    root, _ = cache
+    pairs = banked(root, {"a different task": PARAPHRASES}, prob=1.0)
+    assert all(pairs[index]["prompt_perturbed"] == TASK for index in range(len(pairs)))
+
+
+def test_paraphrase_probability_must_stay_a_valid_probability(cache):
+    root, _ = cache
+    for prob in (-0.1, 1.1):
+        with pytest.raises(ValueError, match="paraphrase_prob"):
+            PairedDataset(root, space=SPACE, horizon=HORIZON, seed=0, image_size=SIZE, paraphrase_prob=prob)
+    always = PairedDataset(root, space=SPACE, horizon=HORIZON, seed=0, image_size=SIZE,
+                           paraphrases={TASK: PARAPHRASES}, paraphrase_prob=1.0)
+    assert always[0]["prompt_perturbed"] in PARAPHRASES
+
+
+def test_collate_carries_the_perturbed_prompt(cache):
+    root, _ = cache
+    pairs = banked(root, {TASK: PARAPHRASES}, prob=1.0)
+    samples = [pairs[index] for index in range(4)]
+    batch = collate(samples)
+    assert batch["prompt"] == [TASK] * 4
+    assert batch["prompt_perturbed"] == [sample["prompt_perturbed"] for sample in samples]
+    assert all(prompt in PARAPHRASES for prompt in batch["prompt_perturbed"])
+
+
+def test_split_by_episode_keeps_the_bank_working(cache):
+    root, _ = cache
+    train, validation = banked(root, {TASK: PARAPHRASES}, prob=1.0).split_by_episode(0.5, seed=3)
+    for view in (train, validation):
+        prompts = [view[index]["prompt_perturbed"] for index in range(len(view))]
+        assert set(prompts) <= set(PARAPHRASES)
 
 
 # ---------------------------------------------------------------------- accounting

@@ -11,7 +11,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from ecsd.eval.actors import Actor, run_pool
+from ecsd.eval.actors import Actor, run_pool, run_refill_pool
 
 
 class FakeEnv:
@@ -271,3 +271,58 @@ def test_actor_start_seeds_each_environment_before_reset():
         (1, "seed:7"), (1, "reset"),
         (2, "seed:7"), (2, "reset"),
     ]
+
+
+def test_refill_pool_immediately_replaces_finished_envs_and_preserves_order():
+    """Fast tasks free their slot and pull in the next task instead of waiting for a slow straggler."""
+    events: list[str] = []
+    batch_sizes: list[int] = []
+
+    class TrackingEnv(FakeEnv):
+        def __init__(self, idx: int, succeed_at: int | None) -> None:
+            super().__init__(succeed_at=succeed_at)
+            self.idx = idx
+
+        def close(self) -> None:
+            events.append(f"close:{self.idx}")
+
+    def make_factory(idx: int, succeed_at: int | None, max_steps: int):
+        def factory():
+            events.append(f"build:{idx}")
+            return Actor(env=TrackingEnv(idx, succeed_at), prompt=f"t{idx}", max_steps=max_steps)
+
+        return factory
+
+    # Width 2: task 0 finishes after 2 policy steps (10 settle + 2), while task 1 runs for 20 steps;
+    # task 2 must start immediately after task 0 closes (before task 1 closes) and share GPU ticks.
+    factories = [
+        make_factory(0, succeed_at=12, max_steps=20),
+        make_factory(1, succeed_at=None, max_steps=20),
+        make_factory(2, succeed_at=12, max_steps=20),
+    ]
+    results = run_refill_pool(factories, policy_recording(batch_sizes), width=2, replan_steps=5)
+
+    assert results == [(True, 2), (False, 20), (True, 2)]
+    assert events.index("close:0") < events.index("build:2") < events.index("close:1")
+    assert all(f"close:{i}" in events for i in range(3))
+    # Tick 1 batches tasks (0, 1); tick 2 must batch (1, 2) once slot 0 refills
+    assert batch_sizes[0] == 2
+    assert batch_sizes[1] == 2
+
+
+def test_server_window_dispatches_early_once_target_batch_is_reached():
+    """Once pending queries reach TARGET_BATCH, the server does not stall for the rest of BATCH_WINDOW_S."""
+    from ecsd.eval.cluster import TARGET_BATCH, Server
+
+    server = Server(policy=None, shards=4)
+    server.clients = {object(): 0.0 for _ in range(4)}
+    server.pending = [(object(), [()] * TARGET_BATCH)]
+
+    def fail_if_waited(*_args, **_kwargs):
+        raise AssertionError("window() should return immediately when TARGET_BATCH is already queued")
+
+    server.selector.select = fail_if_waited
+    try:
+        server.window()
+    finally:
+        server.selector.close()

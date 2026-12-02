@@ -76,7 +76,18 @@ if [ "${WITH_LIBERO:-0}" = "1" ]; then
         wand scikit-image "gym==0.25.2" einops "opencv-python-headless<4.12" matplotlib scipy
 fi
 
-# 7. prove the stack imports before anything is scheduled
+# 7. the library directory `.env` points LD_LIBRARY_PATH at: LIBERO's `wand` needs libMagickWand, and
+#    putting a whole environment's lib/ there would shadow the C++ runtime torch was built against.
+if [ -n "${MAGICK_HOME:-}" ]; then
+    if [ -n "${LD_LIBRARY_PATH:-}" ] && [ "${LD_LIBRARY_PATH#*:}" = "$LD_LIBRARY_PATH" ]; then
+        bash "$ROOT/scripts/magick_libs.sh" --from "$MAGICK_HOME/lib" --out "$LD_LIBRARY_PATH" >/dev/null
+        echo "magick: $LD_LIBRARY_PATH"
+    else
+        echo "magick: set LD_LIBRARY_PATH to one directory and rerun, or run scripts/magick_libs.sh yourself" >&2
+    fi
+fi
+
+# 8. prove the stack imports before anything is scheduled
 "$OPENPI_DIR/.venv/bin/python" - <<'PY'
 import lerobot, openpi, torch
 print(f"lerobot {getattr(lerobot, '__version__', '?')}  torch {torch.__version__}  cuda {torch.cuda.is_available()}")

@@ -1,42 +1,43 @@
 #!/usr/bin/env bash
-# How this repository trains, started directly. The shape is docs/ECSD.md §4.1.3:
+# How the final method is trained, started directly. Shape: docs/experiments/2026-12-02-aefd-final-method.md §4.
 #
-#   global 64 for 30,000 steps   1.92M samples, 8 rows per rank on eight cards
-#   --action-horizon 10          the chunk length the entry predicts
-#   5e-5 held after warmup       `CosineDecaySchedule(peak_lr=decay_lr=5e-5)` with warmup 10,000
-#   AdamW 0.9/0.95, wd 1e-10, clip 1.0
+#   bash scripts/train.sh calibrate aefd    # Gate C: 50 steps, writes runs/calib_aefd/grad_share.json
+#   bash scripts/train.sh calibrate direct_vel
+#   bash scripts/train.sh aefd              # the method: frozen expert + shared-expert distillation
+#   bash scripts/train.sh frozen_fm         # frozen expert, FM only
+#   bash scripts/train.sh direct_vel        # trainable expert, frozen-reference output distillation
+#   bash scripts/train.sh full_fm           # trainable expert, FM only
 #
-#   bash scripts/train.sh calibrate            # Gate C: 50 steps, then runs/calib/grad_share.json
-#   bash scripts/train.sh aefd8 aefd           # the distillation arm, weight from that report
-#   bash scripts/train.sh fm8   fm             # the paired-FM control, --aefd-weight 0
-#   STEPS=6 bash scripts/train.sh smoke fm     # the same pipeline, short enough to babysit
+# The four arms are the 2x2 of §6.2: {freeze, train} x {FM, distillation}. The two distilling arms
+# take their weight from a calibration report measured for the *same* expert freeze and clean-row
+# mix; the trainer refuses a report measured under anything else, so each arm gets its own.
 #
-# Argument 1 is the output directory under `runs/`; argument 2 is the objective. Everything a
-# machine owns is read from the environment rather than written here, because a checkpoint, a pair
-# cache and a statistics file are properties of a disk:
+# A machine's paths come from the environment rather than from this file: a checkpoint, a pair
+# cache and a statistics file are properties of a disk, not of the recipe.
 #
-#   ECSD_INIT        PyTorch checkpoint directory holding model.safetensors   (required)
-#   ECSD_NORM_STATS  LIBERO quantile norm_stats.json                          (required)
-#   ECSD_PAIRS       the same-state pair cache                                (required)
+#   ECSD_INIT        released pi05_libero_jax2pt PyTorch checkpoint   (required)
+#   ECSD_NORM_STATS  LIBERO quantile norm_stats.json                  (required)
+#   ECSD_PAIRS       the same-state pair cache                        (required)
+#   ECSD_PARAPHRASES verified paraphrase bank, enables --paraphrase-prob 0.5   (optional)
 #   ECSD_CACHE       root for the per-rank compile caches (default ./runs/.cache)
-#   DISCRETE_STATE   1 to put the state in the prompt (a model path as well, one contract),
-#                    0 to leave it out, unset to follow OpenPI's pi05_libero entry (out)
+#   DISCRETE_STATE   1 to put the state in the prompt, 0 to leave it out, unset to follow the entry
 #   PYTHON           interpreter with torch and this package (default python)
 #   GPUS             processes to start (default: every visible card)
 #
-# `TAG` names the calibration report under `runs/$TAG/grad_share.json`, default `calib`.
+# BATCH, ACCUM, STEPS, LR, MIN_LR, WARMUP, CLEAN_FM_PROB, ONLINE_AUG_PROB, GRAD_CHECKPOINT,
+# LOG_EVERY, SAVE_EVERY and CALIBRATE_STEPS override the recipe's defaults; the defaults are the
+# 8xA100-80GB recipe (batch 64 x 1, --no-grad-checkpoint: <=63.5 GiB peak across all four arms).
 set -euo pipefail
 
-MODE=${1:?mode: calibrate | <arm> <objective>}
+MODE=${1:?mode: calibrate | aefd | frozen_fm | direct_vel | full_fm}
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 REPO=$(dirname "$HERE")
 PYTHON=${PYTHON:-python}
 GPUS=${GPUS:-$(nvidia-smi --query-gpu=index --format=csv,noheader 2>/dev/null | wc -l)}
 GPUS=${GPUS:-1}
 PORT=${MASTER_PORT:-29531}
-TAG=${TAG:-calib}
 
-: "${ECSD_INIT:?set ECSD_INIT to a PyTorch checkpoint directory}"
+: "${ECSD_INIT:?set ECSD_INIT to the pi05_libero_jax2pt PyTorch checkpoint directory}"
 : "${ECSD_NORM_STATS:?set ECSD_NORM_STATS to the LIBERO norm_stats.json}"
 : "${ECSD_PAIRS:?set ECSD_PAIRS to the same-state pair cache}"
 [ -f "$ECSD_INIT/model.safetensors" ] || { echo "ERROR: $ECSD_INIT/model.safetensors is missing" >&2; exit 2; }
@@ -46,6 +47,19 @@ TAG=${TAG:-calib}
 export ECSD_CACHE=${ECSD_CACHE:-$REPO/runs/.cache}
 export PYTHONPATH=$REPO:$REPO/third_party/openpi/src:${PYTHONPATH:-}
 mkdir -p "$ECSD_CACHE"
+
+# Which parameters train. `aefd` and `frozen_fm` freeze the action expert; the other two are the
+# end-to-end comparators that let it move.
+expert_flags() {
+    case "$1" in
+        aefd | frozen_fm) echo --freeze-expert ;;
+        direct_vel | full_fm) echo --no-freeze-expert ;;
+        *)
+            echo "ERROR: pick a distilling arm (aefd, direct_vel) or an FM arm (frozen_fm, full_fm), got '$1'" >&2
+            exit 2
+            ;;
+    esac
+}
 
 # The caches are per rank (see scripts/rank_cache_env.py) and this directory is where they live.
 launch() {
@@ -60,47 +74,60 @@ SHAPE=(
     --batch "${BATCH:-64}"
     --accum "${ACCUM:-1}"
     --action-horizon 10
-    --lr 5e-5
-    --min-lr 5e-5
-    --warmup "${WARMUP:-10000}"
+    --lr "${LR:-1e-5}"
+    --min-lr "${MIN_LR:-1e-6}"
+    --warmup "${WARMUP:-500}"
     --clip 1.0
-    --clean-fm-prob "${CLEAN_FM_PROB:-0.2}"
+    --clean-fm-prob "${CLEAN_FM_PROB:-0.3}"
+    --online-aug-prob "${ONLINE_AUG_PROB:-0.6}"
     --log-every "${LOG_EVERY:-20}"
     --save-every "${SAVE_EVERY:-0}"
 )
+case "${GRAD_CHECKPOINT:-0}" in
+    1 | true | True) SHAPE+=(--grad-checkpoint) ;;
+    0 | false | False) SHAPE+=(--no-grad-checkpoint) ;;
+    *)
+        echo "ERROR: GRAD_CHECKPOINT must be 0 or 1, got '$GRAD_CHECKPOINT'" >&2
+        exit 2
+        ;;
+esac
+
+PARAPHRASE_ARGS=()
+[ -n "${ECSD_PARAPHRASES:-}" ] && PARAPHRASE_ARGS=(--paraphrase-file "$ECSD_PARAPHRASES")
 
 STATE_ARGS=()
 case "${DISCRETE_STATE:-}" in
-    1|true|True) STATE_ARGS=(--discrete-state) ;;
-    0|false|False) STATE_ARGS=(--no-discrete-state) ;;
+    1 | true | True) STATE_ARGS=(--discrete-state) ;;
+    0 | false | False) STATE_ARGS=(--no-discrete-state) ;;
     "") ;;
-    *) echo "ERROR: DISCRETE_STATE must be 0, 1 or unset, got '$DISCRETE_STATE'" >&2; exit 2 ;;
+    *)
+        echo "ERROR: DISCRETE_STATE must be 0, 1 or unset, got '$DISCRETE_STATE'" >&2
+        exit 2
+        ;;
 esac
 
 case "$MODE" in
     calibrate)
-        # 50 steps, no optimiser step and no EMA movement; writes runs/$TAG/grad_share.json and exits
-        launch --init "$ECSD_INIT" "${SHAPE[@]}" \
-            --out "$REPO/runs/$TAG" --calibrate-grad-share "${CALIBRATE_STEPS:-50}" "${STATE_ARGS[@]}"
+        # 50 steps, no optimiser step and no EMA movement; writes runs/calib_<arm>/grad_share.json
+        ARM=${2:?which gradients: aefd | direct_vel}
+        read -ra EXPERT <<< "$(expert_flags "$ARM")"
+        launch --init "$ECSD_INIT" "${SHAPE[@]}" "${PARAPHRASE_ARGS[@]}" "${EXPERT[@]}" \
+            --out "$REPO/runs/calib_$ARM" --calibrate-grad-share "${CALIBRATE_STEPS:-50}" "${STATE_ARGS[@]}"
         ;;
-    *)
-        ARM=$MODE
-        OBJECTIVE=${2:?objective: aefd | fm}
-        REPORT=$REPO/runs/$TAG/grad_share.json
-        case "$OBJECTIVE" in
-            aefd)
-                [ -f "$REPORT" ] || { echo "ERROR: $REPORT is missing; run 'train.sh calibrate' first" >&2; exit 2; }
+    aefd | frozen_fm | direct_vel | full_fm)
+        read -ra EXPERT <<< "$(expert_flags "$MODE")"
+        case "$MODE" in
+            aefd | direct_vel)
+                REPORT=$REPO/runs/calib_$MODE/grad_share.json
+                [ -f "$REPORT" ] || {
+                    echo "ERROR: $REPORT is missing; run 'train.sh calibrate $MODE' first" >&2
+                    exit 2
+                }
                 OBJECTIVE_ARGS=(--aefd-calibration "$REPORT")
                 ;;
-            fm)
-                OBJECTIVE_ARGS=(--aefd-weight 0)
-                ;;
-            *)
-                echo "ERROR: objective must be aefd or fm, got '$OBJECTIVE'" >&2
-                exit 2
-                ;;
+            *) OBJECTIVE_ARGS=(--aefd-weight 0) ;;
         esac
-        launch --init "$ECSD_INIT" "${SHAPE[@]}" \
-            --out "$REPO/runs/$ARM" --steps "${STEPS:-30000}" "${STATE_ARGS[@]}" "${OBJECTIVE_ARGS[@]}"
+        launch --init "$ECSD_INIT" "${SHAPE[@]}" "${PARAPHRASE_ARGS[@]}" "${EXPERT[@]}" \
+            --out "$REPO/runs/$MODE" --steps "${STEPS:-10000}" "${STATE_ARGS[@]}" "${OBJECTIVE_ARGS[@]}"
         ;;
 esac

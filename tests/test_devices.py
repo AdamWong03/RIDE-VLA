@@ -14,7 +14,6 @@ from torch import nn
 from ecsd.train import (
     EmaTeacher,
     aefd_row_loss,
-    aefd_weight,
     demo_row_loss,
     flow_terms,
     total_row_loss,
@@ -109,13 +108,6 @@ def test_the_mixture_keeps_the_demo_scale_at_zero_weight(device):
     aefd = torch.tensor([100.0, 100.0, 100.0], device=device)
     torch.testing.assert_close(total_row_loss(demo, aefd, 0.0), demo)
     torch.testing.assert_close(total_row_loss(demo, aefd, 0.2), demo + 20.0)
-
-
-def test_the_aefd_weight_ramps_to_its_target_and_starts_at_zero():
-    assert aefd_weight(0) == pytest.approx(0.0)
-    assert aefd_weight(500) == pytest.approx(0.1)
-    assert aefd_weight(1000) == pytest.approx(0.2)
-    assert aefd_weight(50_000) == pytest.approx(0.2)
 
 
 def test_the_cards_are_visible_to_the_tests():

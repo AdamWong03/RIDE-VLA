@@ -7,9 +7,9 @@ branches disagree is fixed here, once, by construction rather than checked downs
 * both branches are frame ``t`` of the same cached episode -- the cache stores the clean render
   and each variant at every frame, so the perturbed branch can never come from a neighbour. An
   off-by-one would put one step of robot motion inside a "same state" pair, which is the error
-  §3.3 spends a gate on;
+  docs/ECSD.md §2 spends a gate on;
 * both branches go through :func:`preprocess_frame` -- 180-degree rotation plus resize-with-pad to
-  224 -- because the recorded LeRobot frames are the rotated renders (§3.4) and LIBERO's own eval
+  224 -- because the recorded LeRobot frames are the rotated renders (docs/ECSD.md §2) and LIBERO's own eval
   harness rotates before feeding the policy. **The evaluation client must use the same transform**
   (aspect preserved, bilinear, centred, black pad); a pair rotated on one side and not the other
   carries a 180-degree difference larger than the perturbation it is meant to teach;
@@ -21,7 +21,7 @@ through :meth:`ecsd.data.pairs.PairedPerturbationSampler.note_prepaired`, so
 ``perturb_effective_rate`` describes the pairs that were really served.
 
 Nothing here imports torch, MuJoCo or h5py: a DataLoader worker in the training process reads
-numpy arrays and decodes JPEGs (§4.3).
+numpy arrays and decodes JPEGs.
 """
 from __future__ import annotations
 
@@ -144,11 +144,17 @@ class PairedDataset:
         images_perturbed  (2, 3, 224, 224) uint8   the same frame under the drawn variant
         state             (8,)             float32 raw simulator proprioception
         actions           (horizon, 7)     float32 q99-normalised on all seven channels
-        prompt            str                      the task instruction
+        prompt            str                      the task instruction (canonical)
+        prompt_perturbed  str                      the instruction the perturbed branch may use
         meta              dict                     suite, task, episode, frame, category, severity
 
     ``space`` normalises action labels only. State stays raw until ``Inputs.observation``,
     exactly as in evaluation; normalising it here would apply the quantile transform twice.
+
+    ``prompt`` is never rewritten. A verified paraphrase is drawn into ``prompt_perturbed``
+    only, and only for the perturbed branch: the clean branch and the frozen reference must
+    keep the canonical instruction, or the reference would be measured against a different
+    label than the one the student is being taught. ``train.py`` picks which key each row uses.
     """
 
     def __init__(
@@ -161,7 +167,13 @@ class PairedDataset:
         image_size: int = FRAME_SIDE,
         max_resident: int = 512,
         max_bytes: int = 4 * 2**30,
+        paraphrases: Mapping[str, Sequence[str]] | None = None,
+        paraphrase_prob: float = 0.0,
     ) -> None:
+        if not 0.0 <= paraphrase_prob <= 1.0:
+            raise ValueError(f"paraphrase_prob must be in [0, 1], got {paraphrase_prob}")
+        self.paraphrases = paraphrases
+        self.paraphrase_prob = float(paraphrase_prob)
         self.cache = EpisodeCache(Path(root), max_resident=max_resident, max_bytes=max_bytes)
         self.space = space
         self.horizon = int(horizon)
@@ -209,6 +221,7 @@ class PairedDataset:
                 self.space.action(action_chunk(episode.actions, frame, self.horizon)), dtype=np.float32
             ),
             "prompt": episode.task,
+            "prompt_perturbed": self.paraphrase(episode.task),
             "meta": {
                 "suite": episode.suite,
                 "task": episode.task,
@@ -218,6 +231,19 @@ class PairedDataset:
                 "severity": severity,
             },
         }
+
+    # -- language ----------------------------------------------------------
+    def paraphrase(self, task: str) -> str:
+        """``task`` or one of its verified rewrites, drawn from this worker's own stream.
+
+        The rewrite is only ever stored under ``prompt_perturbed``; nothing here touches
+        ``prompt``, because the frozen reference and the clean-FM anchor are read off that key.
+        A task the bank does not cover keeps the canonical instruction.
+        """
+        options = None if self.paraphrases is None else self.paraphrases.get(task)
+        if not options or self.rng.random() >= self.paraphrase_prob:
+            return task
+        return str(options[int(self.rng.integers(0, len(options)))])
 
     # -- splits ------------------------------------------------------------
     def split_by_episode(self, holdout_frac: float, seed: int) -> tuple[PairedDataset, PairedDataset]:
@@ -244,6 +270,10 @@ class PairedDataset:
         view.space = self.space
         view.horizon = self.horizon
         view.image_size = self.image_size
+        # ``__new__`` skips ``__init__``: without these two lines a split would silently drop the
+        # bank and serve the canonical instruction on every perturbed row
+        view.paraphrases = self.paraphrases
+        view.paraphrase_prob = self.paraphrase_prob
         view.install([self.paths[i] for i in chosen], [self.headers[i] for i in chosen], seed)
         return view
 
@@ -263,7 +293,7 @@ class PairedDataset:
 
 
 def collate(samples: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
-    """Stack a list of samples into the §6 batch: arrays first, ``prompt``/``meta`` as lists."""
+    """Stack a list of samples into the §6 batch: arrays first, the prompts/``meta`` as lists."""
     if not samples:
         raise ValueError("cannot collate an empty sample list")
     return {
@@ -272,5 +302,6 @@ def collate(samples: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
         "state": np.stack([sample["state"] for sample in samples]),
         "actions": np.stack([sample["actions"] for sample in samples]),
         "prompt": [str(sample["prompt"]) for sample in samples],
+        "prompt_perturbed": [str(sample["prompt_perturbed"]) for sample in samples],
         "meta": [dict(sample["meta"]) for sample in samples],
     }

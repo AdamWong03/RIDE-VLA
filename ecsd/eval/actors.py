@@ -26,6 +26,7 @@ same batch, so the batch is as wide as K without a queue, a thread or a batching
 
 from __future__ import annotations
 
+import contextlib
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 
@@ -120,3 +121,73 @@ def run_pool(actors: Sequence[Actor], policy: BatchPolicy, *, replan_steps: int 
             for actor, chunk in zip(waiting, chunks, strict=True):
                 actor.advance(chunk, replan_steps)
     return [(actor.done, actor.steps) for actor in actors]
+
+
+def _close_actor(actor: Actor) -> None:
+    close = getattr(actor.env, "close", None)
+    if close is not None:
+        with contextlib.suppress(Exception):
+            close()
+
+
+def run_refill_pool(factories: Sequence[Callable[[], Actor]], policy: BatchPolicy, *,
+                    width: int = 1, replan_steps: int = 0) -> list[tuple[bool, int]]:
+    """Keep up to ``width`` actors in flight, refilling each freed slot immediately.
+
+    Unlike a fixed barrier of ``width`` actors where 3 fast episodes sit idle while 1 timeout
+    episode runs to the step cap (e.g. 520 steps on ``libero_10``), closing each finished
+    environment and immediately starting the next task keeps all ``width`` slots saturated with
+    zero change to per-episode seeding, settling, or replanning.
+    """
+    if width < 1:
+        raise ValueError(f"width must be >= 1, got {width}")
+    total = len(factories)
+    results: list[tuple[bool, int] | None] = [None] * total
+    active: list[tuple[int, Actor]] = []
+    next_index = 0
+
+    def fill_slots() -> None:
+        nonlocal next_index
+        while len(active) < width and next_index < total:
+            index = next_index
+            next_index += 1
+            actor = factories[index]()
+            try:
+                actor.start()
+            except Exception:
+                _close_actor(actor)
+                raise
+            if actor.finished:
+                results[index] = (actor.done, actor.steps)
+                _close_actor(actor)
+            else:
+                active.append((index, actor))
+
+    try:
+        fill_slots()
+        while active:
+            waiting = [actor for _, actor in active if not actor.finished and not actor.plan]
+            if waiting:
+                chunks = policy([actor.query() for actor in waiting])
+                if len(chunks) != len(waiting):
+                    raise RuntimeError(f"policy returned {len(chunks)} chunks for {len(waiting)} queries")
+                for actor, chunk in zip(waiting, chunks, strict=True):
+                    actor.advance(chunk, replan_steps)
+            still_active: list[tuple[int, Actor]] = []
+            for index, actor in active:
+                if actor.finished:
+                    results[index] = (actor.done, actor.steps)
+                    _close_actor(actor)
+                else:
+                    still_active.append((index, actor))
+            active = still_active
+            fill_slots()
+    finally:
+        for _, actor in active:
+            _close_actor(actor)
+    completed: list[tuple[bool, int]] = []
+    for index, result in enumerate(results):
+        if result is None:
+            raise RuntimeError(f"run_refill_pool finished without a result for task {index}")
+        completed.append(result)
+    return completed

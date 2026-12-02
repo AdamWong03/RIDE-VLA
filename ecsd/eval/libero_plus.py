@@ -192,9 +192,39 @@ def run_unit(tasks: list[Task], policy, *, suite: str, libero_plus: Path,
     the batching is what the pool was for, and it does not need shared environments to work.
     """
     make_env = make_env or libero_env.make_env
-    run_pool = run_pool or actors_module.run_pool
     budget = libero_env.max_steps_for(suite) if max_steps is None else max_steps
     rows: dict[str, dict[str, int]] = {}
+
+    def record_result(task: Task, ok: bool, steps: int) -> None:
+        row = rows.setdefault(task.track, {"total_count": 0, "success_count": 0})
+        row["total_count"] += 1
+        row["success_count"] += int(ok)
+        # a failure that ends exactly at the cap is a timeout, not a wrong action; the budget
+        # has to be defensible before the rate is
+        if not ok and steps >= budget:
+            row["timeout_count"] = row.get("timeout_count", 0) + 1
+
+    if run_pool is None:
+        def make_actor(task: Task) -> actors_module.Actor:
+            env = make_env(Path(task.bddl), seed=SEED, horizon=budget + libero_env.NUM_STEPS_WAIT)
+            try:
+                state = init_state_for(libero_plus, suite, task.bddl, task.task_id,
+                                       getattr(task, "init_state", None))
+            except Exception:
+                with contextlib.suppress(Exception):
+                    env.close()
+                raise
+            return actors_module.Actor(env=env, prompt=task.instruction, max_steps=budget,
+                                       init_state=state, seed=SEED)
+
+        factories = [functools.partial(make_actor, task) for task in tasks]
+        results = actors_module.run_refill_pool(
+            factories, policy, width=width,
+            replan_steps=0 if replan_steps is None else replan_steps)
+        for task, (ok, steps) in zip(tasks, results, strict=True):
+            record_result(task, ok, steps)
+        return rows
+
     for offset in range(0, len(tasks), width):
         batch = tasks[offset: offset + width]
         envs = [make_env(Path(task.bddl), seed=SEED,
@@ -217,13 +247,7 @@ def run_unit(tasks: list[Task], policy, *, suite: str, libero_plus: Path,
                 with contextlib.suppress(Exception):
                     env.close()
         for task, (ok, steps) in zip(batch, results, strict=True):
-            row = rows.setdefault(task.track, {"total_count": 0, "success_count": 0})
-            row["total_count"] += 1
-            row["success_count"] += int(ok)
-            # a failure that ends exactly at the cap is a timeout, not a wrong action; the budget
-            # has to be defensible before the rate is
-            if not ok and steps >= budget:
-                row["timeout_count"] = row.get("timeout_count", 0) + 1
+            record_result(task, ok, steps)
     return rows
 
 

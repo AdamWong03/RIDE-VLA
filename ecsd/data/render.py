@@ -7,7 +7,7 @@ rests on (docs/ECSD.md §1: actions are never distilled across different physica
 
 Measured on this stack (`libre`/MuJoCo 3.6, 2x256² cameras, one frame each, MAE vs the
 unperturbed render on a 0-255 scale). These are 256² numbers; the 224² set the training
-pipeline actually renders is in docs/ECSD.md §3.1 and is the one to quote for a pair:
+pipeline actually renders is in docs/ECSD.md §2 and is the one to quote for a pair:
 
 ===================  ==========================  =======
 perturbation         knob                         MAE
@@ -19,7 +19,7 @@ table colour (dark)  ``mat_rgba``                52.7
 ===================  ==========================  =======
 
 and a full re-render of both cameras costs **2.5 ms**, against a 0.77 s training step.
-At 224² one frame is 2.1 ms (docs/ECSD.md §3.1); both numbers are per step, not per sample.
+At 224² one frame is 2.1 ms (docs/ECSD.md §2); both numbers are per step, not per sample.
 
 What is deliberately *not* here: changing a task-relevant object's appearance, or the
 region the gripper is about to touch. "Protect the task-relevant region" is not a magnitude

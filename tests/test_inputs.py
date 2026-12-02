@@ -8,7 +8,7 @@ from openpi.models.tokenizer import PaligemmaTokenizer
 
 from ecsd.data.pairset import PairedDataset, collate
 from ecsd.eval.libero_plus import policy_batch
-from ecsd.model import CLEAN, PERTURBED, Inputs
+from ecsd.model import CAMERA_SLOTS, CLEAN, PERTURBED, Augmentation, Inputs
 from tests.test_pairset import HORIZON, SIZE, SPACE, build_cache
 
 
@@ -58,3 +58,21 @@ def test_training_rejects_statistics_different_from_eval_assets(key):
     stats[key].q01[0] += 0.1
     with pytest.raises(ValueError, match="disagree"):
         SPACE.validate_norm_stats(stats)
+
+
+def test_the_online_augmentation_reaches_the_pixels_only_when_it_is_passed(tmp_path, monkeypatch):
+    build_cache(tmp_path, episodes=1)
+    batch = collate([PairedDataset(tmp_path, space=SPACE, horizon=HORIZON, image_size=SIZE)[0]])
+    tokenizer = PaligemmaTokenizer.__new__(PaligemmaTokenizer)
+    tokenizer._max_len = 200
+    tokenizer._tokenizer = TextEncoder()
+    monkeypatch.setattr("ecsd.model.make_tokenizer", lambda _: tokenizer)
+    inputs = Inputs(statistics())
+    plain = inputs.observation(batch, image_key=PERTURBED, device="cpu")
+    # the default is None, and that path must stay bit-for-bit what evaluation and the reference see
+    again = inputs.observation(batch, image_key=PERTURBED, device="cpu")
+    drawn = Augmentation(rows=torch.tensor([True]), color_protected=torch.tensor([False]))
+    augmented = inputs.observation(batch, image_key=PERTURBED, device="cpu", augment=drawn)
+    for slot in CAMERA_SLOTS:
+        assert torch.equal(plain.images[slot], again.images[slot])
+        assert not torch.equal(plain.images[slot], augmented.images[slot])

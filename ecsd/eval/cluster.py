@@ -47,6 +47,9 @@ from ecsd.eval import workqueue
 #: coalesced almost nothing and the whole pipeline ran at 171 instances/hour -- slower than the
 #: inline pool it replaced, because one forward per shard request is one forward per five actions.
 BATCH_WINDOW_S = 0.050
+#: Once this many environment queries are already queued, dispatch immediately instead of waiting
+#: out the rest of ``BATCH_WINDOW_S``: past ~16 rows on A100 the forward is already bandwidth-linear.
+TARGET_BATCH = 16
 
 #: A shard asks for a chunk every ~150 ms *inside* an episode, but between instances it builds a
 #: whole environment (bddl, init state, MuJoCo, texture decode) and says nothing at all, so silence
@@ -159,7 +162,9 @@ class Server:
     def window(self) -> None:
         """Give the other shards a moment so they join this forward instead of queueing behind it."""
         end = time.monotonic() + BATCH_WINDOW_S
-        while time.monotonic() < end and len(self.pending) < len(self.clients):
+        while (time.monotonic() < end
+               and len(self.pending) < len(self.clients)
+               and sum(len(tick) for _, tick in self.pending) < TARGET_BATCH):
             events = self.selector.select(timeout=max(0.0, end - time.monotonic()))
             if not events:
                 return

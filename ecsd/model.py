@@ -3,14 +3,14 @@
 ``PI0Pytorch`` built from openpi's ``pi05_libero`` config with a PyTorch checkpoint loaded by
 assignment (the dtype trick that makes 3.6b parameters fit is kept verbatim from the previous
 trainer), the model calls re-exported from :mod:`ecsd.flow` so the trainer has one model import --
-``PrefixNet`` for the frozen teacher's trunk, ``VelocityNet`` for the student (it also returns the
-prefix stack the teacher's action expert decodes), ``cross_velocity`` for that decode -- and
+``VelocityNet`` for the student and for the frozen reference, ``flow_pass`` behind it -- and
 ``sample_actions``, which evaluation uses.
 """
 from __future__ import annotations
 
 import dataclasses
 import functools
+from collections.abc import Sequence
 from pathlib import Path
 
 import jax
@@ -24,16 +24,12 @@ from openpi.models_pytorch.pi0_pytorch import PI0Pytorch
 from openpi.shared import normalize as _normalize
 from openpi.training import config as _config
 
+from ecsd.data.pairs import COLOR_TERMS, tokens
 from ecsd.flow import (  # noqa: F401  (re-exported)
-    PrefixNet,
     VelocityNet,
-    cross_velocity,
     flow_pass,
-    joint_layers,
-    prefix_cache,
     sample_with_path,
     set_attention,
-    velocity,
 )
 
 #: the two cameras of a §6 batch, in the slots openpi's pi05_libero fills (`agentview`, then wrist)
@@ -45,6 +41,20 @@ ACTION_DIM_REAL = 7
 #: the two views of a §6 batch
 CLEAN = "images_clean"
 PERTURBED = "images_perturbed"
+
+# Online photometric ranges, mirroring OpenPI's ``preprocess_observation_pytorch(train=True)``
+# (brightness 0.7-1.3, contrast 0.6-1.4, saturation 0.5-1.5) but drawn PER ROW instead of per
+# batch, so one row of a DDP micro-batch cannot anchor the draw of the others. Gamma is the
+# extra power-law term OpenPI leaves to its own training config.
+BRIGHTNESS = (0.7, 1.3)
+CONTRAST = (0.6, 1.4)
+GAMMA = (0.8, 1.25)
+SATURATION = (0.5, 1.5)
+#: additive Gaussian noise, sigma on the [-1, 1] scale, for the ``NOISE_PROB`` share of augmented rows
+NOISE_SIGMA = 0.02
+NOISE_PROB = 0.3
+#: index of ``CAMERA_SLOTS[0]`` (agentview): the wrist camera keeps its sensor clean
+NOISE_CAMERA = 0
 
 
 def model_config(*, action_horizon: int = 10, paligemma_variant: str = "gemma_2b",
@@ -60,9 +70,9 @@ def model_config(*, action_horizon: int = 10, paligemma_variant: str = "gemma_2b
     remember that the choice is saved into ``aefd.json`` and honoured unchanged at evaluation.
     """
     base = _config.get_config("pi05_libero").model
-    overrides = dict(action_horizon=action_horizon, paligemma_variant=paligemma_variant,
-                     action_expert_variant=action_expert_variant, dtype=dtype,
-                     pytorch_compile_mode=None)
+    overrides = {"action_horizon": action_horizon, "paligemma_variant": paligemma_variant,
+                 "action_expert_variant": action_expert_variant, "dtype": dtype,
+                 "pytorch_compile_mode": None}
     if discrete_state_input is not None:
         overrides["discrete_state_input"] = discrete_state_input
     return dataclasses.replace(base, **overrides)
@@ -159,6 +169,13 @@ def build_model(config: pi0_config.Pi0Config, weights: str | Path, device, *, at
     return model
 
 
+@functools.lru_cache(maxsize=4096)
+def _tokenize_cached(tokenizer: PaligemmaTokenizer, prompt: str) -> tuple[np.ndarray, np.ndarray]:
+    """Cache canonical/paraphrased prompt tokenization when discrete state is off."""
+    tokens, mask = tokenizer.tokenize(prompt, None)
+    return np.asarray(tokens), np.asarray(mask)
+
+
 @functools.lru_cache(maxsize=2)
 def make_tokenizer(max_token_len: int) -> PaligemmaTokenizer:
     return PaligemmaTokenizer(max_token_len)
@@ -172,6 +189,82 @@ def device_tensor(value, device, dtype: torch.dtype | None = None) -> torch.Tens
 def pad_to_action_width(tensor: torch.Tensor, action_dim: int) -> torch.Tensor:
     """Zeros out to the model's action width, as openpi's ``PadStatesAndActions`` does."""
     return torch.nn.functional.pad(tensor, (0, action_dim - tensor.shape[-1]))
+
+
+def color_protected(prompts: Sequence[str], device) -> torch.Tensor:
+    """``(B,)`` bool: rows whose instruction names a colour.
+
+    A saturation shift on "the red mug" changes the referent of the label, so such a row is
+    never desaturated -- the offline cache makes the same exception, and a policy taught to
+    call a now-cyan mug "red" carries a language error the loss cannot see.
+    """
+    return torch.tensor([bool(tokens(prompt) & COLOR_TERMS) for prompt in prompts],
+                        dtype=torch.bool, device=device)
+
+
+def _uniform(shape: tuple[int, ...], bounds: tuple[float, float], *, device: torch.device,
+             generator: torch.Generator | None) -> torch.Tensor:
+    """``shape`` draws from ``U[bounds]`` in one op; a scalar range is passed as ``(x, x)``."""
+    low, high = bounds
+    return torch.rand(shape, device=device, generator=generator) * (high - low) + low
+
+
+def augment_perturbed_images(pixels: torch.Tensor, *, apply_mask: torch.Tensor,
+                             color_protected: torch.Tensor,
+                             generator: torch.Generator | None = None) -> torch.Tensor:
+    """Photometric/sensor augmentation of ``(B, 2, 3, H, W)`` pixels in ``[-1, 1]``.
+
+    Every row gets its own parameters, but only rows whose ``apply_mask`` is True are
+    augmented: the final ``torch.where`` hands the rest back bit-for-bit, which is what keeps
+    the clean-FM anchor and the frozen reference on their untouched observation. Nothing here
+    calls ``.item()``, syncs, or branches on a tensor value -- it runs inside the training step,
+    where one host sync stalls the step for longer than the augmentation costs, and a
+    data-dependent ``if`` is a graph break for ``torch.compile``.
+    """
+    shape = (pixels.shape[0], 1, 1, 1, 1)
+    device = pixels.device
+    brightness = _uniform(shape, BRIGHTNESS, device=device, generator=generator)
+    contrast = _uniform(shape, CONTRAST, device=device, generator=generator)
+    gamma = _uniform(shape, GAMMA, device=device, generator=generator)
+    # drawn even when every row is protected: skipping a draw would move every later draw of the
+    # stream, so the same seed would stop reproducing the same batch
+    saturation = _uniform(shape, SATURATION, device=device, generator=generator)
+    saturation = torch.where(color_protected.view(shape), torch.ones_like(saturation), saturation)
+    sigma = _uniform(shape, (0.0, NOISE_SIGMA), device=device, generator=generator)
+    sigma = sigma * (torch.rand(shape, device=device, generator=generator) < NOISE_PROB).to(pixels.dtype)
+
+    x = (pixels + 1.0) / 2.0
+    x = x * brightness
+    mean = x.mean(dim=(2, 3, 4), keepdim=True)
+    x = (x - mean) * contrast + mean
+    x = x.clamp(0.0, 1.0).pow(gamma)
+    gray = x.mean(dim=2, keepdim=True)
+    x = gray + (x - gray) * saturation
+    x = x * 2.0 - 1.0
+    noise = torch.randn(x.shape, device=device, dtype=x.dtype, generator=generator) * sigma
+    camera = (torch.arange(x.shape[1], device=device) == NOISE_CAMERA).to(x.dtype).view(1, -1, 1, 1, 1)
+    x = (x + noise * camera).clamp(-1.0, 1.0)
+    return torch.where(apply_mask.view(shape), x, pixels)
+
+
+@dataclasses.dataclass(frozen=True)
+class Augmentation:
+    """The online augmentation decided for one batch: which rows, and which of those are protected."""
+
+    rows: torch.Tensor
+    color_protected: torch.Tensor
+
+    def __call__(self, pixels: torch.Tensor) -> torch.Tensor:
+        return augment_perturbed_images(pixels, apply_mask=self.rows, color_protected=self.color_protected)
+
+
+def online_augmentation(clean: torch.Tensor, prompts: Sequence[str], prob: float,
+                       device) -> Augmentation | None:
+    """The batch's online draw, or ``None`` when it is off: clean rows are the FM anchor and never augmented."""
+    if prob <= 0.0:
+        return None
+    return Augmentation(rows=(~clean) & (torch.rand(clean.shape, device=device) < prob),
+                        color_protected=color_protected(prompts, device))
 
 
 @dataclasses.dataclass(frozen=True)
@@ -191,9 +284,16 @@ class Inputs:
     #: Must match the checkpoint's input contract; pi0.5 has no other state input path.
     discrete_state: bool = True
 
-    def observation(self, batch: dict, *, image_key: str, device) -> _model.Observation:
-        """The batch's ``image_key`` view (``images_clean`` or ``images_perturbed``) as an Observation."""
+    def observation(self, batch: dict, *, image_key: str, device,
+                    augment: Augmentation | None = None) -> _model.Observation:
+        """The batch's ``image_key`` view (``images_clean`` or ``images_perturbed``) as an Observation.
+
+        ``augment`` is ``None`` for every evaluation and clean-reference call, which leaves those
+        inputs bit-for-bit what they were before online augmentation existed.
+        """
         pixels = device_tensor(batch[image_key], device, torch.float32).div_(127.5).sub_(1.0)
+        if augment is not None:
+            pixels = augment(pixels)
         rows = pixels.shape[0]
         images = {slot: pixels[:, index] for index, slot in enumerate(CAMERA_SLOTS)}
         images[PAD_SLOT] = torch.zeros_like(images[CAMERA_SLOTS[0]])
@@ -234,9 +334,12 @@ class Inputs:
         the prompt, which is what pi0.5's discrete-state format is.
         """
         tokenizer = make_tokenizer(self.max_token_len)
-        rows = states if states is not None else [None] * len(prompts)
-        tokens, masks = zip(*[tokenizer.tokenize(prompt, state) for prompt, state in zip(prompts, rows, strict=True)],
-                              strict=True)
+        if states is None:
+            tokens, masks = zip(*[_tokenize_cached(tokenizer, prompt) for prompt in prompts], strict=True)
+        else:
+            pairs = [tokenizer.tokenize(prompt, state)
+                     for prompt, state in zip(prompts, states, strict=True)]
+            tokens, masks = zip(*pairs, strict=True)
         return (device_tensor(np.stack(tokens), device, torch.int64),
                 device_tensor(np.stack(masks), device, torch.bool))
 

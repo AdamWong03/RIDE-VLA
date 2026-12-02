@@ -8,7 +8,7 @@ observations are two *renderings* of one simulator state, not two frames of a vi
 
 Why the clean branch is a render and not the recorded LeRobot frame: a re-render at the
 *original* camera pose differs from the recorded frame by MAE 3.34-4.22, which is 30-50% of a
-mild camera perturbation (§3.2). Mixing a recorded clean branch with a rendered perturbed one
+mild camera perturbation (docs/ECSD.md §2). Mixing a recorded clean branch with a rendered perturbed one
 puts that gap inside the pair, so both branches come from the same renderer.
 
 Per task, the inputs are:
@@ -30,7 +30,7 @@ layout carries one category per variant (``var<k>_cat``): ``var<k>_img_<camera>`
 
 What is written is exactly what `ecsd.data.cache.write_episode` writes and
 `~ecsd.data.cache.read_episode` reads, so the training process needs numpy and PIL only: no
-simulator, no EGL, no torch (§4.3).
+simulator, no EGL, no torch.
 
 Runs where LIBERO and EGL are installed::
 

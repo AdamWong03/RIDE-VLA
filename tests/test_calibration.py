@@ -6,6 +6,22 @@ import torch
 
 from ecsd.train import StepTerms, calibrate, parse_args, weight_for_grad_share
 
+ARGS = ["--init", "base", "--norm-stats", "stats", "--data", "pairs", "--out", "run", "--steps", "10"]
+
+
+def report(tmp_path, **overrides) -> str:
+    """A calibration report as the trainer writes it, with the fields the CLI checks."""
+    body = {"steps": 50, "demo_grad_norm_mean": 1.0, "aefd_grad_norm_mean": 0.1, "aefd_per_demo": 0.1,
+            "target_share": 0.5, "weight": weight_for_grad_share(0.1, 0.5), "weighted_grad_share": 0.5,
+            "loss": "fm_plus_weight_aefd", "aefd_channels": 7, "clean_fm_prob": 0.3,
+            "gradient_scope": "vlm_trainable_parameters_global_batch",
+            "freeze_expert": True, "teacher_mode": "frozen", "distill_mode": "shared_output",
+            "online_aug_prob": 0.6, "paraphrase_prob": 0.0}
+    body |= overrides
+    path = tmp_path / "grad_share.json"
+    path.write_text(json.dumps(body))
+    return str(path)
+
 
 def test_calibration_reaches_the_requested_norm_share(monkeypatch, tmp_path):
     model = torch.nn.Linear(1, 1, bias=False)
@@ -14,35 +30,60 @@ def test_calibration_reaches_the_requested_norm_share(monkeypatch, tmp_path):
 
     def terms(*_args, **_kwargs):
         value = model.weight.square().reshape(1)
-        return StepTerms(value, 0.1 * value)
+        return StepTerms(value, 0.1 * value, torch.zeros(1, dtype=torch.bool))
 
     monkeypatch.setattr("ecsd.train.step_terms", terms)
-    report = calibrate(None, model, None, None, None, None, iter([{}, {}]), "cpu", steps=2, target=0.15)
-    assert report["aefd_per_demo"] == pytest.approx(0.1)
-    assert report["weight"] == pytest.approx(1.764705882)
+    report_body = calibrate(None, None, model, None, iter([{}, {}]), "cpu", parameters=[model.weight],
+                            steps=2, target=0.15, clean_fm_prob=0.3)
+    assert report_body["aefd_per_demo"] == pytest.approx(0.1)
+    assert report_body["weight"] == pytest.approx(1.764705882)
+    assert report_body["gradient_scope"] == "vlm_trainable_parameters_global_batch"
+    assert report_body["clean_fm_prob"] == 0.3
     # Fresh backward with the returned weight, rather than just re-evaluating the formula.
     fm, kd = terms().demo_row.mean(), terms().aefd_row.mean()
     fm_grad = torch.autograd.grad(fm, model.weight)[0].norm()
-    kd_grad = torch.autograd.grad(report["weight"] * kd, model.weight)[0].norm()
+    kd_grad = torch.autograd.grad(report_body["weight"] * kd, model.weight)[0].norm()
     assert float(kd_grad / (fm_grad + kd_grad)) == pytest.approx(0.15)
-    assert report["weighted_grad_share"] == pytest.approx(0.15)
-    path = tmp_path / "grad_share.json"
-    path.write_text(json.dumps(report))
-    args = parse_args(["--init", "base", "--norm-stats", "stats",
-                       "--data", "pairs", "--out", "run", "--steps", "10",
-                       "--aefd-calibration", str(path)])
-    assert args.aefd_weight == report["weight"]
-    assert args.clean_fm_prob == pytest.approx(0.2)
-    report["weight"] = 0.638
-    path.write_text(json.dumps(report))
+    assert report_body["weighted_grad_share"] == pytest.approx(0.15)
+
+
+def test_the_calibrated_weight_reaches_the_training_cli(tmp_path):
+    path = report(tmp_path)
+    args = parse_args([*ARGS, "--aefd-calibration", path])
+    assert args.aefd_weight == pytest.approx(weight_for_grad_share(0.1, 0.5))
+    assert args.clean_fm_prob == pytest.approx(0.3)
+    assert args.freeze_expert is True
+
+
+@pytest.mark.parametrize(("overrides", "message"), [
+    ({"weight": 0.638}, "disagrees"),
+    ({"aefd_channels": 32}, "7-channel"),
+    ({"loss": "cross_expert_aefd"}, "7-channel"),
+    ({"freeze_expert": False}, "freeze-expert"),
+    ({"clean_fm_prob": 0.2}, "clean-fm-prob"),
+    ({"online_aug_prob": 0.2}, "online-aug-prob"),
+    ({"paraphrase_prob": 0.5}, "paraphrase-prob"),
+])
+def test_a_report_measured_for_another_run_is_refused(tmp_path, overrides, message):
+    """A weight is a measurement of *these* gradients: the expert and the clean mix decide it."""
+    path = report(tmp_path, **overrides)
     with pytest.raises(SystemExit):
-        parse_args(["--init", "base", "--norm-stats", "stats",
-                    "--data", "pairs", "--out", "run", "--steps", "10",
-                    "--aefd-calibration", str(path)])
+        parse_args([*ARGS, "--aefd-calibration", path])
 
 
-@pytest.mark.parametrize(("ratio", "target"), [(0, 0.15), (-1, 0.15), (float("nan"), 0.15),
-                                         (float("inf"), 0.15), (1, 0), (1, 1), (1, float("nan"))])
+def test_the_objective_must_be_stated(tmp_path):
+    with pytest.raises(SystemExit):
+        parse_args(ARGS)
+    with pytest.raises(SystemExit):
+        parse_args([*ARGS, "--aefd-weight", "0.35", "--aefd-calibration", report(tmp_path)])
+    # a calibration run states neither: it measures the ratio the weight comes from
+    assert parse_args([*ARGS, "--calibrate-grad-share", "5"]).aefd_weight is None
+    with pytest.raises(SystemExit):
+        parse_args([*ARGS, "--calibrate-grad-share", "5", "--aefd-weight", "0"])
+
+
+@pytest.mark.parametrize(("ratio", "target"), [(0, 0.5), (-1, 0.5), (float("nan"), 0.5),
+                                               (float("inf"), 0.5), (1, 0), (1, 1), (1, float("nan"))])
 def test_invalid_gradient_calibrations_are_rejected(ratio, target):
     with pytest.raises(ValueError, match="gradient"):
         weight_for_grad_share(ratio, target)

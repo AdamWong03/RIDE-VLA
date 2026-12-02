@@ -8,14 +8,14 @@
 
 For a mature VLA, observation shifts do not necessarily change the physical manipulation problem. Robust perception should enable the reuse of existing manipulation capabilities under observation shifts, rather than require the policy to relearn manipulation.
 
-The original AEFD uses a teacher action expert to evaluate functional equivalence, but deploys a separately trained student expert. Functional equivalence under one expert does not necessarily transfer to the other. The latest completed experiment and diagnosis (2026-12-02) motivate removing this separation:
+Four measurements on completed 8×A100 runs fix the design:
 
-- Paired FM raises LIBERO-Plus from 84.1% (released pi0.5 LIBERO) to 87.9%; original AEFD obtains 87.3%.
-- Original AEFD reduces sampled-action invariance MSE by approximately 21x, but does not improve closed-loop success over FM.
-- The same-clean-input model discrepancy MSE (`delta_lag`) is 10.4x the pure observation-perturbation discrepancy MSE (`delta_inv`), accounting for 96.4% of the AEFD loss at step 30k.
-- Cross-expert discrepancy is 34.5% larger in AEFD than in FM.
+- Paired FM raises LIBERO-Plus from 84.1% (released pi0.5 LIBERO) to 87.9%; the two-expert AEFD arm reaches 87.3% (−0.61 pp [−1.31, +0.09] against FM).
+- The two-expert arm reduces 10-step sampled-action invariance MSE by approximately 21x, and still does not improve closed-loop success over FM.
+- In that arm, discrepancy on identical clean inputs is 10.4x the pure observation-perturbation discrepancy and accounts for 96.4% of the AEFD loss at step 30k: the term was measuring the evaluator's own drift, not the shift the policy must absorb.
+- Decoding through a separately trained expert is 34.5% further from the frozen expert's decode than FM's decoding is.
 
-These measurements motivate the design but do not establish the cause of all performance regressions.
+Invariance supervision is not what fails; what the evaluator is, and whether it is the expert that will be deployed, decides what the term measures. The final method fixes one converged expert as both functional evaluator and action generator, and distils the observation encoder into it. These measurements motivate the design but do not establish the cause of all performance regressions.
 
 ## 2. Final method
 
@@ -33,11 +33,11 @@ The shared expert is both the functional evaluator during training and the actio
 
 For a recorded physical state, pair its clean observation and canonical instruction $(o_c, l_c)$ with a perturbed observation and semantically equivalent instruction $(o_p, l_p)$. Both have the same physical state and expert action chunk $A$.
 
-Use the existing six-category offline cache (`camera`, `lighting`, `background`, `sensor`, `appearance`, `combined`), supplemented with zero-overhead GPU online photometric/sensor augmentation and verified semantic paraphrases. Preserve task-relevant information (including color-grounding protection). No new physical-state trajectories or PE-SD transport.
+Use the existing six-category offline cache (`camera`, `lighting`, `background`, `sensor`, `appearance`, `combined`), supplemented with GPU online photometric/sensor augmentation and verified semantic paraphrases. Preserve task-relevant information (including color-grounding protection). No new physical-state trajectories.
 
 ### 2.2 Shared action-expert functional distillation
 
-Use the native per-layer prefix K/V caches that the action expert actually consumes:
+Both decodes are one joint pass: the frozen expert reads a VLM prefix and returns the velocity at one flow state. The two prefixes are
 
 $$C_T = E_0(o_c, l_c),\qquad C_S = E_\theta(o_p, l_p).$$
 
@@ -53,7 +53,7 @@ The functional distillation objective (seven real robot control channels, full h
 
 $$\mathcal L_{\mathrm{AEFD}} = \mathbb E_{\mathrm{pert}}\left[\frac{1}{7H}\|P_7(v_S) - \operatorname{sg}(P_7(v_T))\|_F^2\right].$$
 
-Use the student's native K/V projections via the standard joint forward pass (`flow_pass(..., keep_prefix=False)`), not a reconstruction of its hidden states through the teacher's projections. No hidden-state or K/V matching loss. No separate cross-expert decode is necessary.
+Both velocities come out of `flow_pass`, openpi's joint forward pass: the student's native K/V projections at every layer are what the expert attends to, nothing is reprojected, and the term compares only the two decoded velocities. No hidden-state or K/V matching loss, and no second decode path.
 
 ### 2.3 Joint correctness and functional supervision
 
@@ -71,22 +71,22 @@ This is inspired by PhysWord's joint supervision of shared attributes and concre
 
 ### 2.4 Inference
 
-Deploy the student VLM and the same frozen expert. Standard pi0.5 architecture, no additional parameters, sensors, or inference steps. Reference VLM is training-only. Evaluation uses the student-only EMA checkpoint (`final_ema`) under the exact existing `ecsd/eval/` protocol and `aefd.json` `input_contract`.
+Deploy the student VLM and the same frozen expert. Standard pi0.5 architecture, no additional parameters, sensors, or inference steps. The reference VLM runs in training only. Evaluation scores the evaluation-EMA checkpoint (`final_ema`) under the `ecsd/eval/` protocol and the `aefd.json` `input_contract`.
 
-## 3. Differences from original AEFD
+## 3. Design summary
 
-| Design | Original AEFD | Final AEFD |
-|---|---|---|
-| Goal | Functional invariance | Reuse manipulation knowledge under observation shifts |
-| Initialization | `pi05_base_jax2pt` | `pi05_libero_jax2pt` |
-| Reference | EMA teacher (lagging 2,000 steps) | Frozen reference (`pi05_libero_jax2pt`) |
-| Interface | Per-layer hidden states (`states[:-1]`) | Native per-layer K/V (all 18 layers) |
-| Projection | Teacher reprojects student states | Student native K/V |
-| Evaluator | Teacher expert | Shared frozen expert |
-| Deployment | Separately trained student expert | Same shared frozen expert |
-| Student expert | Trainable | Frozen |
-| FM and SD paths | Separate (`flow_pass` + `cross_velocity`) | Unified (single `flow_pass`) |
-| Inference overhead | None | None |
+| Property | Final design |
+|---|---|
+| Goal | Reuse manipulation knowledge under observation shifts |
+| Initialization | Released `pi05_libero_jax2pt` |
+| Reference | The checkpoint itself, frozen (`requires_grad_(False)`, `eval()`), built only when the AEFD weight is positive |
+| Student interface | The student VLM prefix through the joint pass, its own K/V at all 18 language layers |
+| Projection | Student-native; nothing is reprojected through the reference's |
+| Evaluator | The shared expert (`gemma_expert`, `action_in_proj`, `action_out_proj`, `time_mlp_in`, `time_mlp_out`, `state_proj`) in its frozen state |
+| Deployment | The same shared expert, at the same weights it is evaluated at |
+| Student expert | Frozen: the deployed expert is the evaluator, not a separately trained copy |
+| FM and distillation paths | One `flow_pass` per decode from one `(x_t, t)`: FM on 32 channels, AEFD on 7 |
+| Inference overhead | None: no extra parameters, sensors, or sampling steps |
 
 ## 4. Fixed training recipe
 
@@ -107,9 +107,9 @@ Deploy the student VLM and the same frozen expert. Standard pi0.5 architecture, 
 | Perturbed samples | 70% (offline perturbed images + GPU online aug + optional verified paraphrase) |
 | FM | All samples, 32 channels |
 | AEFD | Perturbed samples only, 7 physical channels, unbiased scaling `keep / (1.0 - clean_fm_prob)` |
-| Initial SD gradient share | **50%** (updated from 20% based on §6.1 probe) |
+| Initial AEFD gradient share | **50%** of the summed VLM gradient norm (`λ ≈ 0.35`, §4.1 and §6.1) |
 | Lambda | Calibrate once on trainable VLM parameters over global batch (`λ = 1 / r`), then fix; `--aefd-warmup 0` (LR already warms up over 500 steps and step-0 `cos(g_FM, g_AEFD) = +0.53`) |
-| Evaluation EMA | 0.999, student trainable weights only (`final_ema`); never used as distillation reference |
+| Evaluation EMA | 0.999 over the trainable tensors (`final_ema`); never the distillation reference |
 | Action horizon | 10 |
 | Flow steps | 10 |
 | Replan interval | 5 |
@@ -117,15 +117,15 @@ Deploy the student VLM and the same frozen expert. Standard pi0.5 architecture, 
 
 ### 4.1 Calibration rule
 
-Let $r = \|\nabla_{\theta_{\mathrm{VLM}}} \mathcal L_{\mathrm{AEFD}}\| / \|\nabla_{\theta_{\mathrm{VLM}}} \mathcal L_{\mathrm{FM}}\|$ measured over global-batch averaged gradients on trainable VLM parameters at step 0 (`--calibrate-grad-share 50 --calibrate-target 0.50`). For target share $s = 0.50$:
+Let $r = \|\nabla_{\theta_{\mathrm{VLM}}} \mathcal L_{\mathrm{AEFD}}\| / \|\nabla_{\theta_{\mathrm{VLM}}} \mathcal L_{\mathrm{FM}}\|$ measured over global-batch averaged gradients on trainable VLM parameters at the run's initial weights (`--calibrate-grad-share 50 --calibrate-target 0.50`). For target share $s = 0.50$:
 
 $$\lambda = \frac{s}{r(1-s)} = \frac{1}{r}.$$
 
-The share is defined relative to the sum of gradient norms, not the norm of their vector sum. On a 64-sample probe at `clean_fm_prob=0.30`, $r_0 \approx 2.87$, giving $\lambda_{50\%} \approx 0.35$ (vs. $\lambda_{20\%} \approx 0.087$). No dynamic gradient balancing, timestep weights, channel weights, or extra auxiliary losses.
+The share is defined relative to the sum of gradient norms, not the norm of their vector sum. On the 64-sample probe of §6.1 at `clean_fm_prob=0.30`, $r_0 = 2.874$, giving $\lambda_{50\%} \approx 0.35$. No dynamic gradient balancing, timestep weights, channel weights, or extra auxiliary losses.
 
 ### 4.2 Data, online augmentation, and language paraphrases
 
-- **Offline cache**: retain `pairs_v1` (all six categories: `camera`, `lighting`, `background`, `sensor`, `appearance`, `combined`).
+- **Offline cache**: `pairs_v1`, all six categories: `camera`, `lighting`, `background`, `sensor`, `appearance`, `combined`.
 - **GPU online photometric & sensor augmentation (`--online-aug-prob 0.6`)**:
   - Applied **on GPU** as fixed-shape, branchless vectorized PyTorch ops on normalized `[-1, 1]` tensors **strictly to perturbed rows** (never to `images_clean` or the 30% clean-FM anchor rows), avoiding any `torch.compile` graph breaks or `.item()` syncs (`< 0.3 ms/step` vs. `~1.15 s/step` = `< 0.03%` overhead).
   - Transforms per augmented perturbed row (matching OpenPI's photometric ranges while respecting color grounding):
@@ -135,91 +135,67 @@ The share is defined relative to the sum of gradient norms, not the norm of thei
     - Saturation multiplier $\sim U[0.5, 1.5]$ (both cameras, **masked off** per row when the canonical prompt contains any color keyword in `ecsd.data.pairs.COLOR_TERMS`)
     - Mild additive Gaussian noise $\sigma \sim U[0.0, 0.02]$ on `agentview` (`base_0_rgb`) only, applied with probability `0.3` within augmented rows
     - Clamp back to `[-1, 1]`.
-  - Keep `train=False` in OpenPI's `preprocess_observation_pytorch` (its random crop/rotation branch uses Python `if torch.abs(angle) > 0.1:` and would break pairing if applied inconsistently).
+  - `train=False` in OpenPI's `preprocess_observation_pytorch`: its random crop/rotation branch uses a Python `if torch.abs(angle) > 0.1:` and would put a third difference inside the pair if applied inconsistently.
 - **Verified instruction paraphrases (`--paraphrase-prob 0.5`, optional bank)**:
-  - Apply **only on perturbed rows** (`prompt_perturbed`); the frozen reference and the 30% clean-FM anchor rows always use the canonical task instruction (`prompt`).
+  - Applied **only on perturbed rows** (`prompt_perturbed`); the frozen reference and the 30% clean-FM anchor rows always use the canonical task instruction (`prompt`).
   - Paraphrases must preserve objects, colors, spatial relations, direction, and action order, and must be **strictly disjoint from LIBERO-Plus test instructions and instances**.
 - **Scope note**: `Robot Initial States` and `Objects Layout` remain in the full evaluation but are not claimed to be explicitly solved by this same-state method.
 
-## 5. Implementation specification (for coding agent)
+## 5. Implementation specification
 
-This section is the exact implementation contract. Preserve backward compatibility with existing evaluation (`ecsd/eval/`), existing `aefd.json` `input_contract` keys, and existing non-regression tests.
+This section is the contract the code implements: `aefd.json` carries the run's `input_contract`, which `ecsd/eval/` reads back unchanged, beside the objective metadata that says how the checkpoint was trained.
 
-### 5.1 File-by-file changes
+### 5.1 File-by-file contract
 
-1. **`ecsd/train.py`**:
-   - Add parameter partition helper `is_expert_param(name: str) -> bool`: matches `gemma_expert`, `action_in_proj`, `action_out_proj`, `time_mlp_in`, `time_mlp_out`, `state_proj`.
-   - Add CLI flags:
-     - `--teacher-mode {frozen,ema}` (default: `frozen`)
-     - `--distill-mode {shared_output,cross_aefd}` (default: `shared_output`)
-     - `--freeze-expert / --no-freeze-expert` (default: `True`)
-     - `--online-aug-prob` (float in `[0, 1]`, default: `0.6`)
-     - `--paraphrase-file` (optional `Path` to verified JSON paraphrase map `{canonical_prompt: [paraphrase, ...]}`) and `--paraphrase-prob` (float in `[0, 1]`, default: `0.0` when no file given, `0.5` when file is provided)
-   - Update Stage-2 defaults: `--steps 10000`, `--lr 1e-5`, `--min-lr 1e-6`, `--warmup 500`, `--clean-fm-prob 0.3`, `--ema 0.999`, `--ema-end 0.999`, `--aefd-warmup 0`, `--calibrate-target 0.50`.
-   - When `--freeze-expert` is set: set `p.requires_grad_(False)` for all `is_expert_param(name)` on `student` **before** wrapping in DDP and building `MasterWeightAdamW` (which already filters `p.requires_grad`).
-   - Separate the **distillation reference** from the **evaluation EMA**:
-     - When `--teacher-mode frozen`: build one frozen `reference` model from `--init` (`requires_grad_(False)`, `eval()`) when `compute_aefd` or `--calibrate-grad-share` is active; skip building it entirely for FM-only arms (`--aefd-weight 0`) to save VRAM and load time. Never update `reference`.
-     - Always maintain `eval_ema = EmaTeacher(eval_ema_model)` updated from `student` (decay `0.999`) for saving `final_ema` (note: when `--freeze-expert` is True, `eval_ema` only needs to average trainable VLM tensors; frozen expert weights are identical copies).
-   - Unified forward path (`--distill-mode shared_output`):
-     - `VelocityNet` uses `flow_pass(self.model, observation, x_t, time, keep_prefix=False)` (no prefix stack retained).
-     - Reference uses `flow_pass(reference, obs_clean, x_t, time, keep_prefix=False)` under `torch.inference_mode()` (can be `torch.compile`'d via a lightweight `ReferenceNet` wrapper).
-     - `student_batch`: for clean rows (`clean_mask`), substitute `images_clean` and canonical `prompt` (never apply online aug or paraphrase); for perturbed rows (`~clean_mask`), apply GPU online aug (if `online_aug_prob > 0`) and perturbed prompt (if paraphrases enabled).
-     - Loss computation:
-       ```python
-       x_t, u_t = flow_terms(actions, noise, time)
-       demo_row = demo_row_loss(v_student, u_t)  # 32-channel MSE, all rows
-       if compute_aefd:
-           aefd_row = aefd_row_loss(v_student, v_teacher)  # 7-channel MSE
-           keep = (~clean_mask).to(dtype=aefd_row.dtype)
-           aefd_row = aefd_row * (keep / (1.0 - clean_fm_prob))  # unbiased, DDP-additive
-       loss = demo_row.mean() + weight * aefd_row.mean()
-       ```
-     - Keep `cross_aefd` + `ema` paths working if explicitly requested by flags, so historical tests stay green.
-   - Calibration (`calibrate(...)`):
-     - Measure norms over **trainable VLM parameters** (`p.requires_grad and not is_expert_param(name)`), averaged across DDP ranks.
-     - Note: because `shared_output` uses a single `v_student` for both `L_FM` and `L_AEFD`, `demo_row.mean().backward(retain_graph=True)` followed by `aefd_row.mean().backward()` works cleanly out of one graph.
-     - Save `"gradient_scope": "vlm_trainable_parameters_global_batch"`, `"teacher_mode"`, `"distill_mode"`, `"freeze_expert"`, `"clean_fm_prob"`, `"aefd_channels": 7`, `"loss": "fm_plus_weight_aefd"` in `grad_share.json`, and validate compatibility when `--aefd-calibration` is passed.
-   - Record `"teacher_mode"`, `"distill_mode"`, `"freeze_expert"`, `"online_aug_prob"`, `"paraphrase_prob"` in `aefd.json` alongside unchanged `"input_contract"`.
+1. **`ecsd/train.py`**
+   - `is_expert_param(name: str) -> bool` matches `gemma_expert`, `action_in_proj`, `action_out_proj`, `time_mlp_in`, `time_mlp_out`, `state_proj`.
+   - With `--freeze-expert` (default on) every expert parameter gets `requires_grad_(False)` after the student is built, before the DDP wrapper and before `MasterWeightAdamW`, so neither the reducer nor the optimizer ever sees it.
+   - `EmaTeacher(model, only=...)` is the evaluation EMA (`--ema 0.999`), updated once per optimizer step from the student. With the expert frozen, `only` selects every non-expert parameter, so the average covers the trainable VLM tensors; a frozen expert is bit-identical in the student and in the copy.
+   - The frozen reference is a separate `VelocityNet` built from `--init`, `requires_grad_(False)`, `eval()`, and exists only when the AEFD weight is positive: an FM-only arm never builds it. Its forward runs under `torch.inference_mode()`, so the target carries no graph.
+   - `step_terms(net, reference_net, model, inputs, batch, device, *, compute_aefd, clean_fm_prob, online_aug_prob)`: one `(epsilon, t)` draw per row, one flow state `x_t` and target `u_t`, the student decode, and — when `compute_aefd` — the reference decode of the clean view at the same `x_t, t`.
+   - `student_view(batch, clean)` substitutes `images_clean` and the canonical `prompt` on clean rows, `images_perturbed` plus `prompt_perturbed` on the rest, so the clean-FM anchor carries neither an online augmentation nor a paraphrase the reference does not see.
+   - The AEFD row term is multiplied by `keep / (1 - clean_fm_prob)` with `keep = ~clean`, so the batch mean stays the perturbed-row mean and the term stays additive across ranks.
+   - Row losses: `demo_row_loss` over the model's 32 channels on every row, `aefd_row_loss` over the first 7 channels against a detached reference.
+   - `calibrate(..., parameters=..., steps, target, clean_fm_prob, online_aug_prob)` measures `‖∇L_FM‖` and `‖∇L_AEFD‖` in two backwards out of one graph, over the trainable VLM parameters only and all-reduced across ranks, and writes `demo_grad_norm_mean`, `aefd_grad_norm_mean`, `aefd_per_demo`, `target_share`, `weight`, `weighted_grad_share`, `gradient_scope: "vlm_trainable_parameters_global_batch"`, `clean_fm_prob`, `aefd_channels: 7`, `loss: "fm_plus_weight_aefd"`. The saved `grad_share.json` adds `init`, `norm_stats`, `teacher_mode: "frozen"`, `distill_mode: "shared_output"` and `freeze_expert`.
+   - `calibrated_weight` refuses a report whose `aefd_channels`, `loss`, `freeze_expert` or `clean_fm_prob` disagree with the run, and one whose `weight` disagrees with its own ratio and target.
+   - `aefd.json` records `teacher_mode: "frozen"`, `distill_mode: "shared_output"`, `freeze_expert`, `online_aug_prob`, `paraphrase_prob`, `clean_fm_prob` next to the unchanged `input_contract` (`discrete_state`, `state`, `state_normalization`, `action_horizon`, `action_dim`, `max_token_len`).
+   - CLI (exact): `--aefd-weight` XOR `--aefd-calibration` (one is required for a training run; a `--calibrate-grad-share` run states neither), `--aefd-warmup` (default 0), `--clean-fm-prob` 0.3, `--freeze-expert/--no-freeze-expert` (default on), `--online-aug-prob` 0.6, `--paraphrase-file`, `--paraphrase-prob` (0.0 without a bank, 0.5 with one), `--ema` 0.999, `--steps` 10000, `--batch` 64, `--accum` 1, `--lr` 1e-5, `--min-lr` 1e-6, `--warmup` 500, `--clip` 1.0, `--action-horizon` 10, `--calibrate-grad-share` 0, `--calibrate-target` 0.5. The reference mode and the decode mode are not switches: `teacher_mode: "frozen"` and `distill_mode: "shared_output"` are recorded constants.
 
-2. **`ecsd/flow.py`**:
-   - Ensure `VelocityNet` supports `keep_prefix: bool = False` (default `False` for `shared_output`, `True` only when `distill_mode == "cross_aefd"`).
-   - Add `ReferenceNet(nn.Module)` wrapping `flow_pass(self.model, observation, x_t, time, keep_prefix=False)[0]` so the frozen reference forward can be `torch.compile`'d cleanly under `torch.inference_mode()`.
-   - Keep `prefix_cache` and `cross_velocity` untouched for backward compatibility with existing tests and `tools/check_cross_expert.py`.
+2. **`ecsd/flow.py`**
+   - `flow_pass(model, observation, x_t, time) -> (B, H, A)` float32 is openpi's `PI0Pytorch.forward` with the loss removed: same embeddings, same 4D attention masks, same position ids, same checkpointed joint pass, same head.
+   - `VelocityNet` wraps it and is the class of both the student and the frozen reference: both velocities are one call to the same function, so the two decodes cannot drift apart numerically.
+   - `denoise_step` and `sample_with_path` are the sampling path — openpi's Euler integration, 10 steps, also returning the visited flow states. Nothing on the training path samples actions.
 
-3. **`ecsd/model.py`**:
-   - Add a standalone, branchless GPU tensor augmentation function `augment_perturbed_images(pixels: torch.Tensor, *, apply_mask: torch.Tensor, color_protected: torch.Tensor, generator: torch.Generator | None = None) -> torch.Tensor`:
-     - Input `pixels`: `(B, 2, 3, H, W)` float32 in `[-1, 1]`.
-     - `apply_mask`: `(B,)` bool (`~clean_mask & (rand < online_aug_prob)`).
-     - `color_protected`: `(B,)` bool (True if canonical prompt contains a word in `ecsd.data.pairs.COLOR_TERMS`).
-     - Pure vectorized PyTorch ops (`torch.where`, no `.item()`, no Python branching), clamped to `[-1, 1]`.
-   - Call it inside `Inputs.observation(...)` via optional keyword args (default `None` so evaluation and clean reference calls are bit-for-bit unchanged).
+3. **`ecsd/model.py`**
+   - `augment_perturbed_images(pixels, *, apply_mask, color_protected, generator=None)` on `(B, 2, 3, H, W)` float32 in `[-1, 1]`. Vectorized `torch.where` throughout, no `.item()`, no branch on a tensor value, and `apply_mask=False` rows are returned bit-for-bit.
+   - `Augmentation(rows, color_protected)` is one batch's draw; `online_augmentation(clean, prompts, prob, device)` builds it with `rows = ~clean & (rand < prob)`, or returns `None` when `prob <= 0`.
+   - `color_protected(prompts, device)` is True for rows whose canonical prompt contains a term in `ecsd.data.pairs.COLOR_TERMS`.
+   - `Inputs.observation(..., augment=None)` applies the augmentation after normalization and before the vision tower; `augment=None` leaves evaluation and clean-reference inputs untouched.
 
-4. **`ecsd/data/pairset.py`**:
-   - Accept optional `paraphrases: Mapping[str, Sequence[str]] | None = None` and `paraphrase_prob: float = 0.0`.
-   - Keep `sample["prompt"]` as the canonical instruction; when paraphrases are provided, also populate `sample["prompt_perturbed"]` (drawn from `paraphrases[canonical]` with probability `paraphrase_prob`, else canonical) and include `"prompt_perturbed"` in `collate`.
+4. **`ecsd/data/pairset.py`**
+   - `paraphrases` (a `{canonical: [paraphrase, ...]}` bank) and `paraphrase_prob`; a task the bank does not cover keeps its canonical instruction.
+   - Every sample carries `prompt` (canonical, never rewritten) and `prompt_perturbed` (a bank entry drawn with probability `paraphrase_prob`, else canonical); `collate` carries `prompt_perturbed` beside `prompt`, so the trainer decides which rows read which key.
 
-5. **`scripts/train.sh`**:
-   - Support all four Stage-2 arms and calibration cleanly with the new defaults (`ECSD_INIT` pointing to `pi05_libero_jax2pt`):
-     - `calibrate` (VLM-scoped, target 0.50)
-     - `<arm> aefd` (`--freeze-expert --teacher-mode frozen --distill-mode shared_output --aefd-calibration ...`)
-     - `<arm> frozen_fm` (`--freeze-expert --aefd-weight 0`)
-     - `<arm> direct_vel` (`--no-freeze-expert --teacher-mode frozen --distill-mode shared_output --aefd-calibration ...`)
-     - `<arm> full_fm` (`--no-freeze-expert --aefd-weight 0`)
+5. **`scripts/train.sh`**
+   - `calibrate aefd`, `calibrate direct_vel`, then the four training arms: `aefd`, `frozen_fm`, `direct_vel`, `full_fm`.
+   - Each distilling arm reads `runs/calib_<arm>/grad_share.json` and fails if it is missing, so `aefd` and `direct_vel` each calibrate under their own expert freeze and clean-row mix; the FM arms pass `--aefd-weight 0`.
+   - `aefd` and `frozen_fm` pass `--freeze-expert`; `direct_vel` and `full_fm` pass `--no-freeze-expert`.
 
-### 5.2 Required unit & regression checks
+### 5.2 Required checks
 
-Before launching cluster training, verify:
-1. **Frozen-expert gradient flow test (with `gradient_checkpointing_enable()`)**: assert `expert_grads == 0` on all `is_expert_param` tensors, and strictly positive grad norms on VLM Layer 17, VLM `k_proj`/`v_proj`, and `vision_tower`.
-2. **Frozen-reference & student-EMA isolation test**: assert reference parameters are bit-for-bit unchanged across optimizer steps while `eval_ema` tracks student updates only.
-3. **Clean-row isolation & unbiased scaling test**: assert clean rows receive `images_clean` + canonical `prompt`, zero online aug, and zero AEFD loss, and that `aefd_row.mean()` matches the perturbed-only mean in expectation.
-4. **Online GPU augmentation test**: fixed shapes, finite values in `[-1, 1]`, `apply_mask=False` rows are bit-for-bit unchanged, and `color_protected=True` rows have zero saturation change.
-5. **Calibration & metadata test**: VLM-scoped `grad_share.json` validation, `aefd.json` `input_contract` compatibility with `ecsd/eval/libero_plus.py`, plus full `python -m pytest tests -k "not cross_expert" -q` and `ruff check ecsd tests tools`.
+1. **`tests/test_flow.py` — the joint pass and the frozen expert.** The AEFD step's velocity pass equals openpi's training forward minus the loss, bit for bit (`torch.equal`, `atol=0`); freezing the expert leaves the expert no gradient slot at all and still delivers a gradient to VLM layer 17's `k_proj` and `v_proj` and to the vision tower under `gradient_checkpointing_enable()`; the reference pass under `torch.inference_mode()` builds no graph.
+2. **`tests/test_ema.py` — the average and the reference are two different objects.** `theta_ema <- decay*theta_ema + (1-decay)*theta_student` in float32, once per optimizer step; only the selected tensors are averaged; a frozen reference is bit-for-bit unchanged across an optimizer step while the EMA moves.
+3. **`tests/test_loss.py` — the objective.** Clean rows read `images_clean` and the canonical prompt and carry zero AEFD; `keep / (1 - clean_fm_prob)` keeps the expected batch mean equal to the perturbed-row mean; the AEFD term is the 7-channel MSE with a detached target, so no gradient reaches the last 25 channels through it; FM keeps all 32 channels and the total is `FM + weight * AEFD`, not a mixture; the clean mask is stratified per microbatch; and `is_expert_param` catches the action expert and no VLM tensor on real checkpoint names.
+4. **`tests/test_augment.py` — the augmentation.** Masked-off rows come back bit-identical, one row's draw does not move another's, colour-protected rows get saturation exactly 1, and the additive noise reaches `agentview` (`base_0_rgb`) only.
+5. **`tests/test_calibration.py` — the weight and its provenance.** The calibrated weight reaches the CLI from `grad_share.json`; a report measured under another `freeze_expert`, `clean_fm_prob`, channel count or loss name, or whose `weight` disagrees with its own ratio, is refused; `--aefd-weight` and `--aefd-calibration` are mutually exclusive, a training run must state one, and a calibration run states neither.
+
+Plus `python -m pytest tests -q` and `ruff check ecsd tests tools`.
 
 ## 6. Final experiments
 
 ### 6.1 Pre-run empirical validation (150-step held-out 2×4 probe, 2026-12-02)
 
-Before committing 8×A100 compute, all 2×4 combinations (`{Freeze Expert, Train Expert} × {FM, 20%, 50%, λ=1.0}`) were probed on 8×A100 for 150 steps (`batch=8`, 64 train episodes, **16 disjoint held-out validation episodes**, `pi05_libero_jax2pt` init, `lr: 1e-5 → 1e-6`, `30% clean / 70% pert`, identical batches/noise/time). Early-dynamics measurements (1,200 samples; not a closed-loop claim):
+All 2×4 combinations (`{Freeze Expert, Train Expert} × {FM, 20%, 50%, λ=1.0}`) were measured on 8×A100 for 150 steps (`batch=8`, 64 train episodes, **16 disjoint held-out validation episodes**, `pi05_libero_jax2pt` init, `lr: 1e-5 → 1e-6`, `30% clean / 70% pert`, identical batches/noise/time). Early-dynamics measurements (1,200 samples; not a closed-loop claim):
 
 | Arm | Expert | `λ` | Val `fm_c7` ↓ | Val `fm_p7` ↓ | `vel_inv` ↓ | `cam_inv` ↓ | Held-out Action L1 (clean) ↓ | Held-out Action L1 (pert) ↓ | VLM Grad Share `s0 → s50 → s150` |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---|
@@ -233,36 +209,38 @@ Before committing 8×A100 compute, all 2×4 combinations (`{Freeze Expert, Train
 | `DirectVel (50%)` | Train | `0.3479` | **0.05620** | **0.07041** | 0.01263 | 0.02083 | 0.0822 *(+4.1%)* | 0.1074 *(+3.2%)* | `53.9% → 52.0% → 50.6%` |
 | `DirectVel (λ=1.0)` | Train | `1.0000` | 0.05701 | 0.07082 | 0.01280 | 0.02097 | 0.0815 *(+3.2%)* | 0.1057 *(+1.5%)* | `77.0% → 76.2% → 67.7%` |
 
-Three concrete design decisions came out of this probe:
+The table is the evidence for three of §4's fixed choices:
+
 1. **Freezing the action expert preserves 10-step Euler ODE integration**: training the expert lowers one-step `fm_p7` (`0.0714` vs. `0.0744`) but degrades integrated 10-step sampled actions on held-out episodes (`act_c: 0.0790 → 0.0852`, `act_p: 0.1041 → 0.1086`), whereas freezing the expert + 50% distillation retains clean actions to within `+0.25%` (`0.0792`) and achieves the best perturbed action accuracy (`0.1043`).
-2. **50% initial VLM gradient share (`λ ≈ 0.35`) is the clear operating point**: gradient share stayed stable (`53.9% → 51.4%`), whereas 20% (`λ ≈ 0.087`) barely separated from `Frozen-Expert FM` (`0.0812` vs. `0.0815`), and `λ = 1.0` began raising `fm_c7`.
+2. **50% initial VLM gradient share (`λ ≈ 0.35`) is the operating point**: gradient share stayed stable (`53.9% → 51.4%`), whereas 20% (`λ ≈ 0.087`) barely separated from `Frozen-Expert FM` (`0.0812` vs. `0.0815`), and `λ = 1.0` began raising `fm_c7`.
 3. **Gradient flow verified**: with `gemma_expert` + projections + time MLP frozen under `gradient_checkpointing_enable()`, `expert_grads == 0`, while VLM Layer 17, `k_proj`, and `vision_tower` all receive gradients cleanly (`r0 = 2.874`, `cos(g_FM, g_AEFD) = +0.5304`).
 
-### 6.2 Full Stage-2 2×2 experiment matrix
+### 6.2 Full 2×2 experiment matrix
 
 Run the complete **2×2 factorial (4 arms)** with identical mature initialization (`pi05_libero_jax2pt`), training data, online augmentations, verified paraphrases, and 10k-step budget:
 
 | Arm | VLM | Action expert | Objective | Role in 2×2 |
 |---|---|---|---|---|
-| `Full-Param FM` | Train | Train | FM | Baseline Stage-2 adaptation; isolates expert freezing vs. full-parameter FM |
+| `Full-Param FM` | Train | Train | FM | Baseline adaptation; isolates expert freezing against full-parameter FM |
 | `Frozen-Expert FM` | Train | Freeze | FM | Isolates incremental value of functional distillation under frozen expert |
 | `DirectVel` | Train | Train | FM + frozen-ref output distillation (50% VLM share) | End-to-end distillation comparator |
 | `AEFD (ours)` | Train | Freeze | FM + shared-expert functional distillation (50% VLM share) | Proposed method (tests freezing × distillation synergy) |
 
-Historical paired FM and original AEFD (from `pi05_base`, 30k steps) are reported as historical Stage-1 experiments, not matched Stage-2 controls.
-
 External baselines: released pi0.5 LIBERO, OpenVLA-OFT, Cross-View Action Consistency; disclose protocol and input differences rather than claim a direct ranking where settings differ.
 
-Evaluate full LIBERO (2,000 episodes) and LIBERO-Plus (10,030 instances) using the existing corrected protocol (`ecsd/eval/cluster.py --bench both`, `final_ema`). Report all perturbation tracks and base-task retention. Closed-loop success is the primary outcome; functional invariance is a diagnostic, not a replacement for task performance.
+Evaluate full LIBERO (2,000 episodes) and LIBERO-Plus (10,030 instances) under the corrected protocol (`ecsd/eval/cluster.py --bench both`, `final_ema`). Report all perturbation tracks and base-task retention. Closed-loop success is the primary outcome; functional invariance is a diagnostic, not a replacement for task performance.
 
 ## 7. Research claim and limitations
 
 The central hypothesis is that fixing mature manipulation computation as the shared functional reference allows targeted distillation to learn robust perception more effectively than end-to-end adaptation, preserving multi-step ODE action generation while adapting the VLM prefix to observation shifts.
 
-The loss is mathematically equivalent to output distillation with a shared frozen action expert; do not claim that the MSE itself or the eliminated cross-expert decode is novel. Freezing the expert may limit adaptation under severe out-of-distribution shifts, and the method's closed-loop advantage over `DirectVel` and `Frozen-Expert FM` is not yet established by full sweeps. The 10k-step budget and learning rate are fixed research choices; the 50% gradient share is motivated by the 150-step held-out probe, not an exhaustive full-sweep search. No new full closed-loop result is claimed yet.
+The loss is mathematically equivalent to output distillation with a shared frozen action expert; do not claim that the MSE itself or the shared evaluator is novel. Freezing the expert may limit adaptation under severe out-of-distribution shifts, and the method's closed-loop advantage over `DirectVel` and `Frozen-Expert FM` is not yet established by full sweeps. The 10k-step budget and learning rate are fixed research choices; the 50% gradient share is motivated by the 150-step held-out probe, not an exhaustive full-sweep search. No new full closed-loop result is claimed yet.
 
 ## References within this repository
 
-- [Original AEFD](../ECSD.md)
 - [2026-12-02 full experiment](2026-12-02-aefd-vs-paired-fm-8xa100.md)
 - [2026-12-02 diagnosis](2026-12-02-aefd-diagnosis-and-improvement-plan.md)
+- [Trainer](../../ecsd/train.py)
+- [Joint pass](../../ecsd/flow.py)
+- [Launch script](../../scripts/train.sh)
+- [Checks](../../tests/)

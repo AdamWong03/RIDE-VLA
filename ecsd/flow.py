@@ -1,25 +1,23 @@
 """The pi0.5 computations AEFD needs and openpi does not expose.
 
-* ``flow_pass``: v_theta(o, x_t, t) at a *given* flow state, optionally also returning the VLM
-  prefix it was conditioned on, layer by layer.
-* ``cross_velocity``: the same action expert, decoding *another* model's prefix.
+* ``flow_pass``: v_theta(o, x_t, t) at a *given* flow state.
 * ``sample_with_path``: openpi's Euler sampler, also returning every x_t it visited.
 
-openpi's ``PaliGemmaWithExpertModel.forward`` runs the two towers layer by layer and hands back the
-last hidden states only, and it takes the prefix from its own model. AEFD needs both other things.
-``joint_layers`` is openpi's ``compute_layer_complete`` with the per-layer prefix states kept, and
-``prefix_cache`` rebuilds the key/value cache openpi's sampler would have built -- from a prefix
-another model produced. ``tests/test_cross_expert.py`` pins the first against openpi's loop and the
-second against the joint pass.
+``PI0Pytorch.forward`` is openpi's only joint pass at a given flow state and it returns the
+flow-matching MSE, not the velocity. ``flow_pass`` is that pass with the loss removed, so both
+sides of the objective -- the student's decode and the frozen reference's -- go through the one
+path openpi's own training runs, without double-checkpointing the 18 layers or silently forcing
+checkpointing back on when ``--no-grad-checkpoint`` is requested.
 """
 from __future__ import annotations
+
+from collections.abc import Sequence
 
 import torch
 from openpi.models_pytorch import preprocessing_pytorch
 from openpi.models_pytorch.pi0_pytorch import PI0Pytorch, make_att_2d_masks
 from torch import nn
 from transformers.models.gemma import modeling_gemma
-from transformers.models.gemma.modeling_gemma import DynamicCache, rotate_half
 
 
 def set_attention(model: PI0Pytorch, backend: str = "sdpa") -> None:
@@ -50,34 +48,28 @@ def bf16(model: PI0Pytorch) -> bool:
     return layer.self_attn.q_proj.weight.dtype == torch.bfloat16
 
 
-def preprocess(model: PI0Pytorch, observation, *, trim_masked: bool = True):
+def preprocess(model: PI0Pytorch, observation, *, image_keys: Sequence[str] | None = None,
+               trim_masked: bool = False):
     """openpi's preprocessing, with its random image augmentation off, optionally trimming slots.
 
     ``train=True`` in openpi's preprocessing crops the non-wrist cameras by 5% and re-scales them,
     rotates by up to +-5 degrees and jitters brightness, contrast and saturation -- per step, at
-    random. Every branch here is either the clean side of a pair or the perturbed side, and AEFD's
-    whole signal is the difference between the two prefixes, so an augmentation drawn on one side
-    only would be a third difference inside the pair, larger than several of the perturbations of
-    docs §2 (a mild camera re-render moves the frame by MAE 7.8-15.5 at 224 px). Nothing in this
-    repository may draw it: ``preprocess`` is the only door to the vision tower and it always
-    passes ``train=False``.
+    random. Nothing in this repository may draw it: ``preprocess`` is the only door to the vision
+    tower and it always passes ``train=False``. The controlled augmentation of the perturbed branch
+    is ``ecsd.model.augment_perturbed_images``.
 
-    LIBERO pads the third camera slot with a zero image and ``mask=False``. A masked-out slot
-    contributes nothing -- its embedding is multiplied by zero and no token is allowed to attend to
-    it -- but openpi still runs the vision tower over it and drags its 256 tokens through every
-    transformer layer. Dropping it is exact, and it removes ~25% of the prefix tokens, which is why
-    serving does it.
-
-    Training must not, for two reasons. A slot masked for the whole batch is still a *shape* that
-    changes if the mask ever moves, and a graph whose number of image slots changes between steps
-    recompiles from scratch (43-93 s/step, docs §4.6). And the student's prefix and the teacher's
-    prefix have to go through the same preprocessing, or AEFD would compare two decodes of prefixes
-    that differ by the camera list rather than by the observation.
+    LIBERO pads the third camera slot with a zero image and ``mask=False``. Dropping it removes 256
+    dead vision tokens (33% of SigLIP compute and 26% of LLM tokens) with identical attention
+    semantics. Serving passes ``trim_masked=True``; compiled training passes a static
+    ``image_keys=CAMERA_SLOTS`` tuple so no host sync or dynamo graph break occurs.
     """
-    if not trim_masked:
-        return model._preprocess_observation(observation, train=False)
-    keys = [key for key, mask in observation.image_masks.items() if bool(mask.any())]
-    if not keys or len(keys) == len(observation.image_masks):
+    if image_keys is not None:
+        keys = list(image_keys)
+    elif trim_masked:
+        keys = [key for key, mask in observation.image_masks.items() if bool(mask.any())]
+        if not keys or len(keys) == len(observation.image_masks):
+            return model._preprocess_observation(observation, train=False)
+    else:
         return model._preprocess_observation(observation, train=False)
     processed = preprocessing_pytorch.preprocess_observation_pytorch(observation, train=False, image_keys=keys)
     return (list(processed.images.values()), list(processed.image_masks.values()),
@@ -86,20 +78,15 @@ def preprocess(model: PI0Pytorch, observation, *, trim_masked: bool = True):
 
 def joint_layers(model: PI0Pytorch, prefix: torch.Tensor, prefix_pad: torch.Tensor, prefix_att: torch.Tensor,
                  suffix: torch.Tensor, suffix_pad: torch.Tensor, suffix_att: torch.Tensor,
-                 cond: list, *, keep_prefix: bool = False):
-    """One joint prefix/suffix pass, the way ``PaliGemmaWithExpertModel.forward`` runs it.
+                 adarms_cond: torch.Tensor) -> torch.Tensor:
+    """One joint prefix/suffix pass, exact openpi arithmetic with single-level checkpointing.
 
-    Returns ``(prefix_out, suffix_out, states)``. ``states`` is the per-layer prefix input stack --
-    ``states[l]`` is what layer ``l`` of the VLM consumed, so it has ``depth + 1`` entries and is
-    ``None`` unless ``keep_prefix``. Layer ``l`` of the action expert attends to it (§3 of
-    docs/ECSD.md), which is the AEFD interface.
-
-    Keeping the stack costs no memory: the values are the tensors that gradient checkpointing has
-    to retain anyway, being the next layer's inputs.
-
-    The arithmetic is openpi's, statement for statement -- same per-stream norm and projections,
-    same concatenation, same rotary call, same eager attention, same dtype casts. openpi's loop
-    hardcodes 8 heads when it flattens the attention output; the head count is read here.
+    Calling ``PaliGemmaWithExpertModel.forward`` inside ``model._apply_checkpoint`` double-checkpoints
+    all 18 layers (3x forward work during backward for zero VRAM savings), and openpi's
+    ``PaliGemmaWithExpertModel.forward`` hardcodes forcing checkpointing on whenever ``model.training``
+    is True. Running the layer loop directly here avoids both: it checkpoints each layer *once* iff
+    ``model.gradient_checkpointing_enabled and model.training``, and genuinely disables recomputation
+    when ``--no-grad-checkpoint`` is passed.
     """
     towers = [model.paligemma_with_expert.paligemma.language_model, model.paligemma_with_expert.gemma_expert.model]
     pad_masks = torch.cat([prefix_pad, suffix_pad], dim=1)
@@ -107,12 +94,13 @@ def joint_layers(model: PI0Pytorch, prefix: torch.Tensor, prefix_pad: torch.Tens
     att_2d_masks_4d = model._prepare_attention_masks_4d(make_att_2d_masks(pad_masks, att_masks))
     position_ids = torch.cumsum(pad_masks, dim=1) - 1
     rotary = model.paligemma_with_expert.paligemma.model.language_model.rotary_emb
+    cond = [None, adarms_cond]
 
-    def layer_pair(layer_index: int, hidden_pair, attention_mask, positions, adarms_cond):
+    def layer_pair(layer_index: int, hidden_pair, attention_mask, positions, cond_pair):
         queries, keys, values, gates = [], [], [], []
         for index, hidden in enumerate(hidden_pair):
             layer = towers[index].layers[layer_index]
-            hidden, gate = layer.input_layernorm(hidden, cond=adarms_cond[index])
+            hidden, gate = layer.input_layernorm(hidden, cond=cond_pair[index])
             gates.append(gate)
             shape = (*hidden.shape[:-1], -1, layer.self_attn.head_dim)
             queries.append(layer.self_attn.q_proj(hidden).view(shape).transpose(1, 2))
@@ -138,15 +126,14 @@ def joint_layers(model: PI0Pytorch, prefix: torch.Tensor, prefix_pad: torch.Tens
             attn_out = layer.self_attn.o_proj(attn_out[:, start:end])
             attn_out = modeling_gemma._gated_residual(hidden, attn_out, gates[index])
             residual = attn_out.clone()
-            attn_out, gate = layer.post_attention_layernorm(attn_out, cond=adarms_cond[index])
+            attn_out, gate = layer.post_attention_layernorm(attn_out, cond=cond_pair[index])
             if layer.mlp.up_proj.weight.dtype == torch.bfloat16:
                 attn_out = attn_out.to(dtype=torch.bfloat16)
             outputs.append(modeling_gemma._gated_residual(residual, layer.mlp(attn_out), gate))
             start = end
         return tuple(outputs)
 
-    checkpointing = model.gradient_checkpointing_enabled and model.training
-    states = [prefix] if keep_prefix else None
+    checkpointing = model.gradient_checkpointing_enabled and model.training and torch.is_grad_enabled()
     hidden_pair = (prefix, suffix)
     for layer_index in range(towers[0].config.num_hidden_layers):
         if checkpointing:
@@ -155,23 +142,20 @@ def joint_layers(model: PI0Pytorch, prefix: torch.Tensor, prefix_pad: torch.Tens
                 use_reentrant=False, preserve_rng_state=False)
         else:
             hidden_pair = layer_pair(layer_index, hidden_pair, att_2d_masks_4d, position_ids, cond)
-        if keep_prefix:
-            states.append(hidden_pair[0])
 
-    prefix_out, _ = towers[0].norm(hidden_pair[0], cond=cond[0])
-    suffix_out, _ = towers[1].norm(hidden_pair[1], cond=cond[1])
-    return prefix_out, suffix_out, states
+    suffix_out, _ = towers[1].norm(hidden_pair[1], cond=adarms_cond)
+    return suffix_out
 
 
 def flow_pass(model: PI0Pytorch, observation, x_t: torch.Tensor, time: torch.Tensor, *,
-              keep_prefix: bool = False, trim_masked: bool = False):
-    """v_theta(observation, x_t, time) and, on request, the prefix stack it read.
+              image_keys: Sequence[str] | None = None) -> torch.Tensor:
+    """v_theta(observation, x_t, time), ``(B, H, A)`` float32: openpi's ``forward`` without the loss.
 
-    Returns ``(velocity, states, prefix_pad_masks)``: ``(B, H, A)`` float32, the ``depth + 1``
-    prefix states or ``None``, and the prefix padding the caller needs to rebuild a key/value cache
-    from them.
+    The arithmetic is openpi's, statement for statement -- same embeddings, same attention masks,
+    same position ids, same joint layers, same head -- because the frozen reference and the student
+    have to be the same decision function for the difference between their decodes to mean anything.
     """
-    images, img_masks, lang_tokens, lang_masks, state = preprocess(model, observation, trim_masked=trim_masked)
+    images, img_masks, lang_tokens, lang_masks, state = preprocess(model, observation, image_keys=image_keys)
     prefix, prefix_pad, prefix_att = model.embed_prefix(images, img_masks, lang_tokens, lang_masks)
     # ``embed_suffix`` does not cast: openpi's loader leaves the action expert in whatever dtype
     # the checkpoint has, so the flow state and time go in at that dtype (float32 here only for
@@ -183,92 +167,30 @@ def flow_pass(model: PI0Pytorch, observation, x_t: torch.Tensor, time: torch.Ten
         prefix = prefix.to(dtype=torch.bfloat16)
         suffix = suffix.to(dtype=torch.bfloat16)
 
-    _, suffix_out, states = joint_layers(model, prefix, prefix_pad, prefix_att, suffix, suffix_pad, suffix_att,
-                                        [None, adarms_cond], keep_prefix=keep_prefix)
-    suffix_out = suffix_out[:, -model.config.action_horizon:]
-    # the head keeps the checkpoint's dtype (openpi's loader converts only the
-    # paligemma, so a released checkpoint has it in float32); the caller wants float32
+    suffix_out = joint_layers(model, prefix, prefix_pad, prefix_att, suffix, suffix_pad, suffix_att, adarms_cond)
+    # the head keeps the checkpoint's dtype (openpi's loader converts only the paligemma, so a
+    # released checkpoint has it in float32); the loss wants float32
     head = model.action_out_proj.weight.dtype
-    out = model._apply_checkpoint(lambda x: model.action_out_proj(x.to(head)), suffix_out)
-    return out.to(dtype=torch.float32), states, prefix_pad
-
-
-def velocity(model: PI0Pytorch, observation, x_t: torch.Tensor, time: torch.Tensor, *,
-             trim_masked: bool = False) -> torch.Tensor:
-    """v_theta(observation, x_t, time), ``(B, H, A)`` float32. Mirrors ``PI0Pytorch.forward``."""
-    out, _, _ = flow_pass(model, observation, x_t, time, trim_masked=trim_masked)
-    return out
+    out = model.action_out_proj(suffix_out[:, -model.config.action_horizon:].to(head))
+    return out.to(dtype=torch.float32)
 
 
 class VelocityNet(nn.Module):
-    """``PI0Pytorch`` behind a ``forward`` DDP can wrap: ``(observation, x_t, t) -> (v, states, pad)``.
+    """``PI0Pytorch`` behind a ``forward`` DDP and ``torch.compile`` can wrap.
 
-    One forward serves both of the student's terms: the demonstration flow-matching velocity and
-    the prefix stack the teacher's action expert decodes. Two forwards over the same batch would
-    double the most expensive part of the step to recompute what the first one already had.
+    The student and the frozen reference are both one of these: the objective decodes two
+    observations through the same action expert, so there is one forward, one class, and no second
+    decode path to keep numerically in step with the first. ``image_keys`` is stored as a static
+    tuple so dropping LIBERO's always-masked third camera slot needs zero host syncs or graph breaks.
     """
 
-    def __init__(self, model: PI0Pytorch):
+    def __init__(self, model: PI0Pytorch, *, image_keys: Sequence[str] | None = None):
         super().__init__()
         self.model = model
+        self.image_keys = tuple(image_keys) if image_keys is not None else None
 
-    def forward(self, observation, x_t: torch.Tensor, time: torch.Tensor):
-        return flow_pass(self.model, observation, x_t, time, keep_prefix=True)
-
-
-class PrefixNet(nn.Module):
-    """``PI0Pytorch``'s trunk behind a ``forward``: observation -> the prefix stack a decode reads.
-
-    The teacher runs this once per step on the clean view, under ``inference_mode``. It is the
-    second most expensive term of the step and its shapes are constant, so the trainer compiles it
-    with the student. The cross decode stays eager: it builds a key/value cache and sets an
-    attention backend on the config, neither of which belongs in a graph, and neither is where the
-    time is (measured: 0.046 s of a 0.88 s step at batch 32 on 8xA100).
-    """
-
-    def __init__(self, model: PI0Pytorch):
-        super().__init__()
-        self.model = model
-
-    def forward(self, observation, x_t: torch.Tensor, time: torch.Tensor):
-        _, states, prefix_pad = flow_pass(self.model, observation, x_t, time, keep_prefix=True)
-        return states, prefix_pad
-
-
-def prefix_cache(model: PI0Pytorch, states, prefix_pad: torch.Tensor) -> DynamicCache:
-    """The (key, value) cache per layer from prefix states, in ``model``'s own VLM projections.
-
-    This is the half of the joint pass the action expert sees of the prefix: layer ``l``'s norm,
-    key and value projections and rotary embedding applied to someone else's layer-``l`` states,
-    with the positions the same prefix padding gives the joint loop.
-    """
-    positions = torch.cumsum(prefix_pad, dim=1) - 1
-    layers = model.paligemma_with_expert.paligemma.language_model.layers
-    sink = torch.zeros(states[0].shape[0], positions.shape[1], layers[0].self_attn.head_dim,
-                       device=positions.device, dtype=states[0].dtype)
-    cos, sin = model.paligemma_with_expert.paligemma.model.language_model.rotary_emb(sink, positions)
-    cos, sin = cos.unsqueeze(1), sin.unsqueeze(1)
-    cache = DynamicCache()
-    for layer_index, hidden in enumerate(states[:-1]):
-        layer = layers[layer_index]
-        hidden, _ = layer.input_layernorm(hidden, cond=None)
-        shape = (*hidden.shape[:-1], -1, layer.self_attn.head_dim)
-        key = layer.self_attn.k_proj(hidden).view(shape).transpose(1, 2)
-        value = layer.self_attn.v_proj(hidden).view(shape).transpose(1, 2)
-        cache.update((key * cos) + (rotate_half(key) * sin), value, layer_index)
-    return cache
-
-
-def cross_velocity(model: PI0Pytorch, states, prefix_pad: torch.Tensor, x_t: torch.Tensor,
-                   time: torch.Tensor) -> torch.Tensor:
-    """v = D_model(states, x_t, t): ``model``'s action expert decoding someone else's prefix.
-
-    The expert sees the prefix through its key/value cache only, and the prefix tokens cannot
-    attend to the suffix (docs §3), so no part of the other model's stack has to be recomputed.
-    """
-    if states is None:
-        raise ValueError("cross_velocity needs the prefix stack: flow_pass(..., keep_prefix=True)")
-    return denoise_step(model, prefix_pad, prefix_cache(model, states, prefix_pad), x_t, time)
+    def forward(self, observation, x_t: torch.Tensor, time: torch.Tensor) -> torch.Tensor:
+        return flow_pass(self.model, observation, x_t, time, image_keys=self.image_keys)
 
 
 def denoise_step(model: PI0Pytorch, prefix_pad_masks, past_key_values, x_t: torch.Tensor,
@@ -305,7 +227,7 @@ def denoise_step(model: PI0Pytorch, prefix_pad_masks, past_key_values, x_t: torc
     return model.action_out_proj(suffix_out.to(dtype=model.action_out_proj.weight.dtype)).to(dtype=torch.float32)
 
 
-@torch.no_grad()
+@torch.inference_mode()
 def sample_with_path(model: PI0Pytorch, observation, noise: torch.Tensor, num_steps: int = 10):
     """openpi's ``sample_actions`` (Euler, t: 1 -> 0), also returning the visited flow states.
 
@@ -314,7 +236,7 @@ def sample_with_path(model: PI0Pytorch, observation, noise: torch.Tensor, num_st
     """
     device = noise.device
     bsize = noise.shape[0]
-    images, img_masks, lang_tokens, lang_masks, _ = preprocess(model, observation)
+    images, img_masks, lang_tokens, lang_masks, _ = preprocess(model, observation, trim_masked=True)
     prefix_embs, prefix_pad_masks, prefix_att_masks = model.embed_prefix(images, img_masks, lang_tokens, lang_masks)
     prefix_att_2d_masks = make_att_2d_masks(prefix_pad_masks, prefix_att_masks)
     prefix_position_ids = torch.cumsum(prefix_pad_masks, dim=1) - 1

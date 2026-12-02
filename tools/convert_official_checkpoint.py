@@ -41,8 +41,8 @@ def convert(source: Path, out: Path, precision: str) -> Path:
         if str(entry) not in sys.path:
             sys.path.insert(0, str(entry))
 
-    import openpi.models.pi0_config as pi0_config
     import examples.convert_jax_model_to_pytorch as converter
+    import openpi.models.pi0_config as pi0_config
 
     out.mkdir(parents=True, exist_ok=True)
     config = pi0_config.Pi0Config(pi05=True, action_horizon=CONTRACT["action_horizon"],
@@ -76,11 +76,9 @@ def verify(source: Path, out: Path, precision: str) -> int:
         if str(entry) not in sys.path:
             sys.path.insert(0, str(entry))
 
-    import numpy as np
-    import safetensors.torch
-    import torch
-    import openpi.models.pi0_config as pi0_config
     import examples.convert_jax_model_to_pytorch as converter
+    import openpi.models.pi0_config as pi0_config
+    import safetensors.torch
 
     captured = {}
     original = safetensors.torch.save_model
