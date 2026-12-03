@@ -217,7 +217,14 @@ The table is the evidence for three of §4's fixed choices:
 
 ### 6.2 Full 2×2 experiment matrix
 
-Run the complete **2×2 factorial (4 arms)** with identical mature initialization (`pi05_libero_jax2pt`), training data, online augmentations, verified paraphrases, and 10k-step budget:
+Run the complete **2×2 factorial (4 arms)** with identical mature initialization (`pi05_libero_jax2pt`), training data, online augmentations, verified paraphrases, and 10k-step budget.
+
+Measured on this matrix so far (2026-12-03): `AEFD` 88.1% / 97.1% (LIBERO-Plus / plain LIBERO)
+against `Frozen-Expert FM` 87.0% / 95.3%, i.e. +1.07 pp [+0.36, +1.76] and +1.75 pp
+[+0.65, +2.80], with the initialisation at 84.1% / 97.0%. Protocol, per-track breakdown and the
+limitations (single seed, no paraphrase bank) are in
+[2026-12-03-aefd-10k-closed-loop.md](2026-12-03-aefd-10k-closed-loop.md); the `DirectVel` /
+`Full-Param FM` sweeps that decide the freeze × distillation interaction were still queued there.
 
 | Arm | VLM | Action expert | Objective | Role in 2×2 |
 |---|---|---|---|---|
