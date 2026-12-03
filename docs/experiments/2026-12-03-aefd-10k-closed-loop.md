@@ -1,11 +1,10 @@
 # AEFD at 10k steps: the 2×2 closed loop, first two arms
 
 **Status:** the four arms of `docs/experiments/2026-12-02-aefd-final-method.md` §6.2 are trained
-(10,000 steps each). Closed-loop evaluation is reported here for **AEFD** and **Frozen-Expert FM**,
-the pair that isolates the functional-distillation term under a frozen expert. `DirectVel` and
-`Full-Param FM` sweeps were submitted (`ecsd-eval-directvel10k`, `ecsd-eval-fullfm10k`) and were
-still queued on the `8*A100` pack when this was written, so the **freeze × distillation
-interaction** is not in this document and the claim it tests stays open.
+(10,000 steps each) and evaluated on LIBERO-Plus (10,030 instances) and plain LIBERO (2,000
+episodes). §9 reports the complete 2×2 and the freeze × distillation interaction; **the interaction
+is null and the expert freeze is neutral**, which changes what the method may claim — read §9 before
+quoting §5.
 
 ## 1. Runs
 
@@ -138,11 +137,9 @@ Supports:
 
 Does not support (yet):
 
-1. **"The shared frozen expert is the active ingredient."** That needs `direct_vel` (trainable
-   expert + frozen-reference output distillation) and `full_fm`. If `direct_vel` matches `aefd`,
-   the honest claim is that output distillation under this budget is what helps, not the freezing —
-   the loss is mathematically output distillation with a shared expert, which the method doc states
-   itself. This is the decidable question, not a rhetorical one.
+1. **"The shared frozen expert is the active ingredient."** Decided in §9, against it: `direct_vel`
+   matches `aefd` (−0.35 pp [−0.90, +0.18] on LIBERO-Plus), freezing on its own does nothing
+   (+0.14 pp [−0.56, +0.84] against full-parameter FM), and the interaction term contains zero.
 2. **Seed robustness.** One training seed per arm. The intervals above are over evaluation
    instances and measure evaluation noise only; they say nothing about variance across training
    runs. Three seeds of the core pair would cost ~4.5 h of 8×H800 at two jobs at a time.
@@ -173,3 +170,55 @@ pods: the container receives one shared GPU and exposes `/dev/nvidia1` only (no 
 `8*A100` pack. Training is unaffected (no rendering). A failed sweep leaves lease files behind and
 `workqueue.CLAIM_TTL_SECONDS` re-issues them, so the identical command resumes rather than restarts.
 
+
+## 9. The complete 2×2 (all four arms, 2026-12-03 20:30)
+
+`DirectVel` and `Full-Param FM` finished afterwards; the matrix is now closed.
+
+| | LIBERO-Plus | plain LIBERO |
+|---|---|---|
+| **AEFD** (frozen expert + shared-expert distillation) | **88.1%** (8833/10030) | **97.1%** (1942/2000) |
+| **Frozen-Expert FM** (frozen expert, FM only) | 87.0% (8726/10030) | 95.3% (1907/2000) |
+| **DirectVel** (trainable expert + frozen-reference distillation) | **88.4%** (8868/10030) | 96.5% (1930/2000) |
+| **Full-Param FM** (trainable expert, FM only) | 86.9% (8712/10030) | 95.5% (1910/2000) |
+| released pi0.5-LIBERO (the initialisation) | 84.1% | 97.0% |
+
+Paired per unit (1,005 units for LIBERO-Plus, 200 for plain LIBERO, 20,000-draw bootstrap):
+
+| contrast | LIBERO-Plus | plain LIBERO |
+|---|---|---|
+| AEFD − Frozen-Expert FM | **+1.07 pp [+0.36, +1.76]** | **+1.75 pp [+0.65, +2.80]** |
+| DirectVel − Full-Param FM | **+1.56 pp [+0.85, +2.28]** | +1.00 pp [−0.20, +2.20] |
+| Frozen-Expert FM − Full-Param FM (freezing alone) | +0.14 pp [−0.56, +0.84] | −0.15 pp [−1.35, +1.15] |
+| AEFD − DirectVel (which distillation) | −0.35 pp [−0.90, +0.18] | +0.60 pp [−0.40, +1.60] |
+| **interaction (AEFD − FrozenFM) − (DirectVel − FullFM)** | **−0.49 pp [−1.37, +0.40]** | **+0.75 pp [−0.70, +2.20]** |
+
+### What the closed loop says, including the part that is inconvenient
+
+1. **Distillation is the active ingredient, and it replicates.** Adding the term to a frozen-expert
+   arm is +1.07 pp [+0.36, +1.76]; adding it to a trainable-expert arm is +1.56 pp [+0.85, +2.28].
+   Both exclude zero, on the same 10,030 instances, so the effect is not a property of one arm.
+2. **Freezing the expert is not.** Frozen-Expert FM against Full-Param FM is +0.14 pp
+   [−0.56, +0.84] on LIBERO-Plus and −0.15 pp [−1.35, +1.15] on plain LIBERO: no effect either way.
+   Freezing the expert remains a defensible *simplification* — half the trainable parameters, one
+   fewer model to keep consistent, and no measurable cost — but it is not what produces the gain.
+3. **There is no freeze × distillation synergy in these numbers.** The interaction term is
+   −0.49 pp [−1.37, +0.40] and +0.75 pp [−0.70, +2.20]; both intervals contain zero. AEFD and
+   DirectVel are statistically indistinguishable on both benchmarks (−0.35 pp [−0.90, +0.18] and
+   +0.60 pp [−0.40, +1.60]), with DirectVel ahead by a non-significant 0.3 pp on LIBERO-Plus.
+4. **What still separates distillation from plain fine-tuning is base-task retention.** Both FM-only
+   arms sit ~1.5 pp below the initialisation on plain LIBERO (95.3% and 95.5% against 97.0%), and
+   both distilling arms sit at or above it (97.1% and 96.5%). So the claim the data support is
+   "distillation against a frozen reference preserves base-task performance while improving
+   robustness", not "the shared frozen expert is the active ingredient".
+
+### Consequence for the method document
+
+§2 of `2026-12-02-aefd-final-method.md` argues the shared expert should be both the functional
+evaluator and the deployed generator, and §7 says the advantage over `DirectVel` is unestablished.
+It is now established in the direction that costs the argument: **freezing the expert is neutral**.
+The honest options are (a) keep AEFD as the recommended recipe for its cost profile — same accuracy,
+half the trainable parameters, the evaluator is exactly the deployed expert so it cannot drift — and
+report the null on freezing; or (b) drop the freeze and use `DirectVel`, which is the simpler code
+path and is 0.3 pp ahead on the headline benchmark. Either way the loss is "output distillation with
+a frozen reference", which the method document itself already concedes is what the MSE computes.
