@@ -147,9 +147,12 @@ Does not support (yet):
    instances and measure evaluation noise only; they say nothing about variance across training
    runs. Three seeds of the core pair would cost ~4.5 h of 8×H800 at two jobs at a time.
 3. **Language robustness.** `Language Instructions` is flat against the initialisation (84.2% vs
-   84.7%) and only +1.17 pp [−1.22, +2.75] over the FM arm. No paraphrase bank exists on this
-   cluster, so `--paraphrase-prob` fell back to 0.0 and the language lever the method describes was
-   never exercised in any arm. Do not read these numbers as language robustness.
+   84.7%) and only +1.17 pp [−1.22, +2.75] over the FM arm. No paraphrase bank existed when these
+   four arms were trained, so `--paraphrase-prob` fell back to 0.0 and the language lever the method
+   describes was never exercised in any arm. Do not read these numbers as language robustness.
+   A bank now exists — `data/paraphrases_libero_v1.json`, built and reviewed 2026-12-03 by
+   `tools/build_paraphrase_bank.py` — so the next round can turn the lever on; this round cannot
+   claim it.
 4. **Background robustness.** 93.9% vs 96.3% for the initialisation — the one track that drops by a
    non-trivial amount (−2.4 pp) and the one out of scope for a same-state method.
 

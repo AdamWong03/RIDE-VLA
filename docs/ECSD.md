@@ -69,7 +69,14 @@ Training reads the offline cache and adds two image-domain perturbations on pert
   branchless and never syncs to the host, so it stays inside the compiled step.
 * **Verified instruction paraphrases** (`--paraphrase-file`, drawn at `--paraphrase-prob`):
   rewrites that preserve objects, colours, spatial relations, direction and action order, and are
-  strictly disjoint from LIBERO-Plus test instructions and instances.
+  strictly disjoint from LIBERO-Plus test instructions and instances. The bank this repository ships
+  is `data/paraphrases_libero_v1.json`: 40 tasks, 4 rewrites each where the model produced that many,
+  keyed by `episode.task` read out of the pair cache itself, with every rejected candidate and every
+  adjudication reason kept in `data/paraphrases_libero_v1.meta.json`. It is produced by
+  `tools/build_paraphrase_bank.py`, whose hard guard is limited to what can never be equivalent
+  (colour set, counts, negation, narrowing words) and whose location differences are recorded and
+  adjudicated rather than deleted; `--avoid` takes the `(:language ...)` strings of the LIBERO-Plus
+  bddl files so a rewrite cannot reproduce a test instruction.
 
 The 30% clean-FM anchor rows and every reference forward read the identity render and the canonical
 instruction; nothing in the online path may touch them. `ecsd/data/pairset.py` keeps all frames of
