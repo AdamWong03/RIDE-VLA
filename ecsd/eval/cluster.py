@@ -204,7 +204,7 @@ def shard(socket_path: Path, args, units) -> int:
     # the one thing that track is testing.
     np.random.seed(libero_env.SEED)
 
-    sock = connect(socket_path)
+    sock = connect(socket_path, attempts=int(max(1.0, args.server_wait) / 0.5))
 
     def policy(queries):
         send(sock, [tuple(query) for query in queries])
@@ -235,7 +235,13 @@ def shard(socket_path: Path, args, units) -> int:
 
 
 def connect(socket_path: Path, attempts: int = 600) -> socket.socket:
-    """Wait for the server's socket, then connect. A server may still be loading its weights."""
+    """Wait for the server's socket, then connect. A server may still be loading its weights.
+
+    ``attempts`` is 0.5 s apart: the default 600 buys five minutes, which a server that loads a
+    3.6b checkpoint from shared storage can need more of when many shards start at once and compete
+    for the same NFS. ``--server-wait`` is how a caller buys more; 2026-12-03 a 4-card node with 32
+    shards ran out of it and every shard died on a socket that was never wrong, only late.
+    """
     last = None
     for _ in range(attempts):
         sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
@@ -266,6 +272,14 @@ def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     if role == "all" and args.bench == "both":
         return both(args)
+    if role == "all":
+        # One bench, in this process. `both()` gives each phase child the LIBERO checkout on
+        # PYTHONPATH and its own LIBERO_CONFIG_PATH; a single-bench run has no phase child, so
+        # without this every shard -- and `planned_units` right here, which imports the benchmark to
+        # read task languages -- dies on `ModuleNotFoundError: No module named 'libero'`. Measured
+        # 2026-12-03 rerunning one arm's second phase, which the same code had no trouble with
+        # inside `both()`.
+        os.environ.update(phase_env(args, args.bench))
     if role == "server":
         resolve_input_contract(args)
         return Server(build_policy(args), args.shards).run(Path(args.socket))
@@ -393,6 +407,7 @@ def passthrough(args, *, gpus: int = 1, shards: int = 1) -> list[str]:
     # checkpoint itself, and forwarding the orchestrator's resolved copy made every child die on
     # "unrecognized arguments" after those flags stopped existing
     optional = {"--flow-steps": args.flow_steps,
+                "--server-wait": getattr(args, "server_wait", 0),
                 "--norm-stats": args.norm_stats, "--max-tasks": args.max_tasks,
                 "--per-track": args.per_track, "--trials": args.trials,
                 "--max-steps": getattr(args, "max_steps", 0)}

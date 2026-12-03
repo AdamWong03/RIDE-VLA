@@ -362,6 +362,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                         help="environment processes per card; the simulator, not the model, is the "
                              "bottleneck, so this is the throughput knob")
     parser.add_argument("--socket", default=None, help="socket a server binds or a shard connects to")
+    parser.add_argument("--server-wait", type=float, default=300.0, metavar="SECONDS",
+                        help="how long a shard waits for its policy server's socket; a server loads "
+                             "a 3.6b checkpoint from shared storage before binding, and on a 4-card "
+                             "node with 32 shards competing for the same NFS the 300 s default was "
+                             "measured to expire (2026-12-03): polling cost, not a broken run")
     parser.add_argument("--trials", type=int, default=50,
                         help="plain LIBERO: start states per task (published protocol uses 50)")
     parser.add_argument("--per-track", type=int, default=None,
