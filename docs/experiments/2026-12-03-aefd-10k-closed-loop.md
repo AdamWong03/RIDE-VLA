@@ -222,3 +222,14 @@ half the trainable parameters, the evaluator is exactly the deployed expert so i
 report the null on freezing; or (b) drop the freeze and use `DirectVel`, which is the simpler code
 path and is 0.3 pp ahead on the headline benchmark. Either way the loss is "output distillation with
 a frozen reference", which the method document itself already concedes is what the MSE computes.
+
+## 10. Open follow-ups
+
+- **Seeds.** Every number here is one training seed; the paired intervals above are over evaluation
+  instances, so they bound evaluation noise only. Two more seeds of `aefd` and `direct_vel` is the
+  cheapest way to keep the nulls honest.
+- **Language.** `data/paraphrases_libero_v1.json` was built after these arms trained, so all four ran
+  with `paraphrase_prob = 0.0`. The next round exercises it.
+- **Initialisation.** Whether the method also works from `pi05_base` is analysed in
+  [2026-12-03-base-init-analysis.md](2026-12-03-base-init-analysis.md): the teacher is built from
+  `--init`, so from-base needs a decoupled reference before the question can even be asked.
