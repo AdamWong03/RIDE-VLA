@@ -58,19 +58,33 @@ a comparison against undertrained arms says nothing about the method.
 **Option A is the only one that is both new and cheap.** B is a different (weaker) method. C answers
 a scheduling question nobody asked and needs the most tuning.
 
-## 4. Cheap probe before any GPU-hours
+## 4. The probe, measured (2026-12-05)
 
-The teacher question is measurable without training. On one card, in minutes:
+`tools/probe_teacher_gap.py`, one 1×A100 job (`ecsd-teacher-probe`), 8 batches × 8 rows of
+`pairs_v1`, one shared `(ε, t)` draw per batch, 7 physical channels, error against the
+demonstration velocity `u_t = ε − a`:
 
-1. take `theta = pi05_base` and `phi = pi05_libero`, both frozen;
-2. draw the same `(ε, t)` and the same clean rows from `pairs_v1`, compute `x_t`;
-3. compare `mean₇(D_base(E_base(o_c, l_c), x_t, t) − D_libero(E_libero(o_c, l_c), x_t, t))²`, and the
-   same against the ground-truth `u_t`.
+| candidate teacher | clean-view `mse7(v_T − u_t)` | perturbed-view `mse7(v_T − u_t)` |
+|---|---|---|
+| `pi05_libero_jax2pt` (the mature policy) | **0.0454** | 0.0641 |
+| `pi05_base_jax2pt` (the general checkpoint) | **0.3386** | 0.3363 |
+| two teachers, clean view, against each other | 0.3249 | — |
 
-If `base`'s decode is far from the mature one — and it will be, the diagnosis document already shows
-the two differ by more than the perturbation effect on `pi05_base` — then option "distil toward the
-init teacher" is quantitatively dead and only A or B remains. This is the probe to run first; it
-costs one 1×A100 job and settles the framing.
+Read against the scale of the training losses: `L_FM` at the end of a 10k arm is **0.0035–0.0075**
+and `L_AEFD` is **0.0138**. `pi05_libero`'s own decode error (0.0454)
+is the same order as the distillation term it supervises, which is what a usable target looks like.
+`pi05_base`'s decode error (0.3386) is **~50× the FM loss** and **~25×
+the distillation term the student would be optimising**: distilling toward it would not be a weak
+signal, it would be the dominant term pulling toward a wrong function. The two teachers are
+0.3249 apart, i.e. 7.2× the mature
+teacher's own error.
+
+So the framing question is settled quantitatively, not by argument: **`--init` cannot serve as the
+teacher when the init is `pi05_base`**. From-base training needs a decoupled teacher (option A) or
+self-SG (option B); no amount of extra steps fixes a target that is off by two orders of magnitude
+relative to the loss it feeds.
+
+Reproduce: `bash sh/ecsd_teacher_probe.sh` (1 card, minutes) → `runs/teacher_probe/probe.json`.
 
 ## 5. Cost, if it is run anyway (option A)
 
@@ -86,7 +100,7 @@ two-8-GPU-slot budget this project has been running in.
 
 ## 6. Recommendation
 
-**Do not train from base now.** The claim it buys is narrower than it looks — same benchmark, same
+**Do not train from base now, and not with `--init` as the teacher ever.** The claim it buys is narrower than it looks — same benchmark, same
 same-state data, one different initialisation — and the cheapest honest version of it (option A)
 still needs a code change, a recalibration and a full second matrix with its own evaluation before it
 can be compared with §9's numbers.

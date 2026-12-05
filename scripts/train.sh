@@ -74,6 +74,7 @@ SHAPE=(
     --batch "${BATCH:-64}"
     --accum "${ACCUM:-1}"
     --action-horizon 10
+    --seed "${SEED:-42}"
     --lr "${LR:-1e-5}"
     --min-lr "${MIN_LR:-1e-6}"
     --warmup "${WARMUP:-500}"
@@ -128,6 +129,7 @@ case "$MODE" in
             *) OBJECTIVE_ARGS=(--aefd-weight 0) ;;
         esac
         launch --init "$ECSD_INIT" "${SHAPE[@]}" "${PARAPHRASE_ARGS[@]}" "${EXPERT[@]}" \
-            --out "$REPO/runs/$MODE" --steps "${STEPS:-10000}" "${STATE_ARGS[@]}" "${OBJECTIVE_ARGS[@]}"
+            --out "$REPO/runs/$MODE${TAG:+-$TAG}" --steps "${STEPS:-10000}" "${STATE_ARGS[@]}" \
+            "${OBJECTIVE_ARGS[@]}"
         ;;
 esac
