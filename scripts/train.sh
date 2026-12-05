@@ -20,6 +20,9 @@
 #   ECSD_PAIRS       the same-state pair cache                        (required)
 #   ECSD_PARAPHRASES verified paraphrase bank, enables --paraphrase-prob 0.5   (optional)
 #   ECSD_CACHE       root for the per-rank compile caches (default ./runs/.cache)
+#   RUN_TAG          suffix for the output directories, e.g. `_base` -> runs/aefd_base and
+#                    runs/calib_aefd_base; empty keeps the plain names. Set it whenever the same
+#                    recipe runs from a different checkpoint, so the two do not overwrite each other
 #   DISCRETE_STATE   1 to put the state in the prompt, 0 to leave it out, unset to follow the entry
 #   PYTHON           interpreter with torch and this package (default python)
 #   GPUS             processes to start (default: every visible card)
@@ -30,6 +33,7 @@
 set -euo pipefail
 
 MODE=${1:?mode: calibrate | aefd | frozen_fm | direct_vel | full_fm}
+SUFFIX=${RUN_TAG:-}
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 REPO=$(dirname "$HERE")
 PYTHON=${PYTHON:-python}
@@ -113,13 +117,13 @@ case "$MODE" in
         ARM=${2:?which gradients: aefd | direct_vel}
         read -ra EXPERT <<< "$(expert_flags "$ARM")"
         launch --init "$ECSD_INIT" "${SHAPE[@]}" "${PARAPHRASE_ARGS[@]}" "${EXPERT[@]}" \
-            --out "$REPO/runs/calib_$ARM" --calibrate-grad-share "${CALIBRATE_STEPS:-50}" "${STATE_ARGS[@]}"
+            --out "$REPO/runs/calib_$ARM$SUFFIX" --calibrate-grad-share "${CALIBRATE_STEPS:-50}" "${STATE_ARGS[@]}"
         ;;
     aefd | frozen_fm | direct_vel | full_fm)
         read -ra EXPERT <<< "$(expert_flags "$MODE")"
         case "$MODE" in
             aefd | direct_vel)
-                REPORT=$REPO/runs/calib_$MODE/grad_share.json
+                REPORT=$REPO/runs/calib_$MODE$SUFFIX/grad_share.json
                 [ -f "$REPORT" ] || {
                     echo "ERROR: $REPORT is missing; run 'train.sh calibrate $MODE' first" >&2
                     exit 2
@@ -129,7 +133,7 @@ case "$MODE" in
             *) OBJECTIVE_ARGS=(--aefd-weight 0) ;;
         esac
         launch --init "$ECSD_INIT" "${SHAPE[@]}" "${PARAPHRASE_ARGS[@]}" "${EXPERT[@]}" \
-            --out "$REPO/runs/$MODE${TAG:+-$TAG}" --steps "${STEPS:-10000}" "${STATE_ARGS[@]}" \
+            --out "$REPO/runs/$MODE$SUFFIX" --steps "${STEPS:-10000}" "${STATE_ARGS[@]}" \
             "${OBJECTIVE_ARGS[@]}"
         ;;
 esac
