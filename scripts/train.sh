@@ -20,6 +20,9 @@
 #   ECSD_PAIRS       the same-state pair cache                        (required)
 #   ECSD_PARAPHRASES verified paraphrase bank, enables --paraphrase-prob 0.5   (optional)
 #   ECSD_CACHE       root for the per-rank compile caches (default ./runs/.cache)
+#   CALIB_TAG        suffix for the calibration report an arm reads, when it differs from RUN_TAG:
+#                    a calibration measures the initialisation and the clean-row mix, not the step
+#                    budget, so a 30k rerun of a 10k arm reuses the same report
 #   RUN_TAG          suffix for the output directories, e.g. `_base` -> runs/aefd_base and
 #                    runs/calib_aefd_base; empty keeps the plain names. Set it whenever the same
 #                    recipe runs from a different checkpoint, so the two do not overwrite each other
@@ -34,6 +37,7 @@ set -euo pipefail
 
 MODE=${1:?mode: calibrate | aefd | frozen_fm | direct_vel | full_fm}
 SUFFIX=${RUN_TAG:-}
+CALIB_SUFFIX=${CALIB_TAG:-$SUFFIX}
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 REPO=$(dirname "$HERE")
 PYTHON=${PYTHON:-python}
@@ -123,7 +127,7 @@ case "$MODE" in
         read -ra EXPERT <<< "$(expert_flags "$MODE")"
         case "$MODE" in
             aefd | direct_vel)
-                REPORT=$REPO/runs/calib_$MODE$SUFFIX/grad_share.json
+                REPORT=$REPO/runs/calib_$MODE$CALIB_SUFFIX/grad_share.json
                 [ -f "$REPORT" ] || {
                     echo "ERROR: $REPORT is missing; run 'train.sh calibrate $MODE' first" >&2
                     exit 2
