@@ -118,6 +118,22 @@ def parse_args(argv=None):
                    help="probability of drawing a paraphrase for a perturbed row "
                         "(default 0.0 without a bank, 0.5 with one)")
     p.add_argument("--ema", type=float, default=EMA, help="decay of the evaluation EMA")
+    p.add_argument("--teacher", choices=("checkpoint", "ema"), default="checkpoint",
+                   help="what the AEFD reference reads: `checkpoint` freezes --init and distils "
+                        "towards it (the published formulation), `ema` distils towards a moving "
+                        "average of the student, which is what makes a run from a checkpoint that "
+                        "cannot act possible at all")
+    p.add_argument("--teacher-ema-decay", type=float, default=None,
+                   help="decay of the teacher EMA (default: --ema); 0.999 lags the student by ~1000 steps")
+    p.add_argument("--teacher-ema-device", choices=("cpu", "cuda"), default="cpu",
+                   help="where the fp32 average lives: `cpu` streams it from host RAM through one "
+                        "tensor at a time and costs no GPU memory at all; `cuda` keeps it resident")
+    p.add_argument("--teacher-ema-every", type=int, default=20,
+                   help="fold this many student steps per average update when the average is off the "
+                        "GPU; the decay is raised to the same power, so the time constant matches")
+    p.add_argument("--teacher-ema-dtype", choices=("fp32", "fp16"), default="fp32",
+                   help="storage of the teacher shadow: fp32 costs 14.4 GB at 3.6b, fp16 half. fp16 "
+                        "resolves 2**-11, four times finer than bf16, so a 1e-3 update still lands")
     # optimisation (docs §4: peak 1e-5 cosine-decayed to 1e-6 over 10k steps)
     p.add_argument("--lr", type=float, default=1e-5)
     p.add_argument("--min-lr", type=float, default=1e-6, help="cosine floor")
@@ -201,6 +217,12 @@ def calibrated_weight(p: argparse.ArgumentParser, args) -> float:
         p.error("calibration must use the 7-channel additive objective; recalibrate")
     if report.get("freeze_expert") != args.freeze_expert:
         p.error("calibration was measured with a different --freeze-expert; recalibrate")
+    # A calibration with --teacher ema measures the average before it has moved, which *is* the init
+    # checkpoint, so a `checkpoint` report describes the run's first step exactly. Past that the two
+    # teachers diverge and the share drifts; that is a documented property of the arm, not an error.
+    measured_teacher = report.get("teacher", "checkpoint").split("_ema")[0]
+    if measured_teacher != args.teacher and not (measured_teacher == "checkpoint" and args.teacher == "ema"):
+        p.error("calibration was measured with a different --teacher; recalibrate")
     measured = report.get("clean_fm_prob")
     if measured is None or not math.isclose(float(measured), args.clean_fm_prob, abs_tol=1e-9):
         p.error("calibration was measured under a different --clean-fm-prob; recalibrate")
@@ -255,9 +277,12 @@ def total_row_loss(demo_row: torch.Tensor, aefd_row: torch.Tensor, weight: float
 class EmaTeacher:
     """The evaluation checkpoint: an evaluation-mode copy of the student, moved by an EMA.
 
-    It is the thing that is saved as ``final_ema`` and scored, never a distillation reference --
-    that is the frozen checkpoint itself, and averaging it is what let a teacher and a deployed
-    expert drift apart (docs §1).
+    By default it is the thing that is saved as ``final_ema`` and scored, not a distillation
+    reference: that is the frozen checkpoint itself, and averaging it is what let a teacher and a
+    deployed expert drift apart (docs §1). ``--teacher ema`` turns that around on purpose -- a run
+    that starts from a checkpoint which cannot act yet has no competent frozen teacher to distil
+    towards, so it distils towards this average instead. The two settings are different methods and
+    ``aefd.json`` records which one produced a checkpoint.
 
     The average is kept in float32 and copied into the bf16 forward copy once per optimizer step.
     A bf16 average cannot work: ``1-decay`` is 1e-3 while bf16 resolves 2**-8 of a parameter, so the
@@ -270,14 +295,19 @@ class EmaTeacher:
     """
 
     def __init__(self, model: nn.Module, *, only: Callable[[str], bool] | None = None,
-                 shadow_only: bool = False):
+                 shadow_only: bool = False, dtype: torch.dtype = torch.float32,
+                 device: torch.device | str | None = None):
         if not shadow_only:
             model.requires_grad_(False)
             model.eval()
         self.model = None if shadow_only else model
+        self.dtype = dtype
+        self.storage = torch.device(device) if device is not None else None
         named = dict(model.named_parameters())
         self.keys = [name for name in named if only is None or only(name)]
-        self.shadow = [named[name].detach().to(dtype=torch.float32, copy=True) for name in self.keys]
+        self.shadow = [named[name].detach().to(dtype=dtype, device=self.storage, copy=True)
+                       for name in self.keys]
+        self.step_norm = float("nan")
 
     @torch.no_grad()
     def update(self, student: nn.Module, decay: float) -> None:
@@ -288,10 +318,55 @@ class EmaTeacher:
         copy and per-step shadow->bf16 bandwidth.
         """
         student_params = dict(student.named_parameters())
-        torch._foreach_mul_(self.shadow, decay)
-        torch._foreach_add_(self.shadow, [student_params[name].detach() for name in self.keys], alpha=1 - decay)
+        if self.dtype == torch.float32:
+            # bf16 student weights upcast safely, so the fused path is exact and the fastest
+            torch._foreach_mul_(self.shadow, decay)
+            torch._foreach_add_(self.shadow, [student_params[name].detach() for name in self.keys],
+                                alpha=1 - decay)
+        else:
+            # bf16 -> fp16 is a narrowing cast, so the fused ops refuse the mix; one tensor at a
+            # time keeps the temporary to a single tensor instead of a whole model copy
+            for name, shadow in zip(self.keys, self.shadow, strict=True):
+                shadow.mul_(decay).add_(student_params[name].detach().to(self.dtype), alpha=1 - decay)
         if self.model is not None:
             self.copy_to_model()
+
+    @torch.no_grad()
+    def sync_from(self, student: nn.Module, reference: nn.Module, *, decay: float, every: int) -> None:
+        """One offloaded EMA step: ``every`` students folded at once, averaged in host memory.
+
+        The average itself lives in host RAM, so the GPU only ever holds the bf16 forward copy the
+        reference decodes through. ``decay ** every`` keeps the time constant identical to a
+        per-step average, and the stream is one tensor at a time, so the transient is a single
+        tensor rather than a second model. ``step_norm`` is how far the teacher just moved: a
+        stalled average reads as zero here.
+        """
+        decay_k = decay ** every
+        student_params = dict(student.named_parameters())
+        total = 0.0
+        for name, shadow in zip(self.keys, self.shadow, strict=True):
+            moved = student_params[name].detach().float().to(shadow.device, non_blocking=True)
+            moved.mul_(1.0 - decay_k)
+            before = shadow.clone()
+            shadow.mul_(decay_k).add_(moved)
+            total += (shadow - before).norm().item()
+        self.step_norm = total
+        self.copy_into(reference)
+
+    @torch.no_grad()
+    def copy_into(self, module: nn.Module) -> None:
+        """The averaged weights into another bf16 module: the distillation reference's forward copy."""
+        named = dict(module.named_parameters())
+        for name, shadow in zip(self.keys, self.shadow, strict=True):
+            named[name].copy_(shadow)
+
+    def gap(self, student: nn.Module) -> float:
+        """Mean |teacher - student| over the averaged tensors: a stalled average shows up here."""
+        student_params = dict(student.named_parameters())
+        with torch.no_grad():
+            total = sum((shadow.float() - student_params[name].detach().float()).abs().mean().item()
+                        for name, shadow in zip(self.keys, self.shadow, strict=True))
+        return total / max(len(self.keys), 1)
 
     @torch.no_grad()
     def copy_to_model(self) -> None:
@@ -840,12 +915,25 @@ def main(argv=None) -> int:
         # builds it: 7.2 GB and a load from shared storage that it would not use.
         reference_net = VelocityNet(build_model(config, args.init, device),
                                     image_keys=CAMERA_SLOTS).requires_grad_(False).eval()
+        reference_net_model = reference_net.model
     # Evaluation EMA is saved by rank 0 only and never runs forward during training: keeping a
     # shadow-only FP32 copy on rank 0 saves 7.2 GiB on rank 0, 19.2 GiB on ranks 1..N-1, and
     # avoids a redundant 7.2 GB checkpoint load and per-step bf16 copy.
-    eval_ema = (EmaTeacher(student, only=None if not args.freeze_expert else lambda name: not is_expert_param(name),
-                           shadow_only=True)
-                if is_main and not args.calibrate_grad_share else None)
+    # The teacher decides whether an arm is a *distillation* arm at all: `checkpoint` freezes
+    # --init and distils towards it, `ema` distils towards a moving average of the student. The
+    # average has to live on every rank, because every rank decodes through the reference; the
+    # evaluation checkpoint is the same object on rank 0, so it costs no second shadow.
+    averaged = None if not args.freeze_expert else (lambda name: not is_expert_param(name))
+    teacher_ema = None
+    if args.teacher == "ema" and compute_aefd:
+        teacher_ema = EmaTeacher(student, only=averaged, shadow_only=True,
+                                 dtype=torch.float16 if args.teacher_ema_dtype == "fp16" else torch.float32,
+                                 device=args.teacher_ema_device)
+        log.info("teacher: %s average, %s %s, updated every %d step(s)", args.teacher,
+                 args.teacher_ema_dtype, args.teacher_ema_device, args.teacher_ema_every)
+    eval_ema = (teacher_ema if teacher_ema is not None
+                else EmaTeacher(student, only=averaged, shadow_only=True))
+    eval_ema = eval_ema if (is_main and not args.calibrate_grad_share) else None
     net = VelocityNet(student, image_keys=CAMERA_SLOTS)
     ddp_net = None
     if world > 1 and not args.calibrate_grad_share:
@@ -873,7 +961,10 @@ def main(argv=None) -> int:
                   if parameter.requires_grad and not is_expert_param(name)]
     meta = {"objective": "aefd", "aefd_channels": ACTION_DIM_REAL, "init": args.init,
             "teacher_mode": "frozen", "distill_mode": "shared_output",
-            "freeze_expert": args.freeze_expert, "online_aug_prob": args.online_aug_prob,
+            "freeze_expert": args.freeze_expert, "teacher": args.teacher + (
+                f"_ema{args.teacher_ema_decay if args.teacher_ema_decay is not None else args.ema:g}"
+                f"_{args.teacher_ema_dtype}" if args.teacher == "ema" else ""),
+            "online_aug_prob": args.online_aug_prob,
             "paraphrase_prob": args.paraphrase_prob, "clean_fm_prob": args.clean_fm_prob,
             "optimizer_precision": "fp32_master", "args": vars(args),
             "input_contract": {"discrete_state": bool(inputs.discrete_state),
@@ -941,7 +1032,18 @@ def main(argv=None) -> int:
         clip_norm = clip_grad_norm_fp32(student.parameters(), max_norm=args.clip)
         optim.step()
         optim.zero_grad(set_to_none=True)
-        if eval_ema is not None:
+        if teacher_ema is not None:
+            # every rank advances the teacher and writes it into the reference's forward copy; the
+            # in-place copy keeps the parameter pointers torch.compile captured
+            teacher_decay = args.teacher_ema_decay if args.teacher_ema_decay is not None else args.ema
+            if args.teacher_ema_device == "cpu":
+                if (step + 1) % args.teacher_ema_every == 0:
+                    teacher_ema.sync_from(student, reference_net_model, decay=teacher_decay,
+                                          every=args.teacher_ema_every)
+            else:
+                teacher_ema.update(student, teacher_decay)
+                teacher_ema.copy_into(reference_net_model)
+        elif eval_ema is not None:
             eval_ema.update(student, args.ema)  # rank-0 shadow-only EMA, once per optimizer step
         # the optimiser, the clip and the EMA copy force a full synchronisation, so they belong
         # inside the measured region; without the sync the timer would only measure kernel launches
@@ -953,6 +1055,11 @@ def main(argv=None) -> int:
 
         if is_main:
             record = {key: float(value) for key, value in step_metrics(last, weight=weight, decay=args.ema).items()}
+            if teacher_ema is not None:
+                record["teacher_step_norm"] = teacher_ema.step_norm
+            if device.type == "cuda":
+                record["peak_gpu_gib"] = torch.cuda.max_memory_allocated() / 2 ** 30
+                torch.cuda.reset_peak_memory_stats()
             history.append(record | {"grad_norm": float(clip_norm), "data_s": data_s,
                                      "compute_s": compute_s, "wall_s": data_s + compute_s})
             if (step + 1) % args.log_every == 0 or step == args.steps - 1:

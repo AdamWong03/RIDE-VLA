@@ -23,6 +23,15 @@
 #   CALIB_TAG        suffix for the calibration report an arm reads, when it differs from RUN_TAG:
 #                    a calibration measures the initialisation and the clean-row mix, not the step
 #                    budget, so a 30k rerun of a 10k arm reuses the same report
+#   TEACHER          checkpoint (distil towards the frozen --init, the published formulation) or
+#                    ema (distil towards a moving average of the student, which is the only way a
+#                    run from a checkpoint that cannot act can distil at all); default checkpoint
+#   TEACHER_EMA_DEVICE cpu (the fp32 average lives in host RAM and is streamed in, so it costs no
+#                    GPU memory) or cuda (resident, 12-14 GB); default cpu
+#   TEACHER_EMA_EVERY  student steps folded per average update when offloaded (decay is raised to
+#                    the same power, so the time constant is unchanged); default 20
+#   TEACHER_EMA_DTYPE fp32 (14.4 GB shadow at 3.6b) or fp16 (half; 2**-11 still resolves a 1e-3 update)
+#   TEACHER_EMA_DECAY decay of that average, default --ema
 #   RUN_TAG          suffix for the output directories, e.g. `_base` -> runs/aefd_base and
 #                    runs/calib_aefd_base; empty keeps the plain names. Set it whenever the same
 #                    recipe runs from a different checkpoint, so the two do not overwrite each other
@@ -89,6 +98,10 @@ SHAPE=(
     --clip 1.0
     --clean-fm-prob "${CLEAN_FM_PROB:-0.3}"
     --online-aug-prob "${ONLINE_AUG_PROB:-0.6}"
+    --teacher "${TEACHER:-checkpoint}"
+    --teacher-ema-dtype "${TEACHER_EMA_DTYPE:-fp32}"
+    --teacher-ema-device "${TEACHER_EMA_DEVICE:-cpu}"
+    --teacher-ema-every "${TEACHER_EMA_EVERY:-20}"
     --log-every "${LOG_EVERY:-20}"
     --save-every "${SAVE_EVERY:-0}"
 )
@@ -138,6 +151,6 @@ case "$MODE" in
         esac
         launch --init "$ECSD_INIT" "${SHAPE[@]}" "${PARAPHRASE_ARGS[@]}" "${EXPERT[@]}" \
             --out "$REPO/runs/$MODE$SUFFIX" --steps "${STEPS:-10000}" "${STATE_ARGS[@]}" \
-            "${OBJECTIVE_ARGS[@]}"
+            "${OBJECTIVE_ARGS[@]}" ${TEACHER_EMA_DECAY:+--teacher-ema-decay "$TEACHER_EMA_DECAY"}
         ;;
 esac
