@@ -49,14 +49,15 @@ def bf16(model: PI0Pytorch) -> bool:
 
 
 def preprocess(model: PI0Pytorch, observation, *, image_keys: Sequence[str] | None = None,
-               trim_masked: bool = False):
+               trim_masked: bool = False, train: bool = False):
     """openpi's preprocessing, with its random image augmentation off, optionally trimming slots.
 
     ``train=True`` in openpi's preprocessing crops the non-wrist cameras by 5% and re-scales them,
     rotates by up to +-5 degrees and jitters brightness, contrast and saturation -- per step, at
-    random. Nothing in this repository may draw it: ``preprocess`` is the only door to the vision
-    tower and it always passes ``train=False``. The controlled augmentation of the perturbed branch
-    is ``ecsd.model.augment_perturbed_images``.
+    random. It defaults to off here: the paired objective's controlled augmentation is
+    ``ecsd.model.augment_perturbed_images`` and drawing openpi's on top of it would add a second,
+    unrecorded random transform. The one caller that wants it is the official LIBERO phase, which is
+    the official recipe and therefore runs with the official preprocessing.
 
     LIBERO pads the third camera slot with a zero image and ``mask=False``. Dropping it removes 256
     dead vision tokens (33% of SigLIP compute and 26% of LLM tokens) with identical attention
@@ -68,9 +69,9 @@ def preprocess(model: PI0Pytorch, observation, *, image_keys: Sequence[str] | No
     elif trim_masked:
         keys = [key for key, mask in observation.image_masks.items() if bool(mask.any())]
         if not keys or len(keys) == len(observation.image_masks):
-            return model._preprocess_observation(observation, train=False)
+            return model._preprocess_observation(observation, train=train)
     else:
-        return model._preprocess_observation(observation, train=False)
+        return model._preprocess_observation(observation, train=train)
     processed = preprocessing_pytorch.preprocess_observation_pytorch(observation, train=False, image_keys=keys)
     return (list(processed.images.values()), list(processed.image_masks.values()),
             processed.tokenized_prompt, processed.tokenized_prompt_mask, processed.state)
@@ -148,14 +149,15 @@ def joint_layers(model: PI0Pytorch, prefix: torch.Tensor, prefix_pad: torch.Tens
 
 
 def flow_pass(model: PI0Pytorch, observation, x_t: torch.Tensor, time: torch.Tensor, *,
-              image_keys: Sequence[str] | None = None) -> torch.Tensor:
+              image_keys: Sequence[str] | None = None, train: bool = False) -> torch.Tensor:
     """v_theta(observation, x_t, time), ``(B, H, A)`` float32: openpi's ``forward`` without the loss.
 
     The arithmetic is openpi's, statement for statement -- same embeddings, same attention masks,
     same position ids, same joint layers, same head -- because the frozen reference and the student
     have to be the same decision function for the difference between their decodes to mean anything.
     """
-    images, img_masks, lang_tokens, lang_masks, state = preprocess(model, observation, image_keys=image_keys)
+    images, img_masks, lang_tokens, lang_masks, state = preprocess(model, observation, image_keys=image_keys,
+                                                                 train=train)
     prefix, prefix_pad, prefix_att = model.embed_prefix(images, img_masks, lang_tokens, lang_masks)
     # ``embed_suffix`` does not cast: openpi's loader leaves the action expert in whatever dtype
     # the checkpoint has, so the flow state and time go in at that dtype (float32 here only for
@@ -189,8 +191,9 @@ class VelocityNet(nn.Module):
         self.model = model
         self.image_keys = tuple(image_keys) if image_keys is not None else None
 
-    def forward(self, observation, x_t: torch.Tensor, time: torch.Tensor) -> torch.Tensor:
-        return flow_pass(self.model, observation, x_t, time, image_keys=self.image_keys)
+    def forward(self, observation, x_t: torch.Tensor, time: torch.Tensor,
+                train: bool = False) -> torch.Tensor:
+        return flow_pass(self.model, observation, x_t, time, image_keys=self.image_keys, train=train)
 
 
 def denoise_step(model: PI0Pytorch, prefix_pad_masks, past_key_values, x_t: torch.Tensor,

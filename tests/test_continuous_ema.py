@@ -1,0 +1,364 @@
+"""The continuous from-base EMA mode: the schedule, the guards, and the pieces it composes.
+
+The specification (`docs/experiments/2026-12-09-aefd-continuous-ema-implementation.md`) fixes an
+offset ramp, a phase boundary and a full-model average. These tests pin the arithmetic that the
+schedule and the average must satisfy, and the flag combinations the mode refuses, so a run cannot
+silently execute a different method than the one written down.
+"""
+
+from __future__ import annotations
+
+import argparse
+import math
+
+import numpy as np
+
+import pytest
+import torch
+from torch import nn
+
+from ecsd.data.official import SUITES, LocalLayout
+from ecsd.train import (EmaTeacher, flow_terms, is_expert_param, observation_to, parse_args,
+                         sd_weight, weight_for_grad_share)
+
+# ------------------------------------------------------------------ schedule
+
+
+def test_lambda_is_exactly_zero_over_the_task_warmup():
+    for step in (0, 1, 5_000, 9_999):
+        assert sd_weight(step, lam=0.87, task_warmup=10_000, ramp=2_000) == 0.0
+
+
+def test_the_first_paired_update_carries_lambda_over_ramp_and_full_weight_lands_at_the_ramp_end():
+    lam, warmup, ramp = 0.87, 10_000, 2_000
+    assert sd_weight(warmup, lam=lam, task_warmup=warmup, ramp=ramp) == pytest.approx(lam / ramp)
+    assert sd_weight(warmup + 1, lam=lam, task_warmup=warmup, ramp=ramp) == pytest.approx(2 * lam / ramp)
+    # the ramp reaches full weight on the update that completes step warmup + ramp - 1, i.e. on
+    # completed step 12,000 for a 10,000 warmup and a 2,000 ramp
+    assert sd_weight(warmup + ramp - 2, lam=lam, task_warmup=warmup, ramp=ramp) == pytest.approx(
+        lam * (ramp - 1) / ramp)
+    assert sd_weight(warmup + ramp - 1, lam=lam, task_warmup=warmup, ramp=ramp) == pytest.approx(lam)
+    assert sd_weight(30_000, lam=lam, task_warmup=warmup, ramp=ramp) == pytest.approx(lam)
+
+
+def test_the_task_warmup_offset_is_not_the_step_zero_ramp():
+    """`aefd_weight` ramps from step 0; the continuous schedule must not."""
+    from ecsd.train import aefd_weight
+
+    assert aefd_weight(10_000, weight=0.87, warmup=2_000) == pytest.approx(0.87)
+    assert sd_weight(10_000, lam=0.87, task_warmup=10_000, ramp=2_000) == pytest.approx(0.87 / 2_000)
+
+
+def test_the_twenty_percent_share_is_the_published_formula():
+    ratio = 1.1533
+    share = 0.20
+    lam = weight_for_grad_share(ratio, share)
+    assert lam == pytest.approx(share / (ratio * (1 - share)))
+    assert lam * ratio / (1 + lam * ratio) == pytest.approx(share)
+
+
+# ------------------------------------------------------------------ flag guards
+
+
+VALUE_FLAGS = {
+    "--init": "/tmp/init", "--norm-stats": "/tmp/stats", "--data": "/tmp/pairs",
+    "--out": "/tmp/out", "--steps": "30000", "--batch": "64", "--accum": "4",
+    "--clean-fm-prob": "0", "--teacher": "ema", "--task-warmup": "10000",
+    "--official-data": "/tmp/official", "--sd-ramp": "2000", "--sd-target-share": "0.2",
+    "--sd-calibrate-batches": "50", "--aefd-weight": "0",
+}
+SWITCH_FLAGS = ("--no-freeze-expert",)
+
+
+def base_argv(**overrides) -> list[str]:
+    """The documented command line, with overrides replacing or dropping single flags."""
+    values = dict(VALUE_FLAGS)
+    switches = set(SWITCH_FLAGS)
+    for key, value in overrides.items():
+        if value is None:
+            values.pop(key, None)
+            switches.discard(key)
+        elif key in SWITCH_FLAGS:
+            switches.add(key)
+        else:
+            values[key] = value
+    flat: list[str] = []
+    for key, value in values.items():
+        flat += [key, value]
+    return flat + sorted(switches)
+
+
+def test_the_continuous_mode_parses():
+    args = parse_args(base_argv())
+    assert args.task_warmup == 10_000
+    assert args.teacher == "ema"
+    assert args.freeze_expert is False
+    assert args.clean_fm_prob == 0.0
+    assert args.sd_target_share == pytest.approx(0.2)
+
+
+@pytest.mark.parametrize("override, message", [
+    ({"--official-data": None}, "official-data"),
+    ({"--teacher": "checkpoint"}, "teacher ema"),
+    ({"--no-freeze-expert": None}, "no-freeze-expert"),
+    ({"--clean-fm-prob": "0.3"}, "clean-fm-prob 0"),
+    ({"--aefd-weight": "0.5"}, "boundary calibration"),
+    ({"--aefd-warmup": "500"}, "sd-ramp"),
+    ({"--sd-ramp": "0"}, "sd-ramp"),
+    ({"--sd-target-share": "1.0"}, "sd-target-share"),
+    ({"--task-warmup": "30000"}, "inside the run"),
+])
+def test_incompatible_flags_are_refused(override, message):
+    with pytest.raises(SystemExit) as raised:
+        parse_args(base_argv(**override))
+    assert raised.value.code == 2, f"expected a parser error mentioning {message!r}"
+
+
+def test_official_data_without_a_warmup_is_refused():
+    argv = base_argv(**{"--task-warmup": "0"})
+    with pytest.raises(SystemExit):
+        parse_args(argv)
+
+
+# ------------------------------------------------------------------ the full-model average
+
+
+class Tiny(nn.Module):
+    """A stand-in with an 'expert' subtree so the full-model filter has something to include."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.weight = nn.Parameter(torch.randn(4, 4))
+        self.gemma_expert_proj = nn.Parameter(torch.randn(4))
+
+
+def test_the_average_covers_the_expert_when_nothing_is_frozen():
+    student = Tiny()
+    assert any(is_expert_param(name) for name, _ in student.named_parameters())
+    teacher = EmaTeacher(student, only=None, shadow_only=True, device="cpu")
+    assert set(teacher.keys) == {name for name, _ in student.named_parameters()}
+
+
+@pytest.mark.parametrize("every", [1, 20])
+def test_every_step_average_matches_the_reference_recurrence(every):
+    torch.manual_seed(0)
+    student = Tiny()
+    teacher = EmaTeacher(student, only=None, shadow_only=True, device="cpu")
+    decay = 0.999
+    reference = [tensor.clone() for tensor in teacher.shadow]
+
+    # a reference recurrence that folds `every` students at a time, exactly as decay ** every does
+    for block in range(3):
+        with torch.no_grad():
+            for parameter in student.parameters():
+                parameter.add_(torch.randn_like(parameter) * 0.01)
+        teacher.sync_from(student, Tiny().eval(), decay=decay, every=every)
+        decayed = decay ** every
+        reference = [decayed * ref + (1 - decayed) * parameter.detach().float()
+                     for ref, parameter in zip(reference, student.parameters(), strict=True)]
+    for got, want in zip(teacher.shadow, reference, strict=True):
+        assert torch.allclose(got, want, atol=1e-5)
+
+
+def test_a_stalled_average_reports_a_zero_step_norm():
+    student = Tiny()
+    teacher = EmaTeacher(student, only=None, shadow_only=True, device="cpu")
+    teacher.sync_from(student, Tiny().eval(), decay=0.999, every=1)
+    # mul_/add_ rounding leaves a rounding-sized residual, not a bitwise zero
+    assert teacher.step_norm < 1e-5
+    with torch.no_grad():
+        for parameter in student.parameters():
+            parameter.add_(0.1)
+    teacher.sync_from(student, Tiny().eval(), decay=0.999, every=1)
+    assert teacher.step_norm > 0.0
+
+
+def test_the_reference_forward_copy_receives_the_average():
+    student = Tiny()
+    reference = Tiny()
+    teacher = EmaTeacher(student, only=None, shadow_only=True, device="cpu")
+    with torch.no_grad():
+        for parameter in student.parameters():
+            parameter.add_(0.5)
+    teacher.sync_from(student, reference, decay=0.0, every=1)   # decay 0: the average is the student
+    for got, want in zip(reference.parameters(), student.parameters(), strict=True):
+        assert torch.allclose(got.float(), want.float(), atol=1e-6)
+
+
+# ------------------------------------------------------------------ the local layout shim
+
+
+def test_local_layout_renames_without_touching_values():
+    images = "observation.images.image"
+    payload = {images: "base", "observation.images.wrist_image": "wrist",
+               "observation.state": "state", "action": "actions-array", "task": "open the drawer"}
+    out = LocalLayout()(payload)
+    assert out["image"] == "base"
+    assert out["wrist_image"] == "wrist"
+    assert out["state"] == "state"
+    assert out["actions"] == "actions-array"
+    assert out["task"] == "open the drawer"
+    assert images not in out
+
+
+def test_local_layout_refuses_an_ambiguous_or_incomplete_sample():
+    with pytest.raises(KeyError):
+        LocalLayout()({"image": "a", "observation.images.image": "b", "wrist_image": "c",
+                       "state": "s", "actions": "x"})
+    with pytest.raises(KeyError):
+        LocalLayout()({"image": "a"})
+
+
+# ------------------------------------------------------------------ the saved state
+
+
+def test_saved_state_restores_step_lambda_and_the_average(tmp_path):
+    from ecsd.train import load_training_state, save_training_state
+
+    torch.manual_seed(0)
+    student = Tiny()
+    teacher = EmaTeacher(student, only=None, shadow_only=True, device="cpu")
+    optim = torch.optim.AdamW(student.parameters(), lr=1e-3)
+    (student.weight.sum() + student.gemma_expert_proj.sum()).backward()
+    optim.step()
+
+    args = parse_args(base_argv())
+    args.steps = 30000
+    path = tmp_path / "train_state_step12.pt"
+    save_training_state(path, step=12, lam_max=0.43, optim=optim, teacher_ema=teacher, args=args, world=1)
+
+    fresh_teacher = EmaTeacher(Tiny(), only=None, shadow_only=True, device="cpu")
+    fresh_optim = torch.optim.AdamW(list(student.parameters()), lr=1e-3)
+    step, lam = load_training_state(path, optim=fresh_optim, teacher_ema=fresh_teacher, args=args, world=1)
+    assert (step, lam) == (12, 0.43)
+    for got, want in zip(fresh_teacher.shadow, teacher.shadow, strict=True):
+        assert torch.equal(got, want)
+
+
+def test_a_state_from_another_contract_is_refused(tmp_path):
+    from ecsd.train import load_training_state, save_training_state
+
+    student = Tiny()
+    teacher = EmaTeacher(student, only=None, shadow_only=True, device="cpu")
+    optim = torch.optim.AdamW(student.parameters(), lr=1e-3)
+    args = parse_args(base_argv())
+    path = tmp_path / "state.pt"
+    save_training_state(path, step=5, lam_max=0.1, optim=optim, teacher_ema=teacher, args=args, world=1)
+
+    other = parse_args(base_argv(**{"--task-warmup": "9000"}))
+    with pytest.raises(ValueError, match="different contract"):
+        load_training_state(path, optim=optim, teacher_ema=teacher, args=other, world=1)
+    with pytest.raises(ValueError, match="ranks"):
+        load_training_state(path, optim=optim, teacher_ema=teacher, args=args, world=8)
+
+
+def test_the_observation_move_accepts_numpy_and_keeps_dtypes():
+    """Tensors keep their dtype across the move; a numpy field is still accepted defensively."""
+    import dataclasses as _dc
+
+    @_dc.dataclass
+    class Obs:
+        images: dict
+        image_masks: dict
+        state: object
+        tokenized_prompt: object
+        tokenized_prompt_mask: object
+
+    observation = Obs(
+        images={"base_0_rgb": np.zeros((2, 224, 224, 3), dtype=np.uint8)},
+        image_masks={"base_0_rgb": torch.ones(2, dtype=torch.bool)},
+        state=torch.zeros(2, 32),
+        tokenized_prompt=torch.zeros(2, 200, dtype=torch.int32),
+        tokenized_prompt_mask=torch.zeros(2, 200, dtype=torch.bool),
+    )
+    moved = observation_to(observation, torch.device("cpu"))
+    assert moved.images["base_0_rgb"].dtype == torch.uint8
+    assert moved.state.dtype == torch.float32
+    assert moved.tokenized_prompt.dtype == torch.int32
+    assert moved.tokenized_prompt_mask.dtype == torch.bool
+    assert moved.state.shape == (2, 32)
+
+
+def test_the_loader_converts_nested_batches_to_tensors():
+    from ecsd.data.official import _to_tensors
+
+    batch = {"image": {"base_0_rgb": np.zeros((2, 224, 224, 3), dtype=np.uint8)},
+             "image_mask": {"base_0_rgb": np.ones((2,), dtype=bool)},
+             "state": np.zeros((2, 32), dtype=np.float32),
+             "tokenized_prompt": np.zeros((2, 200), dtype=np.int32)}
+    out = _to_tensors(batch)
+    assert isinstance(out["image"], dict)
+    assert out["image"]["base_0_rgb"].dtype == torch.uint8
+    assert out["image_mask"]["base_0_rgb"].dtype == torch.bool
+    assert out["state"].dtype == torch.float32
+
+
+def test_only_the_official_phase_turns_openpis_training_preprocessing_on():
+    """`preprocess` is the single door to the vision tower; it defaults to the deterministic path."""
+    from ecsd.flow import preprocess
+
+    class FakeModel:
+        def __init__(self) -> None:
+            self.train_flags: list[bool] = []
+
+        def _preprocess_observation(self, observation, *, train=True):  # noqa: ANN001, ANN202
+            self.train_flags.append(train)
+            return "preprocessed"
+
+    observation = type("Obs", (), {"image_masks": {"base_0_rgb": torch.ones(1, dtype=torch.bool)}})()
+    model = FakeModel()
+    assert preprocess(model, observation, trim_masked=True) == "preprocessed"
+    assert model.train_flags == [False]
+    preprocess(model, observation, trim_masked=True, train=True)
+    assert model.train_flags[-1] is True
+
+
+def test_the_training_precision_is_one_dtype_not_openpis_inference_mix():
+    """openpi trains in bf16 throughout; its fp32 norm/vision list belongs to the PyTorch inference
+    port, where the images arrive as float32. A bf16 training run must not carry that mix."""
+    from ecsd import model as model_module
+
+    assert not hasattr(model_module, "apply_openpi_precision")
+    assert not hasattr(model_module, "FLOAT32_SELECTORS")
+
+
+def test_the_official_phase_gives_the_expert_gradients_and_the_teacher_none():
+    """Acceptance check 3: in the warmup phase the untrained expert still learns, the teacher does not.
+
+    The student forward is the one the phase runs: openpi's noise and timestep, one shared flow
+    state, this repository's `flow_pass` with `train=True`, the loss written out in float32. The
+    teacher is the same decode under `no_grad` with `requires_grad_(False)` on every parameter.
+    """
+    from ecsd.flow import flow_pass
+    from tests.test_flow import build, flow_batch, observation
+
+    student = build()
+    student.train()
+    student.gradient_checkpointing_enable()
+    actions, noise, time = flow_batch(student)
+    x_t, u_t = flow_terms(actions, noise, time)
+    velocity = flow_pass(student, observation(seed=0), x_t, time, train=True)
+    (velocity.float() - u_t.float()).pow(2).mean().backward()
+
+    expert = [(name, parameter) for name, parameter in student.named_parameters()
+              if is_expert_param(name) and parameter.requires_grad]
+    assert expert, "the expert is expected to be trainable in this mode"
+    assert any(parameter.grad is not None and parameter.grad.abs().sum() > 0
+               for _, parameter in expert), "no expert parameter received a gradient"
+
+    teacher = build().requires_grad_(False).eval()
+    out = flow_pass(teacher, observation(seed=0), x_t, time, train=False)
+    loss = (out.float() - u_t.float()).pow(2).mean()
+    assert not loss.requires_grad, "the teacher's decode must build no graph"
+    assert all(parameter.grad is None for parameter in teacher.parameters())
+
+
+def test_a_zero_target_share_is_the_matched_control_and_refuses_its_own_distillation():
+    """The doc's FM-only control: same schedule, weight fixed at zero, no teacher forward."""
+    args = parse_args(base_argv(**{"--sd-target-share": "0"}))
+    assert args.sd_target_share == 0.0
+
+    from ecsd.train import sd_weight
+
+    # with a zero share there is nothing to ramp: the weight the schedule produces is exactly zero
+    assert sd_weight(15_000, lam=0.0, task_warmup=args.task_warmup, ramp=args.sd_ramp) == 0.0

@@ -164,6 +164,13 @@ def build_model(config: pi0_config.Pi0Config, weights: str | Path, device, *, at
     # assigning replaces the shared storage the constructor set up; pi0.5 never uses either lm_head,
     # but an untied copy is a 0.5b-parameter tensor that only costs memory and DDP bookkeeping
     model.paligemma_with_expert.paligemma.tie_weights()
+    # One dtype for the whole model, as openpi's *training* runs one dtype: `scripts/train.py` casts
+    # the parameters to bfloat16 and `restore_params(..., dtype=bfloat16)` restores them that way.
+    # The mixed-precision list in `to_bfloat16_for_selected_params` (vision patch/position
+    # embeddings and the normalisations back to float32) belongs to their *PyTorch inference* port:
+    # there the images arrive as float32, so the vision patch embedding has to be float32 to run at
+    # all. Applying it to a training run with bf16 inputs mixes the vision path's dtypes and the
+    # encoder's bf16 matmuls reject the float32 activations.
     model.to(dtype=torch.bfloat16 if precision == "bf16" else torch.float32)
     set_attention(model, attention)
     return model

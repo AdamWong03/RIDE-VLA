@@ -37,6 +37,7 @@ import json
 import logging
 import math
 import os
+import random
 import shutil
 import time
 from collections.abc import Callable, Iterable, Mapping
@@ -106,6 +107,24 @@ def parse_args(argv=None):
                            help="take the weight from a VLM-scoped grad_share.json")
     p.add_argument("--aefd-warmup", type=int, default=0,
                    help="optimizer steps to ramp the AEFD weight over; the recipe is 0")
+    p.add_argument("--official-data", type=Path, default=None,
+                   help="root holding the official LIBERO LeRobot suites; required by --task-warmup")
+    p.add_argument("--task-warmup", type=int, default=0,
+                   help="optimizer steps drawn from the official LIBERO stream before the paired "
+                        "stream; the distillation weight is exactly zero over them")
+    p.add_argument("--sd-ramp", type=int, default=2000,
+                   help="steps after the task warmup over which lambda ramps 0 -> lambda_max")
+    p.add_argument("--sd-target-share", type=float, default=0.20,
+                   help="calibrated share of the sum of the two VLM gradient norms at full weight")
+    p.add_argument("--sd-calibrate-batches", type=int, default=50,
+                   help="effective batches measured at the phase boundary")
+    p.add_argument("--save-training-state", action="store_true",
+                   help="write train_state_step<N>.pt (optimiser masters/moments, teacher shadow, "
+                        "lambda, global step, RNG) so a resume cannot silently reset the schedule")
+    p.add_argument("--resume-state", type=Path, default=None,
+                   help="restart from a train_state_step<N>.pt; the contract is verified, not assumed")
+    p.add_argument("--official-workers", type=int, default=6,
+                   help="dataloader workers for the official stream (video decoding, not compute)")
     p.add_argument("--clean-fm-prob", type=float, default=0.3,
                    help="fraction of rows fed images_clean to student FM (masked out of AEFD) to anchor clean views")
     p.add_argument("--freeze-expert", action=argparse.BooleanOptionalAction, default=True,
@@ -183,6 +202,30 @@ def parse_args(argv=None):
         p.error("--calibrate-target must be strictly between 0 and 1")
     if args.calibrate_grad_share < 0:
         p.error("--calibrate-grad-share must be nonnegative")
+    if args.task_warmup:
+        # the continuous mode is one process with two streams: an official warmup and a paired
+        # distillation phase. Each of these would silently mean something else in that shape.
+        if args.official_data is None:
+            p.error("--task-warmup needs --official-data (the official LIBERO suites)")
+        if args.teacher != "ema":
+            p.error("--task-warmup needs --teacher ema: a frozen checkpoint teacher cannot act from base")
+        if args.freeze_expert:
+            p.error("--task-warmup needs --no-freeze-expert: the expert trains in both phases")
+        if args.clean_fm_prob != 0.0:
+            p.error("--task-warmup needs --clean-fm-prob 0: the paired phase is perturbed on every row")
+        if args.aefd_calibration is not None or args.aefd_weight:
+            p.error("--task-warmup takes lambda from the boundary calibration, not from a report "
+                    "or a fixed weight")
+        if args.aefd_warmup:
+            p.error("--task-warmup uses --sd-ramp for its own ramp; --aefd-warmup would double it")
+        if args.sd_ramp < 1:
+            p.error("--sd-ramp must be at least 1 step")
+        if not 0.0 <= args.sd_target_share < 1.0:
+            p.error("--sd-target-share must be in [0, 1): 0 selects the matched FM-only control")
+        if not 0 < args.task_warmup < args.steps:
+            p.error("--task-warmup must be inside the run")
+    elif args.official_data is not None:
+        p.error("--official-data is only used together with --task-warmup")
     if not math.isfinite(args.clean_fm_prob) or not 0.0 <= args.clean_fm_prob < 1.0:
         p.error("--clean-fm-prob must be in [0, 1)")
     if not math.isfinite(args.online_aug_prob) or not 0.0 <= args.online_aug_prob <= 1.0:
@@ -242,6 +285,18 @@ def calibrated_weight(p: argparse.ArgumentParser, args) -> float:
 def aefd_weight(step: int, *, weight: float, warmup: int) -> float:
     """The AEFD weight at optimizer step ``step``: 0 at 0 ramping to ``weight`` over ``warmup`` steps."""
     return weight * min(1.0, step / warmup) if warmup > 0 else weight
+
+
+def sd_weight(step: int, *, lam: float, task_warmup: int, ramp: int) -> float:
+    """The distillation weight of the continuous schedule, offset by the task warmup.
+
+    ``step`` counts *completed* optimizer steps, so the first paired update (``step == task_warmup``)
+    carries ``lam / ramp`` and full weight is reached ``ramp`` steps later. The step-zero ramp in
+    ``aefd_weight`` cannot express this: its origin is the start of the run, not the phase boundary.
+    """
+    if step < task_warmup:
+        return 0.0
+    return lam * min(1.0, (step - task_warmup + 1) / max(1, ramp))
 
 
 # ----------------------------------------------------------------------------- loss
@@ -346,12 +401,24 @@ class EmaTeacher:
         student_params = dict(student.named_parameters())
         total = 0.0
         for name, shadow in zip(self.keys, self.shadow, strict=True):
-            moved = student_params[name].detach().float().to(shadow.device, non_blocking=True)
+            # copy=True matters: ``.float()`` returns the tensor itself when it is already float32,
+            # so without it the in-place average below would scale the Student's weights in place
+            moved = student_params[name].detach().to(device=shadow.device, dtype=torch.float32,
+                                                    copy=True)
             moved.mul_(1.0 - decay_k)
             before = shadow.clone()
             shadow.mul_(decay_k).add_(moved)
             total += (shadow - before).norm().item()
         self.step_norm = total
+        self.copy_into(reference)
+
+    @torch.no_grad()
+    def advance(self, student: nn.Module, reference: nn.Module, *, decay: float, every: int) -> None:
+        """One teacher update, wherever the average lives, plus the reference's forward copy."""
+        if self.storage is not None and self.storage.type == "cpu":
+            self.sync_from(student, reference, decay=decay, every=every)
+            return
+        self.update(student, decay)
         self.copy_into(reference)
 
     @torch.no_grad()
@@ -860,6 +927,133 @@ def save_ema(ema: EmaTeacher, out: Path, name: str, norm_stats, meta: dict, *,
     return _save_state_dict(state_dict_for_ema(ema, template), out, name, norm_stats, meta | {"weights": "ema"})
 
 
+TRAINING_STATE_CONTRACT = ("init", "data", "norm_stats", "official_data", "steps", "task_warmup",
+                           "sd_ramp", "batch", "accum")
+
+
+def training_state_contract(args) -> dict:
+    return {key: str(getattr(args, key)) for key in TRAINING_STATE_CONTRACT}
+
+
+def save_training_state(path: Path, *, step: int, lam_max: float | None, optim, teacher_ema,
+                        args, world: int) -> None:
+    """Everything a restart needs, plus the contract that says whether it may be used.
+
+    A checkpoint that restores weights but not the schedule is how a run silently changes method:
+    lambda would be re-calibrated (or reset to zero), the optimiser would restart its moments and the
+    teacher would snap back to the student. This file is the answer to that.
+    """
+    payload = {"step": step, "lam_max": lam_max, "world": world,
+               "optim": optim.state_dict(), "contract": training_state_contract(args),
+               "rng": {"torch": torch.get_rng_state(), "numpy": np.random.get_state(),
+                       "python": random.getstate()}}
+    if teacher_ema is not None:
+        payload |= {"teacher_keys": list(teacher_ema.keys),
+                    "teacher_shadow": [tensor.detach().cpu() for tensor in teacher_ema.shadow]}
+    torch.save(payload, path)
+
+
+def load_training_state(path: Path, *, optim, teacher_ema, args, world: int):
+    """Restore a saved state and return ``(completed_step, lambda_max)``."""
+    payload = torch.load(path, map_location="cpu", weights_only=False)
+    saved = payload.get("contract", {})
+    current = training_state_contract(args)
+    mismatch = {key: (saved.get(key), current.get(key)) for key in TRAINING_STATE_CONTRACT
+                if saved.get(key) != current.get(key)}
+    if mismatch:
+        raise ValueError(f"{path} was written for a different contract: {mismatch}")
+    if payload.get("world") != world:
+        raise ValueError(f"{path} was written for {payload.get('world')} ranks, this run has {world}")
+    optim.load_state_dict(payload["optim"])
+    if teacher_ema is not None:
+        if payload.get("teacher_keys") != list(teacher_ema.keys):
+            raise ValueError(f"{path} holds a different teacher parameter set")
+        for shadow, saved_tensor in zip(teacher_ema.shadow, payload["teacher_shadow"], strict=True):
+            shadow.copy_(saved_tensor.to(device=shadow.device, dtype=shadow.dtype))
+    torch.set_rng_state(payload["rng"]["torch"])
+    np.random.set_state(payload["rng"]["numpy"])
+    random.setstate(payload["rng"]["python"])
+    return int(payload["step"]), payload.get("lam_max")
+
+
+def observation_to(observation, device):
+    """openpi's ``Observation`` onto the device, without touching dtype or layout."""
+    def move(value):
+        tensor = value if isinstance(value, torch.Tensor) else torch.as_tensor(np.asarray(value))
+        return tensor.to(device, non_blocking=True)
+
+    return dataclasses.replace(
+        observation,
+        images={key: move(value) for key, value in observation.images.items()},
+        image_masks={key: move(value) for key, value in observation.image_masks.items()},
+        state=move(observation.state),
+        tokenized_prompt=move(observation.tokenized_prompt),
+        tokenized_prompt_mask=move(observation.tokenized_prompt_mask),
+    )
+
+
+def boundary_calibration(*, net, reference_net, student, inputs, batches, device, vlm_parameters,
+                         args, out, world, teacher_ema) -> float:
+    """Measure the distillation share at the phase boundary and return ``lambda_max``.
+
+    Uses the Student and the teacher *as they are* at that step — not the base weights and not a
+    frozen copy — over ``--sd-calibrate-batches`` effective batches of the paired stream, through a
+    dedicated iterator so the training sampler is not advanced. Nothing is stepped: no optimiser
+    update, no clipping, no scheduler advance, no EMA update, and the RNG state is restored so the
+    training stream continues where it would have.
+    """
+    if teacher_ema is not None:
+        teacher_ema.copy_into(reference_net.model)   # the block below queries the current average
+    saved = (torch.get_rng_state(), np.random.get_state(), random.getstate())
+    try:
+        report = calibrate(net, reference_net, student, inputs, batches, device,
+                           parameters=vlm_parameters, steps=args.sd_calibrate_batches,
+                           target=args.sd_target_share, clean_fm_prob=args.clean_fm_prob,
+                           online_aug_prob=args.online_aug_prob)
+    finally:
+        torch.set_rng_state(saved[0])
+        np.random.set_state(saved[1])
+        random.setstate(saved[2])
+        student.zero_grad(set_to_none=True)
+    decay = args.teacher_ema_decay if args.teacher_ema_decay is not None else args.ema
+    # ``calibrate`` reports its own batch count under "steps"; in a run's boundary file that name
+    # reads as the run's step budget, so it is renamed and the budget is written separately.
+    report = {("calibrate_batches" if key == "steps" else key): value for key, value in report.items()}
+    report |= {"completed_step": args.task_warmup, "total_steps": args.steps,
+               "init": str(args.init),
+               # the two things that were actually measured: the Student as it stood at the boundary,
+               # and the average that was feeding the distillation
+               "student_identifier": f"step{args.task_warmup}_student",
+               "teacher_identifier": f"ema_shadow_decay{decay}_every{args.teacher_ema_every}"
+                                     f"_updates{args.task_warmup}",
+               "teacher": args.teacher, "teacher_ema_decay": decay,
+               "teacher_ema_every": args.teacher_ema_every, "teacher_ema_dtype": args.teacher_ema_dtype,
+               "freeze_expert": args.freeze_expert, "clean_fm_prob": args.clean_fm_prob,
+               "online_aug_prob": args.online_aug_prob, "paraphrase_prob": args.paraphrase_prob,
+               "action_horizon": args.action_horizon, "batch": args.batch, "accum": args.accum,
+               "world": world, "norm_stats": str(args.norm_stats),
+               "official_data": str(args.official_data), "seed": args.seed}
+    if is_main_rank():
+        path = out / f"grad_share_step{args.task_warmup}.json"
+        path.write_text(json.dumps(report, indent=1))
+        log.info("boundary calibration: %s", json.dumps(report))
+    return float(report["weight"])
+
+
+def rank_mean(value: float) -> float:
+    """The mean of a scalar over ranks: the log reports the run, not rank 0's slice of it."""
+    if not dist.is_initialized() or dist.get_world_size() == 1:
+        return float(value)
+    tensor = torch.tensor([float(value)], dtype=torch.float64, device=torch.cuda.current_device()
+                          if torch.cuda.is_available() else "cpu")
+    dist.all_reduce(tensor, op=dist.ReduceOp.SUM)
+    return float(tensor.item()) / dist.get_world_size()
+
+
+def is_main_rank() -> bool:
+    return not dist.is_initialized() or dist.get_rank() == 0
+
+
 # ----------------------------------------------------------------------------- main
 
 def main(argv=None) -> int:
@@ -893,6 +1087,18 @@ def main(argv=None) -> int:
     if args.batch % world:
         raise SystemExit(f"--batch {args.batch} is not divisible by world size {world}")
     batches = paired_loader(dataset, args.batch // world, workers=args.workers, seed=args.seed * 1000 + rank)
+    official_batches = calibration_batches = None
+    if args.task_warmup:
+        from ecsd.data.official import official_loader
+
+        # phase 1 reads the official LIBERO stream and nothing else; the calibration gets its own
+        # paired iterator so measuring the share cannot advance the training sampler
+        official_batches = official_loader(root=args.official_data, norm_stats_path=args.norm_stats,
+                                           batch=args.batch // world, action_horizon=args.action_horizon,
+                                           world=world, rank=rank, workers=args.official_workers,
+                                           seed=args.seed * 7919 + rank)
+        calibration_batches = paired_loader(dataset, args.batch // world, workers=args.workers,
+                                           seed=args.seed * 104729 + rank + 1)
     if is_main:
         log.info("data: %s", json.dumps(dataset.stats()))
 
@@ -908,7 +1114,12 @@ def main(argv=None) -> int:
             if is_expert_param(name):
                 parameter.requires_grad_(False)
     # a calibration run measures both gradients; a training run's AEFD term exists when its weight does
-    compute_aefd = bool(args.calibrate_grad_share) or args.aefd_weight > 0
+    # the matched FM-only control of the same run: same streams, same average-free budget, weight
+    # fixed at zero. It builds no reference and issues no teacher forward, which is what makes it a
+    # control for the distillation term rather than for the schedule.
+    control = bool(args.task_warmup) and args.sd_target_share == 0.0
+    compute_aefd = (bool(args.calibrate_grad_share) or args.aefd_weight > 0
+                    or (bool(args.task_warmup) and not control))
     reference_net = None
     if compute_aefd:
         # the frozen reference is the checkpoint itself, not a moving average of the student, and it
@@ -925,6 +1136,8 @@ def main(argv=None) -> int:
     # average has to live on every rank, because every rank decodes through the reference; the
     # evaluation checkpoint is the same object on rank 0, so it costs no second shadow.
     averaged = None if not args.freeze_expert else (lambda name: not is_expert_param(name))
+    vlm_parameters = [parameter for name, parameter in student.named_parameters()
+                      if parameter.requires_grad and not is_expert_param(name)]
     teacher_ema = None
     if args.teacher == "ema" and compute_aefd:
         teacher_ema = EmaTeacher(student, only=averaged, shadow_only=True,
@@ -997,18 +1210,105 @@ def main(argv=None) -> int:
     # NCCL and paginated), and a block-buffered 8 KB buffer hides hundreds of steps
     metrics_file = (out / "metrics.jsonl").open("a", buffering=1) if is_main else None
     history, started = [], time.time()
-    for step in range(args.steps):
+    lam_max = None
+    start_step = 0
+    if args.resume_state is not None:
+        start_step, lam_max = load_training_state(args.resume_state, optim=optim,
+                                                 teacher_ema=teacher_ema, args=args, world=world)
+        if is_main:
+            log.info("resumed %s at completed step %d, lambda_max %s", args.resume_state,
+                     start_step, lam_max)
+    for step in range(start_step, args.steps):
+        clean_phase = bool(args.task_warmup) and step < args.task_warmup
+        if args.task_warmup and not control and not clean_phase and lam_max is None:
+            # before the first paired update, with the Student and the teacher as they are now
+            lam_max = boundary_calibration(net=net, reference_net=reference_net, student=student,
+                                           inputs=inputs, batches=calibration_batches, device=device,
+                                           vlm_parameters=vlm_parameters, args=args, out=out,
+                                           world=world, teacher_ema=teacher_ema)
         t_data = time.time()
-        batch = next(batches)
-        data_s = time.time() - t_data
+        data_s = 0.0
         for group in optim.param_groups:
             group["lr"] = lr_at(step, args)
-        weight = aefd_weight(step, weight=args.aefd_weight, warmup=args.aefd_warmup)
+        if clean_phase:
+            weight = 0.0
+        elif args.task_warmup:
+            weight = 0.0 if control else sd_weight(
+                step, lam=lam_max, task_warmup=args.task_warmup, ramp=args.sd_ramp)
+        else:
+            weight = aefd_weight(step, weight=args.aefd_weight, warmup=args.aefd_warmup)
         t_compute = time.time()
         # Gradient accumulation: the mean loss of --accum micro-batches is the mean loss of one
         # larger batch, so the gradient is the same one a bigger --batch would produce (both terms
         # average over rows, and every micro-batch has the same row count). Only memory differs.
         demo_sum = aefd_sum = last = None
+        if clean_phase:
+            # Phase 1 is openpi's own forward: its `train=True` preprocessing and its own noise,
+            # time and loss, drawn per microbatch. No teacher forward, no distillation term.
+            fm_terms = []
+            for micro in range(args.accum):
+                observation, actions = next(official_batches)
+                observation = observation_to(observation, device)
+                actions = actions.to(device=device, dtype=torch.float32)
+                if micro == 0:
+                    data_s = time.time() - t_data
+                # openpi's own noise, timestep and flow state; the decode goes through this
+                # repository's one forward with the official preprocessing switched on, so the
+                # arithmetic is openpi's `forward` with the loss written out in float32
+                noise = student.sample_noise(actions.shape, device)
+                timestep = student.sample_time(actions.shape[0], device)
+                x_t, u_t = flow_terms(actions, noise, timestep)
+                with no_sync(None if micro == args.accum - 1 else ddp_net):
+                    velocity = net(observation, x_t, timestep, train=True)
+                    micro_loss = (velocity.float() - u_t.float()).pow(2).mean()
+                    (micro_loss / args.accum).backward()
+                fm_terms.append(float(micro_loss.detach()))
+            loss = sum(fm_terms) / len(fm_terms)
+            sd_value = 0.0
+            fm_value = rank_mean(loss)
+            clip_norm = clip_grad_norm_fp32(student.parameters(), max_norm=args.clip)
+            optim.step()
+            optim.zero_grad(set_to_none=True)
+            if teacher_ema is not None:
+                teacher_decay = (args.teacher_ema_decay if args.teacher_ema_decay is not None
+                                else args.ema)
+                teacher_ema.advance(student, reference_net_model, decay=teacher_decay,
+                                    every=args.teacher_ema_every)
+            if device.type == "cuda":
+                torch.cuda.synchronize()
+            compute_s = time.time() - t_compute
+            if not math.isfinite(loss):
+                raise RuntimeError(f"non-finite loss at step {step}")
+            if is_main:
+                record = {"phase": 0.0, "fm_demo": fm_value, "aefd": 0.0, "aefd_weight": 0.0,
+                          "clean_fm_frac": float("nan"),
+                          "teacher_step_norm": teacher_ema.step_norm if teacher_ema is not None else 0.0}
+                if device.type == "cuda":
+                    record["peak_gpu_gib"] = torch.cuda.max_memory_allocated() / 2 ** 30
+                    torch.cuda.reset_peak_memory_stats()
+                history.append(record | {"grad_norm": float(clip_norm), "data_s": data_s,
+                                         "compute_s": compute_s, "wall_s": data_s + compute_s})
+                if (step + 1) % args.log_every == 0 or step == args.steps - 1:
+                    merged = {key: float(np.nanmean([entry.get(key, float("nan")) for entry in history]))
+                          for key in history[-1]}
+                    merged |= {"step": step + 1, "lr": lr_at(step, args),
+                               "s_per_step": (time.time() - started) / len(history)}
+                    log.info(json.dumps(merged))
+                    metrics_file.write(json.dumps(merged) + "\n")
+                    metrics_file.flush()
+                    history, started = [], time.time()
+                if args.save_every and (step + 1) % args.save_every == 0 and step + 1 < args.steps:
+                    save(student, out, f"step_{step + 1}", norm_stats,
+                         meta | {"step": step + 1, "weights": "student"})
+                    save_ema(eval_ema, out, f"step_{step + 1}_ema", norm_stats,
+                             meta | {"step": step + 1}, template=student)
+                    if args.save_training_state:
+                        save_training_state(out / f"train_state_step{step + 1}.pt", step=step + 1,
+                                            lam_max=lam_max, optim=optim, teacher_ema=teacher_ema,
+                                            args=args, world=world)
+            continue
+        batch = next(batches)
+        data_s = time.time() - t_data
         for micro in range(args.accum):
             if micro:
                 batch = next(batches)
@@ -1021,15 +1321,21 @@ def main(argv=None) -> int:
                 terms = step_terms(net, reference_net, student, inputs, batch, device,
                                    compute_aefd=compute_aefd, clean_fm_prob=args.clean_fm_prob,
                                    online_aug_prob=args.online_aug_prob)
-                scaled = dataclasses.replace(terms, demo_row=terms.demo_row / args.accum,
-                                             aefd_row=terms.aefd_row / args.accum)
+                scaled = dataclasses.replace(
+                    terms, demo_row=terms.demo_row.float() / args.accum,
+                    aefd_row=terms.aefd_row.float() / args.accum)
                 micro_loss = (total_row_loss(scaled.demo_row, scaled.aefd_row, weight).mean()
                               if compute_aefd else scaled.demo_row.mean())
                 micro_loss.backward()
             demo_sum = scaled.demo_row if demo_sum is None else demo_sum + scaled.demo_row
             aefd_sum = scaled.aefd_row if aefd_sum is None else aefd_sum + scaled.aefd_row
             last = terms
-        loss = total_row_loss(demo_sum, aefd_sum, weight).mean() if compute_aefd else demo_sum.mean()
+        loss = (total_row_loss(demo_sum, aefd_sum, weight).mean() if compute_aefd
+                else demo_sum.mean())
+        # the log is a property of the run, so both terms are averaged over ranks and reduced in
+        # float32: a bf16 mean over 256 rows of eight ranks is a worse number than the loss deserves
+        fm_value = rank_mean(float(demo_sum.float().mean())) if demo_sum is not None else rank_mean(float(loss))
+        sd_value = rank_mean(float(aefd_sum.float().mean())) if aefd_sum is not None else 0.0
         clip_norm = clip_grad_norm_fp32(student.parameters(), max_norm=args.clip)
         optim.step()
         optim.zero_grad(set_to_none=True)
@@ -1037,13 +1343,9 @@ def main(argv=None) -> int:
             # every rank advances the teacher and writes it into the reference's forward copy; the
             # in-place copy keeps the parameter pointers torch.compile captured
             teacher_decay = args.teacher_ema_decay if args.teacher_ema_decay is not None else args.ema
-            if args.teacher_ema_device == "cpu":
-                if (step + 1) % args.teacher_ema_every == 0:
-                    teacher_ema.sync_from(student, reference_net_model, decay=teacher_decay,
-                                          every=args.teacher_ema_every)
-            else:
-                teacher_ema.update(student, teacher_decay)
-                teacher_ema.copy_into(reference_net_model)
+            if (step + 1) % args.teacher_ema_every == 0:
+                teacher_ema.advance(student, reference_net_model, decay=teacher_decay,
+                                    every=args.teacher_ema_every)
         elif eval_ema is not None:
             eval_ema.update(student, args.ema)  # rank-0 shadow-only EMA, once per optimizer step
         # the optimiser, the clip and the EMA copy force a full synchronisation, so they belong
@@ -1056,6 +1358,8 @@ def main(argv=None) -> int:
 
         if is_main:
             record = {key: float(value) for key, value in step_metrics(last, weight=weight, decay=args.ema).items()}
+            record |= {"phase": 1.0 if args.task_warmup else 0.0, "fm_demo": fm_value, "aefd": sd_value,
+                       "clean_fm_frac": float(1.0 - args.clean_fm_prob)}
             if teacher_ema is not None:
                 record["teacher_step_norm"] = teacher_ema.step_norm
             if device.type == "cuda":
@@ -1064,7 +1368,8 @@ def main(argv=None) -> int:
             history.append(record | {"grad_norm": float(clip_norm), "data_s": data_s,
                                      "compute_s": compute_s, "wall_s": data_s + compute_s})
             if (step + 1) % args.log_every == 0 or step == args.steps - 1:
-                merged = {key: float(np.mean([entry[key] for entry in history])) for key in history[-1]}
+                merged = {key: float(np.nanmean([entry.get(key, float("nan")) for entry in history]))
+                          for key in history[-1]}
                 merged |= {"step": step + 1, "lr": lr_at(step, args),
                            "s_per_step": (time.time() - started) / len(history)}
                 log.info(json.dumps(merged))
@@ -1076,6 +1381,10 @@ def main(argv=None) -> int:
                      meta | {"step": step + 1, "weights": "student"})
                 save_ema(eval_ema, out, f"step_{step + 1}_ema", norm_stats, meta | {"step": step + 1},
                          template=student)
+                if args.save_training_state:
+                    save_training_state(out / f"train_state_step{step + 1}.pt", step=step + 1,
+                                        lam_max=lam_max, optim=optim, teacher_ema=teacher_ema,
+                                        args=args, world=world)
     if is_main:
         path = save(student, out, "final", norm_stats, meta | {"step": args.steps, "weights": "student"})
         ema_path = save_ema(eval_ema, out, "final_ema", norm_stats, meta | {"step": args.steps},

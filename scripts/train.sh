@@ -23,6 +23,13 @@
 #   CALIB_TAG        suffix for the calibration report an arm reads, when it differs from RUN_TAG:
 #                    a calibration measures the initialisation and the clean-row mix, not the step
 #                    budget, so a 30k rerun of a 10k arm reuses the same report
+#   TASK_WARMUP      continuous mode: official-stream steps before the paired stream (0 = off)
+#   OFFICIAL_DATA    continuous mode: root holding the official LIBERO LeRobot suites
+#   SD_RAMP          continuous mode: paired steps over which lambda ramps 0 -> lambda_max
+#   SD_TARGET_SHARE  continuous mode: calibrated share of the two VLM gradient norms (0.2)
+#   SD_CALIBRATE_STEPS  continuous mode: effective batches measured at the boundary (50)
+#   OFFICIAL_WORKERS continuous mode: dataloader workers for the official stream (6)
+#   SAVE_TRAINING_STATE  continuous mode: write train_state_step<N>.pt at every save point (1)
 #   AEFD_WARMUP      steps over which λ ramps from 0 to its calibrated value (0 = no ramp); the
 #                    only knob that makes the distillation term follow the student instead of
 #                    anchoring it to the initialisation from step 0
@@ -73,7 +80,7 @@ mkdir -p "$ECSD_CACHE"
 expert_flags() {
     case "$1" in
         aefd | frozen_fm) echo --freeze-expert ;;
-        direct_vel | full_fm) echo --no-freeze-expert ;;
+        direct_vel | full_fm | continuous_ema) echo --no-freeze-expert ;;
         *)
             echo "ERROR: pick a distilling arm (aefd, direct_vel) or an FM arm (frozen_fm, full_fm), got '$1'" >&2
             exit 2
@@ -102,6 +109,11 @@ SHAPE=(
     --clean-fm-prob "${CLEAN_FM_PROB:-0.3}"
     --online-aug-prob "${ONLINE_AUG_PROB:-0.6}"
     --aefd-warmup "${AEFD_WARMUP:-0}"
+    --task-warmup "${TASK_WARMUP:-0}"
+    --sd-ramp "${SD_RAMP:-2000}"
+    --sd-target-share "${SD_TARGET_SHARE:-0.2}"
+    --sd-calibrate-batches "${SD_CALIBRATE_STEPS:-50}"
+    --official-workers "${OFFICIAL_WORKERS:-6}"
     --teacher "${TEACHER:-checkpoint}"
     --teacher-ema-dtype "${TEACHER_EMA_DTYPE:-fp32}"
     --teacher-ema-device "${TEACHER_EMA_DEVICE:-cpu}"
@@ -139,6 +151,15 @@ case "$MODE" in
         read -ra EXPERT <<< "$(expert_flags "$ARM")"
         launch --init "$ECSD_INIT" "${SHAPE[@]}" "${PARAPHRASE_ARGS[@]}" "${EXPERT[@]}" \
             --out "$REPO/runs/calib_$ARM$SUFFIX" --calibrate-grad-share "${CALIBRATE_STEPS:-50}" "${STATE_ARGS[@]}"
+        ;;
+    continuous_ema)
+        # one process, two data streams, lambda measured at the phase boundary; the expert trains in
+        # both phases, so the paired modes' arm flags do not apply here
+        launch --init "$ECSD_INIT" "${SHAPE[@]}" "${PARAPHRASE_ARGS[@]}" --no-freeze-expert \
+            --out "$REPO/runs/$MODE$SUFFIX" --steps "${STEPS:-30000}" "${STATE_ARGS[@]}" \
+            --aefd-weight 0 ${TEACHER_EMA_DECAY:+--teacher-ema-decay "$TEACHER_EMA_DECAY"} \
+            ${OFFICIAL_DATA:+--official-data "$OFFICIAL_DATA"} \
+            ${SAVE_TRAINING_STATE:+--save-training-state}
         ;;
     aefd | frozen_fm | direct_vel | full_fm)
         read -ra EXPERT <<< "$(expert_flags "$MODE")"
