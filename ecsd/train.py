@@ -220,7 +220,8 @@ def calibrated_weight(p: argparse.ArgumentParser, args) -> float:
     # A calibration with --teacher ema measures the average before it has moved, which *is* the init
     # checkpoint, so a `checkpoint` report describes the run's first step exactly. Past that the two
     # teachers diverge and the share drifts; that is a documented property of the arm, not an error.
-    measured_teacher = report.get("teacher", "checkpoint").split("_ema")[0]
+    measured_teacher = str(report.get("teacher_mode") or report.get("teacher") or "checkpoint").split("_ema")[0]
+    measured_teacher = "checkpoint" if measured_teacher == "frozen" else measured_teacher  # pre-`--teacher` reports
     if measured_teacher != args.teacher and not (measured_teacher == "checkpoint" and args.teacher == "ema"):
         p.error("calibration was measured with a different --teacher; recalibrate")
     measured = report.get("clean_fm_prob")
@@ -980,7 +981,7 @@ def main(argv=None) -> int:
                            clean_fm_prob=args.clean_fm_prob, online_aug_prob=args.online_aug_prob)
         if is_main:
             report |= {"init": args.init, "norm_stats": args.norm_stats,
-                       "teacher_mode": "frozen", "distill_mode": "shared_output",
+                       "teacher_mode": args.teacher, "distill_mode": "shared_output",
                        "freeze_expert": args.freeze_expert,
                        "online_aug_prob": args.online_aug_prob,
                        "paraphrase_prob": args.paraphrase_prob}

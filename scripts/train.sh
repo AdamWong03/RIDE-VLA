@@ -23,6 +23,9 @@
 #   CALIB_TAG        suffix for the calibration report an arm reads, when it differs from RUN_TAG:
 #                    a calibration measures the initialisation and the clean-row mix, not the step
 #                    budget, so a 30k rerun of a 10k arm reuses the same report
+#   AEFD_WARMUP      steps over which λ ramps from 0 to its calibrated value (0 = no ramp); the
+#                    only knob that makes the distillation term follow the student instead of
+#                    anchoring it to the initialisation from step 0
 #   TEACHER          checkpoint (distil towards the frozen --init, the published formulation) or
 #                    ema (distil towards a moving average of the student, which is the only way a
 #                    run from a checkpoint that cannot act can distil at all); default checkpoint
@@ -98,6 +101,7 @@ SHAPE=(
     --clip 1.0
     --clean-fm-prob "${CLEAN_FM_PROB:-0.3}"
     --online-aug-prob "${ONLINE_AUG_PROB:-0.6}"
+    --aefd-warmup "${AEFD_WARMUP:-0}"
     --teacher "${TEACHER:-checkpoint}"
     --teacher-ema-dtype "${TEACHER_EMA_DTYPE:-fp32}"
     --teacher-ema-device "${TEACHER_EMA_DEVICE:-cpu}"
