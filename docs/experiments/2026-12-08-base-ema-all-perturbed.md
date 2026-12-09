@@ -1,6 +1,6 @@
-# AEFD from the base checkpoint, all-perturbed contract, self-average teacher
+# AEFD from the base checkpoint with a self-average teacher
 
-**Arm:** `_baseema0` (`ecsd-baseema-aefd`). One run from `pi05_base_jax2pt`, every training row
+**Arm:** `_baseema03` (`ecsd-baseema03-aefd`). One run from `pi05_base_jax2pt`, every training row
 perturbed, distillation reference = the student's own fp32 moving average. This is the method record:
 the configuration, the objective, the teacher's storage, what the run emits, and how it is read.
 
@@ -13,7 +13,7 @@ the configuration, the objective, the teacher's storage, what the run emits, and
 | budget | 30,000 optimizer steps × effective batch 256 = **7.68 M samples** |
 | microbatch | `--batch 64 --accum 4`, 8 rows/rank on 8 ranks, `--grad-checkpoint` |
 | optimiser | flat `lr 5e-5`, warmup 10,000 |
-| data contract | `--clean-fm-prob 0` (every row perturbed), `--online-aug-prob 0.6` |
+| data contract | `--clean-fm-prob 0.3`, `--online-aug-prob 0.6` |
 | expert | frozen (`--freeze-expert`); the VLM is the only thing that trains |
 | teacher | `--teacher ema`, decay 0.999, fp32, host RAM, folded every 20 steps |
 | λ | from `runs/calib_aefd_baseema0` (measured at this init, batch shape and clean fraction) |
@@ -32,11 +32,13 @@ L = ‖ v_student − u_t ‖²  +  λ · ‖ v_student[:7] − v_teacher[:7] �
 shared by both decodes, so the two velocity fields are compared at the same point of the same flow
 and the difference is a difference of *function*, not of state.
 
-- First term: the demonstration's flow-matching loss on all 32 channels, every row.
+- First term: the demonstration's flow-matching loss on all 32 channels, every row (clean rows
+  carry it on the nominal observation, perturbed rows on the perturbed one).
 - Second term: squared difference on LIBERO's seven real control channels only — padding is not a
   robot decision and receives no target. No gradient enters the teacher (`detach` + `inference_mode`).
-- `clean_fm_prob = 0`, so the `1/(1−p)` normalisation factor of the term is 1 and `λ` keeps its
-  meaning: the share of VLM gradient norm that AEFD adds relative to `L_FM`.
+- `clean_fm_prob = 0.3`, so 70% of the rows carry the term, scaled by `1/(1−0.3)` so its expectation
+  stays the per-perturbed-row MSE and `λ` keeps its meaning: the share of VLM gradient norm that AEFD
+  adds relative to `L_FM`.
 - λ is measured, not assumed: 50-step calibration at the run's initialisation, batch shape and clean
   fraction, λ = 1/r₀ for a 50% share, guarded so a report from a different contract is refused
   (`clean_fm_prob`, `freeze_expert` and `teacher` must all match).
@@ -86,9 +88,8 @@ contract and the re-test is `clean_fm_prob 0.1`.
 
 ## 5. What this arm assumes
 
-1. **The clean view is never trained directly.** No row shows the student a clean render, while every
-   evaluation feeds clean renders; that behaviour is constrained only through weight sharing with the
-   perturbed-view forward and through a teacher that is a copy of the same weights.
+1. **30% of the rows are the teacher's query domain.** They are what keeps the clean-view branch
+   trained; §6 records what happens at 0%.
 2. **The teacher's weights are shaped by the same rows.** A moving target can degrade in lockstep
    with the student; the ≈1,000-step lag and `L_FM` are the brakes.
 3. **Agreement is reachable by ignoring the image.** The term is minimised by making the two views
@@ -97,21 +98,60 @@ contract and the re-test is `clean_fm_prob 0.1`.
 
 These are the reasons the arm is scored on closed loop rather than on the training loss.
 
-## 6. Reproduce
+## 6. Why the teacher's view has to be a trained domain
+
+The term compares two evaluations of the same state:
+
+```
+L_AEFD(row) = || f_theta(x_t, student view)  -  f_thetabar(x_t, teacher view) ||^2
+```
+
+At step 0 the weights are identical (`thetabar` is the init), so **the only thing that makes the term
+non-zero is that the two views differ**. And that is also what makes lambda measurable — or not:
+
+| step 0 | `L_AEFD` | gradient wrt theta | lambda |
+|---|---|---|---|
+| student perturbed, teacher clean | > 0 (inputs differ) | non-zero | measurable |
+| student perturbed, teacher the same perturbed view | **identically 0** | identically 0 | **not measurable**: r0 = 0, lambda = 1/r0 |
+
+So a configuration where the teacher reads exactly what the student reads cannot be calibrated at the
+initialisation; its only sources of value are a convention or a delayed measurement once the average
+has drifted away. Measured here for `clean_fm_prob 0` with the teacher on the clean view:
+`demo 0.6201`, `aefd 0.6044`, r0 = **0.9747**, lambda = **1.0259** — measurable, and used.
+
+Measurability is separate from validity, and the second condition is the one that bit:
+
+- the teacher queries the **clean** view, so that branch of the model is the target generator;
+- `clean_fm_prob = 0` means no row ever shows the student a clean frame, so that branch never receives
+  a gradient — it is an extrapolation from weights trained only on perturbed frames;
+- at step 0 the target is still sane (the init is a pretrained flow model), and it degrades as the
+  average begins to track a student whose clean branch is untrained.
+
+Measured on the `clean_fm_prob 0` arm before it was stopped: `fm_demo` 0.0891 at step 100, **0.3268 at
+step 500**, then 0.28–0.40 and non-monotone to step 15,000, against 0.010–0.020 for the same samples
+with `lambda = 0`. That is divergence, not a hard objective; `teacher_step_norm` stayed at 3,400–4,900
+throughout, i.e. the average was faithfully tracking a model that was itself leaving.
+
+Hence the contract of the arm this document specifies: **`clean_fm_prob = 0.3`**. The clean rows are
+not a regulariser here, they are what keeps the teacher's query domain trained; the arm's single
+departure from the `lambda = 0` comparison is the teacher being a moving average instead of the frozen
+init.
+
+## 7. Reproduce
 
 ```bash
 # 1. λ for this contract
-RUN_TAG=_baseema0 TEACHER=ema TEACHER_EMA_DEVICE=cpu TEACHER_EMA_EVERY=20 \
-  BATCH=64 ACCUM=4 GRAD_CHECKPOINT=1 CLEAN_FM_PROB=0 ONLINE_AUG_PROB=0.6 \
+RUN_TAG=_baseema03 TEACHER=ema TEACHER_EMA_DEVICE=cpu TEACHER_EMA_EVERY=20 \
+  BATCH=64 ACCUM=4 GRAD_CHECKPOINT=1 CLEAN_FM_PROB=0.3 ONLINE_AUG_PROB=0.6 \
   LR=5e-5 MIN_LR=5e-5 WARMUP=10000 \
   ECSD_INIT=/nfs/ofs-llm-ssd/models/openpi/pi05_base_jax2pt \
   bash scripts/train.sh calibrate aefd
 # 2. the arm (7.68M samples, ~13 h on 8×H800)
-RUN_TAG=_baseema0 TEACHER=ema TEACHER_EMA_DEVICE=cpu TEACHER_EMA_EVERY=20 \
-  BATCH=64 ACCUM=4 GRAD_CHECKPOINT=1 CLEAN_FM_PROB=0 ONLINE_AUG_PROB=0.6 \
+RUN_TAG=_baseema03 TEACHER=ema TEACHER_EMA_DEVICE=cpu TEACHER_EMA_EVERY=20 \
+  BATCH=64 ACCUM=4 GRAD_CHECKPOINT=1 CLEAN_FM_PROB=0.3 ONLINE_AUG_PROB=0.6 \
   LR=5e-5 MIN_LR=5e-5 WARMUP=10000 STEPS=30000 SAVE_EVERY=10000 \
   ECSD_INIT=/nfs/ofs-llm-ssd/models/openpi/pi05_base_jax2pt \
   bash scripts/train.sh aefd
 # 3. closed loop (A100: H800 shared pods expose no EGL device)
-bash scripts/cluster_eval.sh runs/aefd_baseema0/final_ema runs/eval_aefd_baseema0_ema --server-wait 900
+bash scripts/cluster_eval.sh runs/aefd_baseema03/final_ema runs/eval_aefd_baseema03_ema --server-wait 900
 ```
