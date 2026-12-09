@@ -1,8 +1,10 @@
 # AEFD from the base checkpoint with a self-average teacher
 
-**Arm:** `_baseema03` (`ecsd-baseema03-aefd`). One run from `pi05_base_jax2pt`, every training row
-perturbed, distillation reference = the student's own fp32 moving average. This is the method record:
-the configuration, the objective, the teacher's storage, what the run emits, and how it is read.
+**Arm:** `_baseema03` (`ecsd-baseema03-aefd`). One run from `pi05_base_jax2pt`; 70% of rows perturbed
+and 30% clean, the student reading the perturbed view and the teacher the clean view; the distillation
+reference is the student's own fp32 moving average. This is the method record: the configuration, the
+objective, the teacher's storage, the conditions the term needs, what the run emits, and how it is
+read.
 
 ## 1. Configuration
 
