@@ -306,6 +306,7 @@ def merge(args: argparse.Namespace) -> int:
     """Fold the per-rank reports into one manifest per suite and a ``build.json`` for the run."""
     data_root, out = Path(args.data_root), Path(args.out)
     report: dict = {"source": SOURCE, "out": str(out), "commit": args.commit,
+                    "pair_action_tolerance": args.pair_action_tolerance,
                     "built": time.strftime("%Y-%m-%dT%H:%M:%S"), "suites": {}}
     failures: list[str] = []
     for short in args.suites:

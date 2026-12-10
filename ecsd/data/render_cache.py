@@ -428,6 +428,15 @@ def build_task(
             states = demo_states[demo]
             if len(states) < 1:
                 raise ValueError(f"{task}: demo {demo} has no frames")
+            # The stored proprio is the state the *training* stream will feed the policy, which is
+            # the LeRobot episode's own `observation.state`, not the HDF5 copy's: the two files were
+            # produced by different runs, so their orientations differ by up to 0.47 while the
+            # actions agree to 1e-8. The HDF5 `states` still drive the simulation below, because
+            # those are the states the recorded frames were rendered from.
+            stored_proprio = (episode_states[lerobot_episode.episode_index]
+                              if episode_states is not None
+                              and lerobot_episode.episode_index in episode_states
+                              else demo_proprio[demo])
             episode = render_episode(
                 renderer=renderer,
                 sampler=sampler,
@@ -435,7 +444,7 @@ def build_task(
                 task=task,
                 seed=seed,
                 states=states,
-                proprio=demo_proprio[demo],
+                proprio=stored_proprio,
                 actions=demo_actions[demo],
                 variants=variants,
             )
