@@ -296,7 +296,7 @@ def tasks_from_pairs(pairs: Path) -> list[str]:
     """
     import numpy as np
 
-    files = sorted(glob.glob(str(pairs / "*_pairs_v1" / "part*of*" / "*.npz")))
+    files = sorted(glob.glob(str(pairs / "*_pairs_v*" / "part*of*" / "*.npz")))
     if not files:
         files = sorted(glob.glob(str(pairs / "part*of*" / "*.npz")))
     if not files:

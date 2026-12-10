@@ -50,7 +50,8 @@ from pathlib import Path
 
 import numpy as np
 
-from ecsd.data.index import LeRobotEpisode, read_lerobot_episodes
+from ecsd.data.index import (LeRobotEpisode, read_lerobot_episode_arrays,
+                             read_lerobot_episodes)
 from ecsd.data.pairs import DEFAULT_CONFIG as PAIR_DEFAULT_CONFIG
 from ecsd.data.pairs import PairedPerturbationSampler
 from ecsd.data.render_cache import MANIFEST, SOURCE, build_task, write_manifest
@@ -125,11 +126,28 @@ def plan(suites: list[str], weights: dict[str, dict[str, int]], world: int) -> l
 
 
 def part_dir(out: Path, suite: str, rank: int, world: int) -> Path:
-    return Path(out) / f"{short_name(suite)}_pairs_v1" / f"part{rank}of{world}"
+    return Path(out) / f"{short_name(suite)}{pair_suffix(out)}" / f"part{rank}of{world}"
+
+
+def pair_suffix(out: Path) -> str:
+    """The per-suite directory suffix, taken from the cache root so a v2 cache says v2."""
+    name = Path(out).name
+    return "_" + name if name.startswith("pairs_v") else "_pairs_v1"
 
 
 def read_episodes(data_root: Path, suites: list[str]) -> dict[str, list[LeRobotEpisode]]:
     return {short: read_lerobot_episodes(Path(data_root) / suite_name(short)) for short in suites}
+
+
+def read_suite_arrays(data_root: Path, suite: str,
+                      episodes: list[LeRobotEpisode]) -> tuple[dict, dict]:
+    """The LeRobot side's own states and actions, for the same-length pairing tie-break.
+
+    Frame counts alone leave same-length demos ambiguous, and the HDF5 copy and the LeRobot
+    conversion do not always list them in the same order. Reading these once per suite is what lets
+    ``pair_demos_with_episodes`` identify the demo by its recorded trajectory instead of by order.
+    """
+    return read_lerobot_episode_arrays(Path(data_root) / suite_name(suite), episodes)
 
 
 def suite_manifest(
@@ -146,7 +164,7 @@ def suite_manifest(
         "suite": suite,
         "lerobot_root": str(Path(data_root) / suite_name(short_name(suite))),
         "hdf5_root": str(Path(data_root) / "hdf5"),
-        "out": str(Path(out) / f"{short_name(suite)}_pairs_v1"),
+        "out": str(Path(out) / f"{short_name(suite)}{pair_suffix(out)}"),
         "source": SOURCE,
         "resolution": resolution,
         "variants": variants,
@@ -179,6 +197,8 @@ def build_rank(args: argparse.Namespace) -> int:
         raise SystemExit(f"--rank {args.rank} is outside --world {world}")
 
     episodes = read_episodes(data_root, suites)
+    # one read per suite: the same-length pairing tie-break needs this suite's own arrays
+    arrays = {short: read_suite_arrays(data_root, short, episodes[short]) for short in suites}
     weights = {short: frames_by_task(found) for short, found in episodes.items()}
     mine = plan(suites, weights, world)[args.rank]
     if args.limit_tasks:
@@ -233,6 +253,8 @@ def build_rank(args: argparse.Namespace) -> int:
             suite=suite_name(job.suite),
             task=job.task,
             episodes=episodes[job.suite],
+            episode_states=arrays[job.suite][0],
+            episode_actions=arrays[job.suite][1],
             variants=args.variants,
             resolution=args.resolution,
             seed=seed,
@@ -284,7 +306,7 @@ def merge(args: argparse.Namespace) -> int:
     failures: list[str] = []
     for short in args.suites:
         suite = suite_name(short)
-        suite_dir = out / f"{short}_pairs_v1"
+        suite_dir = out / f"{short}{pair_suffix(out)}"
         parts = sorted(suite_dir.glob("part*of*/manifest.json"))
         if not parts:
             failures.append(f"{short}: no part manifest under {suite_dir}")
