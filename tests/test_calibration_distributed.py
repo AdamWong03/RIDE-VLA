@@ -33,5 +33,5 @@ def test_accumulated_calibration_gradients_match_one_effective_batch():
                                      f":{os.environ.get('PYTHONPATH', '')}")
     finished = subprocess.run(command, capture_output=True, text=True, env=env, timeout=600)
     output = finished.stdout + finished.stderr
-    if "OK max_abs_diff" not in output:
+    if finished.returncode != 0 or "OK max_abs_diff" not in output:
         pytest.fail(f"worker did not report a match (exit {finished.returncode}):\n{output[-2000:]}")

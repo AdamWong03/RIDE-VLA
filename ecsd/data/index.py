@@ -373,6 +373,32 @@ def read_lerobot_episodes(dataset_dir: Path) -> list[LeRobotEpisode]:
     return sorted(episodes, key=lambda episode: episode.episode_index)
 
 
+def read_lerobot_episode_arrays(
+        dataset_dir: Path,
+        episodes: Sequence[LeRobotEpisode]) -> tuple[dict[int, np.ndarray], dict[int, np.ndarray]]:
+    """The local suite's per-episode states and actions, for the pairing tie-break.
+
+    Frame counts alone cannot tell two same-length demos apart, and the HDF5 copy and the LeRobot
+    conversion do not always list them in the same order. The recorded arrays are the identity
+    that survives that reordering: the correct demo's ``obs/ee_states`` and first six action
+    channels follow the episode's ``observation.state`` and ``action`` frame by frame.
+    """
+    from lerobot.common.datasets import lerobot_dataset as _lerobot
+
+    dataset = _lerobot.LeRobotDataset(str(dataset_dir))
+    states: dict[int, np.ndarray] = {}
+    actions: dict[int, np.ndarray] = {}
+    for episode in episodes:
+        start = int(dataset.episode_data_index["from"][episode.episode_index])
+        end = int(dataset.episode_data_index["to"][episode.episode_index])
+        rows = dataset.hf_dataset.select(range(start, end))
+        states[episode.episode_index] = np.stack(
+            [np.asarray(value, dtype=np.float64) for value in rows["observation.state"]])
+        actions[episode.episode_index] = np.stack(
+            [np.asarray(value, dtype=np.float64) for value in rows["action"]])
+    return states, actions
+
+
 def episodes_for_task(episodes: Sequence[LeRobotEpisode], task: str) -> list[LeRobotEpisode]:
     """Episodes whose (single) task is ``task``, in ``episode_index`` order."""
     wanted = task.strip().lower()
@@ -435,11 +461,37 @@ def resolve_hdf5_path(hdf5_root: Path, suite_dir_name: str, task: str | None = N
     raise FileNotFoundError(f"no demo file for {suite_dir_name} under {root}")
 
 
+def _mean_frame_distance(left: np.ndarray, right: np.ndarray, *, width: int | None = None,
+                         samples: int = 32) -> float:
+    """Mean absolute difference over up to ``samples`` frames at the same indices."""
+    left, right = np.asarray(left, dtype=np.float64), np.asarray(right, dtype=np.float64)
+    frames = min(len(left), len(right))
+    if frames < 1:
+        return float("inf")
+    indices = np.linspace(0, frames - 1, min(frames, samples)).astype(int)
+    width = min(left.shape[-1], right.shape[-1]) if width is None else min(
+        width, left.shape[-1], right.shape[-1])
+    return float(np.abs(left[indices, :width] - right[indices, :width]).mean())
+
+
+def _state_distance(left: np.ndarray, right: np.ndarray) -> float:
+    return _mean_frame_distance(left, right)
+
+
+def _action_distance(left: np.ndarray, right: np.ndarray) -> float:
+    """The six OSC channels only: the local gripper convention is deliberately not compared here."""
+    return _mean_frame_distance(left, right, width=6)
+
+
 def pair_demos_with_episodes(
     demo_lengths: Mapping[str, int],
     episodes: Sequence[LeRobotEpisode],
     *,
     by: str = "length",
+    demo_proprio: Mapping[str, np.ndarray] | None = None,
+    episode_states: Mapping[int, np.ndarray] | None = None,
+    demo_actions: Mapping[str, np.ndarray] | None = None,
+    episode_actions: Mapping[int, np.ndarray] | None = None,
 ) -> tuple[list[tuple[str, LeRobotEpisode]], list[str], list[str]]:
     """Match demos to LeRobot episodes and report what could not be matched.
 
@@ -454,6 +506,15 @@ def pair_demos_with_episodes(
 
     Unmatched demos are returned, never dropped silently: they are the ones whose frame
     count disagrees, i.e. the ones whose frame->state mapping cannot be trusted.
+
+    Same-length demos are ambiguous to frame count alone, and the regeneration can list them in a
+    different order. When ``demo_proprio``/``episode_states`` (and, when available,
+    ``demo_actions``/``episode_actions``) are supplied, the candidates of one length are resolved
+    by the recorded arrays: the demo whose proprio and six OSC action channels follow the
+    episode's ``observation.state``/``action`` is the pair. Actions dominate the score because
+    they are frame-exact while two states of the same task can be similar; the gripper is excluded
+    from the action distance because the local suite stores it inverted. Without them the first
+    candidate is used, as before.
 
     Returns ``(pairs, unmatched_demos, unmatched_episodes)``.
     """
@@ -474,17 +535,56 @@ def pair_demos_with_episodes(
     by_length: dict[int, list[LeRobotEpisode]] = {}
     for episode in episodes:
         by_length.setdefault(episode.length, []).append(episode)
-    pairs: list[tuple[str, LeRobotEpisode]] = []
-    unmatched_demos: list[str] = []
+    by_demo_length: dict[int, list[str]] = {}
     for demo in demos:
-        candidates = by_length.get(demo_lengths[demo])
-        if candidates:
-            pairs.append((demo, candidates.pop(0)))
-        else:
-            unmatched_demos.append(f"{demo}: {demo_lengths[demo]} states, no episode of that length")
+        by_demo_length.setdefault(demo_lengths[demo], []).append(demo)
+
+    assignment: dict[str, LeRobotEpisode] = {}
+    for length, group in sorted(by_demo_length.items()):
+        candidates = by_length.get(length, [])
+        if not candidates:
+            continue
+        if demo_proprio is None or episode_states is None:
+            # The historical order pairing: first demo takes the first episode of that length.
+            for demo in group:
+                if candidates:
+                    assignment[demo] = candidates.pop(0)
+            continue
+        # A per-demo greedy choice is not enough: an earlier demo can claim the episode that a
+        # later demo matches exactly (actions), leaving both mispaired. Score the whole length
+        # group and take the globally cheapest pairs first.
+        scored = []
+        for demo in group:
+            for episode in candidates:
+                score = float("inf")
+                measured = False
+                if demo in demo_proprio and episode.episode_index in episode_states:
+                    score = _state_distance(demo_proprio[demo],
+                                            episode_states[episode.episode_index])
+                    measured = True
+                if (demo_actions is not None and episode_actions is not None
+                        and demo in demo_actions
+                        and episode.episode_index in episode_actions):
+                    score = (0.0 if score == float("inf") else score) + 10.0 * _action_distance(
+                        demo_actions[demo], episode_actions[episode.episode_index])
+                    measured = True
+                scored.append((score, demo, episode, measured))
+        scored.sort(key=lambda item: (item[0], item[1], item[2].episode_index))
+        used_episodes: set[int] = set()
+        for _score, demo, episode, _measured in scored:
+            if demo in assignment or episode.episode_index in used_episodes:
+                continue
+            assignment[demo] = episode
+            used_episodes.add(episode.episode_index)
+
+    pairs = [(demo, assignment[demo]) for demo in demos if demo in assignment]
+    unmatched_demos = [
+        f"{demo}: {demo_lengths[demo]} states, no unassigned episode of that length"
+        for demo in demos if demo not in assignment
+    ]
     matched = {episode.episode_index for _, episode in pairs}
     unmatched_episodes = [
-        f"episode {episode.episode_index}: {episode.length} frames, no demo of that length"
+        f"episode {episode.episode_index}: {episode.length} frames, no unassigned demo of that length"
         for episode in episodes
         if episode.episode_index not in matched
     ]

@@ -6,12 +6,13 @@ same rows, reduced the same way. Exits non-zero if the two disagree.
 """
 from __future__ import annotations
 
+import copy
 import math
 
 import torch
 import torch.distributed as dist
 
-from ecsd.train import average_gradients, grad_norm
+from ecsd.train import average_full_gradients, average_gradients, grad_norm
 
 
 def _rows(rank: int, micro: int, rows: int = 8, width: int = 4) -> torch.Tensor:
@@ -52,8 +53,34 @@ def main() -> int:
             if rank == 0:
                 print(f"BAD NORM {accumulated_norm}")
             return 1
+
+        # F2: the full-model diagnostic norm is global even though only the VLM scope is reduced
+        # explicitly. `average_full_gradients` has to reduce the remainder, and only once.
+        full_model = torch.nn.Sequential(torch.nn.Linear(4, 2, bias=False),
+                                         torch.nn.Linear(2, 1, bias=False))
+        full_reference = copy.deepcopy(full_model)
+        full_model.zero_grad(set_to_none=True)
+        full_reference.zero_grad(set_to_none=True)
+        for micro in range(4):
+            rows = _rows(rank, micro)
+            (full_model(rows).square().mean() / 4).backward()
+            (full_reference(rows).square().mean() / 4).backward()
+        vlm = [full_model[0].weight]
+        full = list(full_model.parameters())
+        average_gradients(vlm)
+        average_full_gradients(vlm, full)
+        for parameter in full_reference.parameters():
+            dist.all_reduce(parameter.grad, op=dist.ReduceOp.SUM)
+            parameter.grad /= world
+        full_difference = max(float((left.grad - right.grad).abs().max())
+                              for left, right in zip(full, full_reference.parameters(), strict=True))
+        if full_difference > 1e-6:
+            if rank == 0:
+                print(f"FULL MISMATCH max_abs_diff={full_difference:.3e}")
+            return 1
         if rank == 0:
-            print(f"OK max_abs_diff={difference:.3e} norm={accumulated_norm:.6f}")
+            print(f"OK max_abs_diff={difference:.3e} full_max_abs_diff={full_difference:.3e} "
+                  f"norm={accumulated_norm:.6f}")
         return 0
     finally:
         dist.destroy_process_group()

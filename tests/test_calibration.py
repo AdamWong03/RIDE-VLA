@@ -123,25 +123,80 @@ def test_an_effective_batch_accumulates_its_microbatches(monkeypatch):
     assert body["full_demo_grad_norm_mean"] == pytest.approx(body["demo_grad_norm_mean"])
 
 
-@pytest.mark.parametrize(("override", "message"), [
-    ({"teacher_ema_every": "20"}, "every 1"),
-    ({"discrete_state": None}, None),
-])
-def test_the_continuous_mode_refuses_an_inexact_average(override, message):
-    from tests.test_continuous_ema import base_argv
-    from ecsd.train import parse_args
+def test_calibration_replays_the_same_student_view(monkeypatch):
+    """F2: the FM and SD norms have to sit on the same rows under the same augmentation.
 
-    argv = base_argv(**override) if "teacher_ema_every" in override else base_argv()
-    if "teacher_ema_every" in override:
-        with pytest.raises(SystemExit):
-            parse_args(argv)
-    else:
-        parse_args(argv)   # the continuous contract runs with the state prompt off
+    Sharing only the flow draw left ``step_terms`` free to draw a second online augmentation, so
+    the two gradients were measured on different student inputs.
+    """
+    model = torch.nn.Linear(1, 1, bias=False)
+    with torch.no_grad():
+        model.weight.fill_(1)
+    model.sample_noise = lambda shape, device: torch.zeros(shape)
+    model.sample_time = lambda rows, device: torch.zeros(rows)
+
+    class FakeInputs:
+        def actions(self, batch, device):
+            return torch.zeros(1, 10, 7)
+
+    calls = []
+
+    def terms(*_args, clean_mask=None, augmentation=None, **_kwargs):
+        calls.append((clean_mask, augmentation))
+        value = model.weight.square().reshape(1)
+        return StepTerms(value, 0.1 * value, torch.zeros(1, dtype=torch.bool))
+
+    monkeypatch.setattr("ecsd.train.step_terms", terms)
+    batches = iter([{"prompt": ["open the drawer"]}, {"prompt": ["open the drawer"]}])
+    calibrate(None, None, model, FakeInputs(), batches, "cpu", parameters=[model.weight],
+              steps=1, target=0.2, clean_fm_prob=0.0, online_aug_prob=0.6, accum=2)
+
+    # call order: demo micro 0, demo micro 1, aefd micro 0, aefd micro 1
+    assert len(calls) == 4
+    assert calls[0][0] is calls[2][0], "the clean mask was re-drawn for the SD pass"
+    assert calls[1][0] is calls[3][0], "the clean mask was re-drawn for the SD pass"
+    assert calls[0][1] is calls[2][1], "the augmentation was re-drawn for the SD pass"
+    assert calls[1][1] is calls[3][1], "the augmentation was re-drawn for the SD pass"
+    assert calls[0][1] is not calls[1][1], "each microbatch must have its own augmentation draw"
+    assert calls[0][0].dtype == torch.bool
+    assert calls[0][0].device.type == "cpu"
+
+
+@pytest.mark.parametrize(("override", "message"), [
+    ({"--teacher-ema-every": "20"}, "every 1"),
+    ({"--teacher-ema-dtype": "fp16"}, "fp32"),
+    ({"--teacher-ema-decay": "0.99"}, "0.999"),
+    ({"--ema": "0.9995"}, "0.999"),
+])
+def test_the_continuous_mode_refuses_an_inexact_average(override, message, capsys):
+    """F6: the flag has to reach the parser, and the parser has to reject it for the right reason.
+
+    The previous version passed ``teacher_ema_every`` (no dashes) to ``base_argv``, which became two
+    stray positionals; argparse raised "unrecognized arguments" and the test passed without ever
+    exercising the every-guard.
+    """
+    from ecsd.train import parse_args
+    from tests.test_continuous_ema import base_argv
+
+    with pytest.raises(SystemExit) as raised:
+        parse_args(base_argv(**override))
+    assert raised.value.code == 2
+    assert message in capsys.readouterr().err
+
+
+def test_the_continuous_mode_refuses_the_state_prompt(capsys):
+    from ecsd.train import parse_args
+    from tests.test_continuous_ema import base_argv
+
+    with pytest.raises(SystemExit) as raised:
+        parse_args([*base_argv(), "--discrete-state"])
+    assert raised.value.code == 2
+    assert "state prompt" in capsys.readouterr().err
 
 
 def test_the_continuous_mode_refuses_a_finetuned_init():
-    from tests.test_continuous_ema import base_argv
     from ecsd.train import parse_args
+    from tests.test_continuous_ema import base_argv
 
     with pytest.raises(SystemExit):
         parse_args(base_argv(**{"--init": "/tmp/pi05_libero_jax2pt"}))

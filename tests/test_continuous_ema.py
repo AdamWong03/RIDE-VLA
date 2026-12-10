@@ -8,18 +8,27 @@ silently execute a different method than the one written down.
 
 from __future__ import annotations
 
-import argparse
+import ast
 import math
+import pathlib
+import random
+from types import SimpleNamespace
 
 import numpy as np
-
 import pytest
 import torch
 from torch import nn
 
-from ecsd.data.official import SUITES, LocalLayout
-from ecsd.train import (EmaTeacher, flow_terms, is_expert_param, observation_to, parse_args,
-                         sd_weight, weight_for_grad_share)
+from ecsd.data.official import LocalLayout
+from ecsd.train import (
+    EmaTeacher,
+    flow_terms,
+    is_expert_param,
+    observation_to,
+    parse_args,
+    sd_weight,
+    weight_for_grad_share,
+)
 
 # ------------------------------------------------------------------ schedule
 
@@ -99,7 +108,7 @@ def test_the_continuous_mode_parses():
     assert args.sd_target_share == pytest.approx(0.2)
 
 
-@pytest.mark.parametrize("override, message", [
+@pytest.mark.parametrize(("override", "message"), [
     ({"--official-data": None}, "official-data"),
     ({"--teacher": "checkpoint"}, "teacher ema"),
     ({"--no-freeze-expert": None}, "no-freeze-expert"),
@@ -150,7 +159,7 @@ def test_every_step_average_matches_the_reference_recurrence(every):
     reference = [tensor.clone() for tensor in teacher.shadow]
 
     # a reference recurrence that folds `every` students at a time, exactly as decay ** every does
-    for block in range(3):
+    for _block in range(3):
         with torch.no_grad():
             for parameter in student.parameters():
                 parameter.add_(torch.randn_like(parameter) * 0.01)
@@ -281,6 +290,27 @@ def test_the_observation_move_accepts_numpy_and_keeps_dtypes():
     assert moved.state.shape == (2, 32)
 
 
+def test_the_local_gripper_is_converted_to_the_pinned_osc_space():
+    """The local LeRobot conversion stores {0, 1}; the pinned stats and the cache use {-1, +1}.
+
+    The mapping was established frame by frame against the cache: ``g -> 1 - 2g`` (0 -> +1,
+    1 -> -1), so the official warmup and the paired phase teach the same gripper command.
+    """
+    from ecsd.data.official import LiberoActionSpace
+
+    convert = LiberoActionSpace()
+    actions = np.array([[0.2, -0.1, 0.0, 0.0, 0.0, -0.07, 0.0],
+                        [0.2, -0.1, 0.0, 0.0, 0.0, -0.07, 1.0]], dtype=np.float32)
+    out = convert({"actions": actions})
+    assert np.allclose(out["actions"][:, 6], [1.0, -1.0])
+    assert np.allclose(out["actions"][:, :6], actions[:, :6]), "the six OSC channels must not move"
+
+    already = actions.copy()
+    already[:, 6] = [-1.0, 1.0]
+    assert np.allclose(convert({"actions": already})["actions"][:, 6], [-1.0, 1.0]), \
+        "an already-converted stream must not be flipped twice"
+
+
 def test_the_loader_converts_nested_batches_to_tensors():
     from ecsd.data.official import _to_tensors
 
@@ -303,7 +333,7 @@ def test_only_the_official_phase_turns_openpis_training_preprocessing_on():
         def __init__(self) -> None:
             self.train_flags: list[bool] = []
 
-        def _preprocess_observation(self, observation, *, train=True):  # noqa: ANN001, ANN202
+        def _preprocess_observation(self, observation, *, train=True):
             self.train_flags.append(train)
             return "preprocessed"
 
@@ -403,7 +433,8 @@ def test_the_device_path_reports_the_teachers_movement():
         for parameter in student.parameters():
             parameter.add_(0.05)
     teacher.advance(student, Tiny().eval(), decay=0.999, every=1)
-    assert teacher.step_norm > 1e-6 and math.isfinite(teacher.step_norm)
+    assert teacher.step_norm > 1e-6
+    assert math.isfinite(teacher.step_norm)
 
 
 def test_the_official_flag_reaches_openpis_preprocessing(monkeypatch):
@@ -550,20 +581,144 @@ def test_the_calibration_stream_is_its_own_dataset_instance(monkeypatch):
                           "paraphrase_file": None, "paraphrase_prob": 0.0})()
     streams = [trainer.calibration_dataset(args, space=None, rank=0) for _ in range(2)]
     assert streams[0] is not streams[1]
-    assert len(built) == 2 and built[0][0] is not built[1][0], "the calibration reuses one instance"
+    assert len(built) == 2
+    assert built[0][0] is not built[1][0], "the calibration reuses one instance"
     training_seed = args.seed * 1000 + 0
     assert all(seed != training_seed for _, seed in built), "the calibration reuses the training seed"
 
 
-def test_the_continuous_mode_refuses_to_resume_until_state_is_distributed():
-    """F5: only rank 0 writes state and the optimiser is sharded, so a restore is not correct yet."""
-    from ecsd.train import refuse_continuous_resume
+def test_resume_is_refused_until_state_is_distributed_and_complete():
+    """F5: the saved state is rank 0's shard and misses the Student/data position; every mode refuses."""
+    from ecsd.train import refuse_unimplemented_resume
 
-    with pytest.raises(SystemExit, match="resume-state is disabled"):
-        refuse_continuous_resume(type("A", (), {"resume_state": "/tmp/state.pt",
-                                                "task_warmup": 10_000})())
-    refuse_continuous_resume(type("A", (), {"resume_state": None, "task_warmup": 10_000})())
-    refuse_continuous_resume(type("A", (), {"resume_state": "/tmp/state.pt", "task_warmup": 0})())
+    for task_warmup in (0, 10_000):
+        with pytest.raises(SystemExit, match="resume-state is disabled"):
+            refuse_unimplemented_resume(
+                SimpleNamespace(resume_state="/tmp/state.pt", task_warmup=task_warmup))
+        refuse_unimplemented_resume(SimpleNamespace(resume_state=None, task_warmup=task_warmup))
+
+
+def test_the_control_checkpoint_does_not_claim_a_teacher():
+    """F8: a control is launched with `--teacher ema` too, but it owns no teacher and no SD term."""
+    from ecsd.train import teacher_metadata
+
+    args = SimpleNamespace(teacher="ema", teacher_ema_decay=None, ema=0.999,
+                           teacher_ema_dtype="fp32")
+    assert teacher_metadata(args, compute_aefd=False) == {
+        "teacher_mode": "none", "distill_mode": "none", "teacher": "none"}
+    assert teacher_metadata(args, compute_aefd=True) == {
+        "teacher_mode": "ema", "distill_mode": "shared_output", "teacher": "ema_ema0.999_fp32"}
+    frozen = teacher_metadata(SimpleNamespace(teacher="checkpoint", teacher_ema_decay=None,
+                                              ema=0.999, teacher_ema_dtype="fp32"),
+                              compute_aefd=True)
+    assert frozen == {"teacher_mode": "frozen", "distill_mode": "shared_output",
+                      "teacher": "checkpoint"}
+
+
+def test_the_boundary_calibration_is_one_all_rank_call():
+    """F2: the rank-0-only second call site was a collective hazard, not a save helper."""
+    tree = ast.parse((pathlib.Path(__file__).resolve().parents[1] / "ecsd/train.py").read_text())
+    found: list[list[str]] = []
+
+    class Visitor(ast.NodeVisitor):
+        def __init__(self) -> None:
+            self.stack: list[ast.AST] = []
+
+        def generic_visit(self, node):
+            self.stack.append(node)
+            super().generic_visit(node)
+            self.stack.pop()
+
+        def visit_Call(self, node):  # noqa: N802 - ast.NodeVisitor's dispatch name
+            if isinstance(node.func, ast.Name) and node.func.id == "boundary_calibration":
+                found.append([ast.unparse(entry.test) for entry in self.stack
+                              if isinstance(entry, ast.If)])
+            self.generic_visit(node)
+
+    Visitor().visit(tree)
+    assert len(found) == 1, f"expected exactly one boundary call, found {len(found)}"
+    assert not any("is_main" in test for test in found[0]),         "the boundary calibration must run on every rank"
+
+
+def test_openpis_real_training_preprocessing_changes_the_camera_slots():
+    """F1, against the real openpi function: train=True must change both camera images.
+
+    The earlier test replaced `preprocess_observation_pytorch` with a fake, so it proved the flag
+    reached the call rather than that openpi's augmentation ran on the non-wrist and wrist slots.
+    """
+    from ecsd.flow import preprocess
+
+    torch.manual_seed(0)
+    images = {key: torch.rand(2, 3, 224, 224) * 2 - 1
+              for key in ("base_0_rgb", "left_wrist_0_rgb")}
+    observation = SimpleNamespace(
+        images=images,
+        image_masks={key: torch.ones(2, dtype=torch.bool) for key in images},
+        state=torch.zeros(2, 8),
+        tokenized_prompt=torch.zeros(2, 8, dtype=torch.long),
+        tokenized_prompt_mask=torch.ones(2, 8, dtype=torch.bool),
+        token_ar_mask=None, token_loss_mask=None)
+    deterministic = preprocess(None, observation, image_keys=tuple(images))
+    training = preprocess(None, observation, image_keys=tuple(images), train=True)
+    for before, det, aug in zip(images.values(), deterministic[0], training[0], strict=True):
+        assert torch.equal(det, before), "train=False must leave the paired image untouched"
+        assert not torch.equal(aug, before), "train=True must apply openpi's augmentation"
+        assert float(aug.min()) >= -1.0001
+        assert float(aug.max()) <= 1.0001
+
+
+def test_boundary_calibration_restores_the_rng_streams(monkeypatch, tmp_path):
+    """F7: calibration must not advance the training stream's torch/numpy/python/CUDA RNG."""
+    from ecsd import train as trainer
+
+    args = SimpleNamespace(
+        task_warmup=10, steps=20, batch=8, accum=2, sd_calibrate_batches=1, sd_target_share=0.2,
+        teacher_ema_decay=None, ema=0.999, teacher_ema_every=1, teacher_ema_dtype="fp32",
+        freeze_expert=False, clean_fm_prob=0.0, online_aug_prob=0.6, paraphrase_prob=0.0,
+        action_horizon=10, seed=42, init="/tmp/init", norm_stats="/tmp/norm",
+        official_data="/tmp/official", teacher="ema")
+
+    class DummyStudent:
+        def zero_grad(self, set_to_none: bool = True) -> None:
+            pass
+
+        def parameters(self):
+            return iter(())
+
+    def fake_calibrate(*_args, **_kwargs):
+        torch.rand(5)
+        np.random.rand(5)
+        random.random()
+        return {"steps": 1, "weight": 0.1}
+
+    monkeypatch.setattr(trainer, "calibrate", fake_calibrate)
+    monkeypatch.setattr(trainer, "is_main_rank", lambda: True)
+    before = (torch.get_rng_state().clone(), np.random.get_state(), random.getstate())
+    lam = trainer.boundary_calibration(
+        net=None, reference_net=None, student=DummyStudent(), inputs=None, batches=None,
+        device=torch.device("cpu"), vlm_parameters=[], args=args, out=tmp_path, world=1,
+        teacher_ema=None)
+    assert lam == pytest.approx(0.1)
+    assert torch.equal(torch.get_rng_state(), before[0])
+    after_numpy = np.random.get_state()
+    assert after_numpy[0] == before[1][0]
+    assert np.array_equal(after_numpy[1], before[1][1])
+    assert after_numpy[2:] == before[1][2:]
+    assert random.getstate() == before[2]
+
+
+def test_the_average_counts_the_updates_it_actually_makes():
+    """The log used to print the optimizer step; with every > 1 that is not the update count."""
+    from ecsd.train import ema_updates
+
+    student = Tiny()
+    teacher = EmaTeacher(student, only=None, shadow_only=True, device="cpu")
+    teacher.update(student, 0.999)
+    teacher.advance(student, Tiny().eval(), decay=0.999, every=1)
+    assert teacher.updates == 2
+    assert ema_updates(teacher, None) == 2.0
+    assert ema_updates(None, teacher) == 2.0
+    assert ema_updates(None, None) == 0.0
 
 
 def test_the_step_aggregate_only_averages_numbers():

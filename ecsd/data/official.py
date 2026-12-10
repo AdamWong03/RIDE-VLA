@@ -43,6 +43,7 @@ SUITES = (
 def official_data_config(norm_stats_path: str | pathlib.Path, model_config=None):
     """openpi's ``pi05_libero`` data configuration with this repository's pinned statistics."""
     from openpi.training import config as _config
+
     from ecsd.model import load_norm_stats
 
     pinned = _config.get_config("pi05_libero")
@@ -56,8 +57,8 @@ def official_data_config(norm_stats_path: str | pathlib.Path, model_config=None)
 def official_dataset(root: str | pathlib.Path, norm_stats_path: str | pathlib.Path, *,
                      action_horizon: int = 10, suites: tuple[str, ...] = SUITES):
     """The concatenated official suites, transformed exactly as openpi's loader transforms them."""
-    from lerobot.common.datasets import lerobot_dataset as _lerobot
     import openpi.transforms as _transforms
+    from lerobot.common.datasets import lerobot_dataset as _lerobot
     from openpi.training import data_loader as _data_loader
 
     data_config, _ = official_data_config(norm_stats_path)
@@ -79,6 +80,15 @@ def official_dataset(root: str | pathlib.Path, norm_stats_path: str | pathlib.Pa
                 dataset, [_transforms.PromptFromLeRobotTask(meta.tasks)])
         parts.append(dataset)
     concatenated = parts[0] if len(parts) == 1 else ConcatDataset(parts)
+
+    # `transform_dataset` applies repack -> data_transforms -> Normalize -> model_transforms. The
+    # gripper conversion belongs after LiberoInputs (which produces the 7-wide actions) and before
+    # Normalize, so the pinned quantiles see the OSC values they were computed on.
+    data_transforms = _transforms.Group(
+        inputs=[*data_config.data_transforms.inputs, LiberoActionSpace()],
+        outputs=list(data_config.data_transforms.outputs),
+    )
+    data_config = dataclasses.replace(data_config, data_transforms=data_transforms)
     return _data_loader.transform_dataset(concatenated, data_config)
 
 
@@ -100,7 +110,7 @@ class LocalLayout:
         "action": "actions",
     }
 
-    def __call__(self, data):  # noqa: ANN001 - openpi DataDict
+    def __call__(self, data):
         out = dict(data)
         for source, target in self.RENAMES.items():
             if source in out:
@@ -112,6 +122,38 @@ class LocalLayout:
         if missing:
             raise KeyError(f"local layout missing columns for {missing}; got {sorted(data)}")
         return out
+
+
+@dataclasses.dataclass(frozen=True)
+class LiberoActionSpace:
+    """Put the local suite's gripper back into the pinned OSC space.
+
+    The local LeRobot conversion stores the gripper as ``{0, 1}`` with the opposite sign to the
+    original LIBERO controller: the cache's HDF5 actions, and the pinned ``pi05_libero`` norm
+    statistics (gripper ``q01 = -1``), use the OSC range ``{-1, +1}``. Training the official phase
+    on the 0/1 labels would teach a gripper that is both offset and inverted relative to the paired
+    phase and the released model. The first six OSC channels are already in the pinned space, so
+    only channel 6 is mapped, exactly once, before ``Normalize``.
+
+    The mapping is ``g -> 1 - 2g`` (0 -> +1, 1 -> -1), established by matching the cache's raw
+    actions to the local suite frame by frame. A stream that already carries ``-1`` is left alone,
+    so replaying an already-converted suite is idempotent in the sense that matters here: no
+    second flip is applied.
+    """
+
+    def __call__(self, data):
+        if "actions" not in data:
+            return data
+        actions = np.array(data["actions"], dtype=np.float32, copy=True)
+        if actions.shape[-1] < 7:
+            return data
+        gripper = actions[..., 6]
+        if float(gripper.min()) >= 0.0 and float(gripper.max()) <= 1.0:
+            actions[..., 6] = 1.0 - 2.0 * gripper
+            out = dict(data)
+            out["actions"] = actions
+            return out
+        return data
 
 
 def _sequence_columns(meta, packed_keys) -> tuple[str, ...]:

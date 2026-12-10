@@ -1,6 +1,7 @@
 # AEFD: continuous from-base EMA self-distillation — implementation specification
 
-**Status:** implementation contract only. This document specifies a new run; it does not change executable code or report results.
+**Status:** implementation contract; implemented, with the review resolution recorded in
+[2026-12-10-continuous-ema-review-resolution.md](2026-12-10-continuous-ema-review-resolution.md).
 
 ## 1. Fixed run configuration
 

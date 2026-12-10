@@ -53,13 +53,43 @@
 # BATCH, ACCUM, STEPS, LR, MIN_LR, WARMUP, CLEAN_FM_PROB, ONLINE_AUG_PROB, GRAD_CHECKPOINT,
 # LOG_EVERY, SAVE_EVERY and CALIBRATE_STEPS override the recipe's defaults; the defaults are the
 # 8xA100-80GB recipe (batch 64 x 1, --no-grad-checkpoint: <=63.5 GiB peak across all four arms).
+# continuous_ema overrides these with its own contract defaults (see the block below).
 set -euo pipefail
 
-MODE=${1:?mode: calibrate | aefd | frozen_fm | direct_vel | full_fm}
+MODE=${1:?mode: calibrate | aefd | frozen_fm | direct_vel | full_fm | continuous_ema}
 SUFFIX=${RUN_TAG:-}
 CALIB_SUFFIX=${CALIB_TAG:-$SUFFIX}
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 REPO=$(dirname "$HERE")
+
+# continuous_ema is one recipe with two streams, not the generic 8xA100 recipe. Its defaults are
+# the contract's (30k steps, 10k official warmup, effective batch 256, 5e-5 -> 3e-5, saves at
+# 10k/20k); an explicit environment value still wins. Without these the mode could silently run a
+# different experiment (for example the generic accum=1, which makes the calibrated batch 64).
+if [ "$MODE" = continuous_ema ]; then
+    export ACCUM=${ACCUM:-4}
+    export BATCH=${BATCH:-64}
+    export TASK_WARMUP=${TASK_WARMUP:-10000}
+    export LR=${LR:-5e-5}
+    export MIN_LR=${MIN_LR:-3e-5}
+    export WARMUP=${WARMUP:-1000}
+    export SAVE_EVERY=${SAVE_EVERY:-10000}
+    export GRAD_CHECKPOINT=${GRAD_CHECKPOINT:-1}
+    export CLEAN_FM_PROB=${CLEAN_FM_PROB:-0}
+    export AEFD_WARMUP=${AEFD_WARMUP:-0}
+    export TEACHER=${TEACHER:-ema}
+    export TEACHER_EMA_DTYPE=${TEACHER_EMA_DTYPE:-fp32}
+    export TEACHER_EMA_EVERY=${TEACHER_EMA_EVERY:-1}
+    : "${OFFICIAL_DATA:?continuous_ema needs OFFICIAL_DATA (the official LIBERO suites)}"
+    [ -d "$OFFICIAL_DATA" ] || { echo "ERROR: OFFICIAL_DATA is not a directory: $OFFICIAL_DATA" >&2; exit 2; }
+    : "${ECSD_PARAPHRASES:?continuous_ema needs the reviewed paraphrase bank in ECSD_PARAPHRASES}"
+    [ -f "$ECSD_PARAPHRASES" ] || { echo "ERROR: paraphrase bank missing: $ECSD_PARAPHRASES" >&2; exit 2; }
+    case "${SD_TARGET_SHARE:-0.2}" in
+        0|0.2) ;;
+        *) echo "ERROR: continuous_ema fixes SD_TARGET_SHARE at 0.2, or 0 for the matched control; got '$SD_TARGET_SHARE'" >&2; exit 2 ;;
+    esac
+    export SD_TARGET_SHARE=${SD_TARGET_SHARE:-0.2}
+fi
 PYTHON=${PYTHON:-python}
 GPUS=${GPUS:-$(nvidia-smi --query-gpu=index --format=csv,noheader 2>/dev/null | wc -l)}
 GPUS=${GPUS:-1}
@@ -158,11 +188,15 @@ case "$MODE" in
         # both phases, so the paired modes' arm flags do not apply here.
         # Optionals are built as arrays: this host's bash aborts on `${X:+--flag "$X"}` under `set -u`
         # when X is unset, which killed a finished 200-step validation at its last line.
-        CONTINUOUS_ARGS=()
+        CONTINUOUS_ARGS=(--official-data "$OFFICIAL_DATA")
         [ -n "${TEACHER_EMA_DECAY:-}" ] && CONTINUOUS_ARGS+=(--teacher-ema-decay "$TEACHER_EMA_DECAY")
-        [ -n "${OFFICIAL_DATA:-}" ] && CONTINUOUS_ARGS+=(--official-data "$OFFICIAL_DATA")
-        [ -n "${SAVE_TRAINING_STATE:-}" ] && CONTINUOUS_ARGS+=(--save-training-state)
-        [ -n "${PROFILE:-}" ] && CONTINUOUS_ARGS+=(--profile)
+        # truthiness, not non-emptiness: SAVE_TRAINING_STATE=0 and PROFILE=0 used to enable the flag
+        case "${SAVE_TRAINING_STATE:-0}" in
+            1 | true | True) CONTINUOUS_ARGS+=(--save-training-state) ;;
+        esac
+        case "${PROFILE:-0}" in
+            1 | true | True) CONTINUOUS_ARGS+=(--profile) ;;
+        esac
         launch --init "$ECSD_INIT" "${SHAPE[@]}" "${PARAPHRASE_ARGS[@]}" --no-freeze-expert \
             --out "$REPO/runs/$MODE$SUFFIX" --steps "${STEPS:-30000}" "${STATE_ARGS[@]}" \
             --aefd-weight 0 "${CONTINUOUS_ARGS[@]+"${CONTINUOUS_ARGS[@]}"}"

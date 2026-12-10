@@ -353,6 +353,45 @@ def test_pairing_accepts_equal_lengths_and_rejects_a_mismatch():
     assert len(problems) == 1
 
 
+def test_same_length_demos_are_resolved_by_the_recorded_state():
+    """Frame count alone cannot tell two same-length rollouts apart; the state can.
+
+    The regeneration can list same-length demos in a different order from the LeRobot conversion,
+    so `candidates.pop(0)` can hand a cache episode another rollout's state and actions while the
+    metadata still names the right episode. The HDF5 proprio is that episode's identity.
+    """
+    from ecsd.data.index import LeRobotEpisode
+
+    eps = [LeRobotEpisode(0, 10, (TASK,)), LeRobotEpisode(1, 10, (TASK,))]
+    left = np.zeros((10, 8))
+    right = np.ones((10, 8)) * 3.0
+    pairs, bad_demos, bad_eps = pair_demos_with_episodes(
+        {"demo_0": 10, "demo_1": 10}, eps,
+        demo_proprio={"demo_0": left, "demo_1": right},
+        episode_states={0: right, 1: left})
+    assert bad_demos == []
+    assert bad_eps == []
+    assert {(demo, episode.episode_index) for demo, episode in pairs} == {
+        ("demo_0", 1), ("demo_1", 0)}
+
+    # Actions are the stronger identity: same-length rollouts of one task can start from almost
+    # the same state, but their OSC commands are frame-exact. The gripper is excluded.
+    similar_left, similar_right = np.zeros((10, 8)), np.full((10, 8), 1e-3)
+    action_left, action_right = np.zeros((10, 7)), np.ones((10, 7))
+    action_pairs, _, _ = pair_demos_with_episodes(
+        {"demo_0": 10, "demo_1": 10}, eps,
+        demo_proprio={"demo_0": similar_left, "demo_1": similar_right},
+        episode_states={0: similar_right, 1: similar_left},
+        demo_actions={"demo_0": action_left, "demo_1": action_right},
+        episode_actions={0: action_right, 1: action_left})
+    assert {(demo, episode.episode_index) for demo, episode in action_pairs} == {
+        ("demo_0", 1), ("demo_1", 0)}
+
+    # Without the states the old first-candidate order is retained, explicitly.
+    fallback, _, _ = pair_demos_with_episodes({"demo_0": 10, "demo_1": 10}, eps)
+    assert [episode.episode_index for _, episode in fallback] == [0, 1]
+
+
 def test_length_pairing_survives_a_permutation_and_a_missing_demo():
     """The real case: a replayed regeneration is 1-2 frames off on a few episodes.
 

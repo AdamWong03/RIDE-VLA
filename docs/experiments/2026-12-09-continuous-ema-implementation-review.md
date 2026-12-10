@@ -4,7 +4,7 @@
 
 **Implementation contract:** [2026-12-09-aefd-continuous-ema-implementation.md](2026-12-09-aefd-continuous-ema-implementation.md).
 
-**Status:** static source review; no independent execution of the tests or training jobs. The core two-stream continuous training path exists. The issues below must be addressed without changing the specified method, data schedule, loss definitions or training budget.
+**Status:** resolved in code; see [2026-12-10-continuous-ema-review-resolution.md](2026-12-10-continuous-ema-review-resolution.md). The findings below are kept as the record of the reviewed revision.
 
 ## 1. Fix list
 

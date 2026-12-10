@@ -160,9 +160,9 @@ def flow_pass(model: PI0Pytorch, observation, x_t: torch.Tensor, time: torch.Ten
     have to be the same decision function for the difference between their decodes to mean anything.
 
     ``preprocess`` is part of this call, which means the whole thing -- augmentation included -- is
-    what ``torch.compile`` sees. ``flow_core`` is the same pass split after preprocessing, for the
-    phase whose preprocessing draws branches (openpi's ``train=True`` rotates by a random angle and
-    takes a different path on either side of a threshold, so the compiled graph would be re-traced).
+    what ``torch.compile`` sees. The official phase therefore compiles a ``train=True`` variant
+    beside the paired ``train=False`` one; the random branches inside openpi's augmentation are
+    handled by dynamo's graph breaks, and the measured step time includes that path.
     """
     prepared = preprocess(model, observation, image_keys=image_keys, train=train)
     return flow_core(model, prepared, x_t, time)
@@ -207,10 +207,6 @@ class VelocityNet(nn.Module):
     def forward(self, observation, x_t: torch.Tensor, time: torch.Tensor,
                 train: bool = False) -> torch.Tensor:
         return flow_pass(self.model, observation, x_t, time, image_keys=self.image_keys, train=train)
-
-    def forward_preprocessed(self, prepared, x_t: torch.Tensor, time: torch.Tensor) -> torch.Tensor:
-        """The same decode on inputs `ecsd.flow.preprocess` already produced, outside the graph."""
-        return flow_core(self.model, prepared, x_t, time)
 
 
 def denoise_step(model: PI0Pytorch, prefix_pad_masks, past_key_values, x_t: torch.Tensor,

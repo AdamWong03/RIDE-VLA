@@ -51,7 +51,7 @@ import json
 import logging
 import os
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -68,6 +68,7 @@ from ecsd.data.index import (
     list_demos,
     pair_demos_with_episodes,
     read_env_args,
+    read_lerobot_episode_arrays,
     read_lerobot_episodes,
     read_states,
     resolve_hdf5_path,
@@ -391,6 +392,8 @@ def build_task(
     suite: str,
     task: str,
     episodes: Sequence[LeRobotEpisode],
+    episode_states: Mapping[int, np.ndarray] | None,
+    episode_actions: Mapping[int, np.ndarray] | None,
     variants: int,
     resolution: int,
     seed: int,
@@ -400,11 +403,15 @@ def build_task(
     hdf5 = resolve_hdf5_path(hdf5_root, suite, task)
     demos = list_demos(hdf5)
     demo_states = {demo: read_states(hdf5, demo) for demo in demos}
+    demo_proprio = {demo: read_demo_proprio(hdf5, demo) for demo in demos}
+    demo_actions = {demo: read_demo_actions(hdf5, demo) for demo in demos}
     task_episodes = episodes_for_task(episodes, task)
     if not task_episodes:
         raise ValueError(f"no LeRobot episode carries the task {task!r}")
     pairs, unmatched_demos, unmatched_episodes = pair_demos_with_episodes(
-        {demo: len(states) for demo, states in demo_states.items()}, task_episodes
+        {demo: len(states) for demo, states in demo_states.items()}, task_episodes,
+        demo_proprio=demo_proprio, episode_states=episode_states,
+        demo_actions=demo_actions, episode_actions=episode_actions,
     )
     LOG.info("[%s] %d demo(s), %d episode(s), %d paired", task, len(demos), len(task_episodes), len(pairs))
 
@@ -426,8 +433,8 @@ def build_task(
                 task=task,
                 seed=seed,
                 states=states,
-                proprio=read_demo_proprio(hdf5, demo),
-                actions=read_demo_actions(hdf5, demo),
+                proprio=demo_proprio[demo],
+                actions=demo_actions[demo],
                 variants=variants,
             )
             path = write_episode(out, episode, lerobot_episode.episode_index)
@@ -520,6 +527,7 @@ def main(argv: list[str] | None = None) -> int:
         "totals": {"episodes_kept": 0, "frames": 0, "by_category": {}},
     }
     lerobot_episodes = read_lerobot_episodes(args.lerobot_root)
+    lerobot_states, lerobot_actions = read_lerobot_episode_arrays(args.lerobot_root, lerobot_episodes)
     tasks = sorted({task for episode in lerobot_episodes for task in episode.tasks})
     if args.tasks:
         wanted = [name.strip() for name in args.tasks.split(",") if name.strip()]
@@ -534,6 +542,8 @@ def main(argv: list[str] | None = None) -> int:
             suite=args.suite,
             task=task,
             episodes=lerobot_episodes,
+            episode_states=lerobot_states,
+            episode_actions=lerobot_actions,
             variants=args.variants,
             resolution=args.resolution,
             seed=args.seed,
