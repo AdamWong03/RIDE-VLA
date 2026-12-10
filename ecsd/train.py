@@ -37,6 +37,7 @@ import json
 import logging
 import math
 import os
+import pathlib
 import random
 import shutil
 import time
@@ -118,6 +119,9 @@ def parse_args(argv=None):
                    help="calibrated share of the sum of the two VLM gradient norms at full weight")
     p.add_argument("--sd-calibrate-batches", type=int, default=50,
                    help="effective batches measured at the phase boundary")
+    p.add_argument("--profile", action="store_true",
+                   help="time the step's segments (preprocess, decode, backward, clip, step, teacher) "
+                        "into the log line; engineering only, no effect on the arithmetic")
     p.add_argument("--save-training-state", action="store_true",
                    help="write train_state_step<N>.pt (optimiser masters/moments, teacher shadow, "
                         "lambda, global step, RNG) so a resume cannot silently reset the schedule")
@@ -224,6 +228,20 @@ def parse_args(argv=None):
             p.error("--sd-target-share must be in [0, 1): 0 selects the matched FM-only control")
         if not 0 < args.task_warmup < args.steps:
             p.error("--task-warmup must be inside the run")
+        if args.teacher_ema_dtype != "fp32":
+            p.error("--task-warmup needs --teacher-ema-dtype fp32: the contract fixes a full-model "
+                    "FP32 average (a narrower shadow is a different teacher)")
+        if args.teacher_ema_every != 1:
+            p.error("--task-warmup needs --teacher-ema-every 1: folding every N students raises "
+                    "the decay to its Nth power, which is an approximation this run must not use")
+        if args.discrete_state:
+            p.error("--task-warmup pins openpi's pi05_libero input contract: the state prompt is off")
+        # the continuous mode exists to train from the released base weights; a LIBERO-finetuned
+        # checkpoint as Student or teacher is a different experiment, so it is refused rather than
+        # silently accepted (a resolved path is what makes the check meaningful)
+        init_path = pathlib.Path(args.init).resolve()
+        if init_path.name != "pi05_base_jax2pt":
+            p.error(f"--task-warmup trains from pi05_base_jax2pt, got {init_path.name}")
     elif args.official_data is not None:
         p.error("--official-data is only used together with --task-warmup")
     if not math.isfinite(args.clean_fm_prob) or not 0.0 <= args.clean_fm_prob < 1.0:
@@ -363,7 +381,9 @@ class EmaTeacher:
         self.keys = [name for name in named if only is None or only(name)]
         self.shadow = [named[name].detach().to(dtype=dtype, device=self.storage, copy=True)
                        for name in self.keys]
-        self.step_norm = float("nan")
+        # zero until the first update: a missing measurement should not masquerade as a stalled
+        # average in the log, and a stalled average is exactly the failure this number exists for
+        self.step_norm = 0.0
 
     @torch.no_grad()
     def update(self, student: nn.Module, decay: float) -> None:
@@ -373,12 +393,21 @@ class EmaTeacher:
         float32 shadow on rank 0 and casts to bf16 when saving, avoiding a third 7.2 GB bf16 model
         copy and per-step shadow->bf16 bandwidth.
         """
-        student_params = dict(student.named_parameters())
+        student_params = self._student_parameters(student)
         if self.dtype == torch.float32:
-            # bf16 student weights upcast safely, so the fused path is exact and the fastest
+            # bf16 student weights upcast safely, so the fused path is exact and the fastest.
+            # The movement is measured on the same fused pass: a teacher that stopped moving reads
+            # as zero here, which is the one signal that distinguishes a stalled average from a
+            # quiet one, so it has to be produced on every device path, not only the offloaded one.
+            current = [student_params[name].detach() for name in self.keys]
+            with torch.no_grad():
+                total_sq = torch.zeros((), device=self.shadow[0].device)
+                for shadow, parameter in zip(self.shadow, current, strict=True):
+                    diff = torch.sub(parameter.to(device=shadow.device, dtype=torch.float32), shadow)
+                    total_sq += diff.pow(2).sum()
+                self.step_norm = float(total_sq.sqrt())
             torch._foreach_mul_(self.shadow, decay)
-            torch._foreach_add_(self.shadow, [student_params[name].detach() for name in self.keys],
-                                alpha=1 - decay)
+            torch._foreach_add_(self.shadow, current, alpha=1 - decay)
         else:
             # bf16 -> fp16 is a narrowing cast, so the fused ops refuse the mix; one tensor at a
             # time keeps the temporary to a single tensor instead of a whole model copy
@@ -386,6 +415,27 @@ class EmaTeacher:
                 shadow.mul_(decay).add_(student_params[name].detach().to(self.dtype), alpha=1 - decay)
         if self.model is not None:
             self.copy_to_model()
+
+    def _parameters_of(self, module: nn.Module) -> dict[str, nn.Parameter]:
+        """``module``'s parameters, cached per module: the walk is 1000+ entries at 3.6b params."""
+        cache = getattr(self, "_param_cache", None)
+        if cache is None:
+            cache = self._param_cache = {}
+        entry = cache.get(id(module))
+        if entry is None or entry[0] is not module:
+            entry = cache[id(module)] = (module, dict(module.named_parameters()))
+        return entry[1]
+
+    def _student_parameters(self, student: nn.Module) -> dict[str, nn.Parameter]:
+        """``student``'s parameters, looked up once per model instead of once per step.
+
+        ``dict(named_parameters())`` walks a 3.6b-parameter module every call; the mapping is
+        stable for the life of the model, so caching it removes that walk from the step.
+        """
+        cached = getattr(self, "_params_cache", None)
+        if cached is None or cached[0] is not student:
+            self._params_cache = (student, dict(student.named_parameters()))
+        return self._params_cache[1]
 
     @torch.no_grad()
     def sync_from(self, student: nn.Module, reference: nn.Module, *, decay: float, every: int) -> None:
@@ -398,18 +448,20 @@ class EmaTeacher:
         stalled average reads as zero here.
         """
         decay_k = decay ** every
-        student_params = dict(student.named_parameters())
-        total = 0.0
+        student_params = self._student_parameters(student)
+        # ``shadow += (1 - decay_k) (student - shadow)`` is the same recurrence as
+        # ``shadow*decay_k + student*(1 - decay_k)`` and saves the 14.4 GiB clone that measuring the
+        # step's movement by differencing would need. The sum of squares accumulates in one device
+        # tensor, so the step costs a single host sync instead of one per parameter.
+        total_sq = torch.zeros((), device=self.shadow[0].device)
         for name, shadow in zip(self.keys, self.shadow, strict=True):
-            # copy=True matters: ``.float()`` returns the tensor itself when it is already float32,
-            # so without it the in-place average below would scale the Student's weights in place
-            moved = student_params[name].detach().to(device=shadow.device, dtype=torch.float32,
-                                                    copy=True)
-            moved.mul_(1.0 - decay_k)
-            before = shadow.clone()
-            shadow.mul_(decay_k).add_(moved)
-            total += (shadow - before).norm().item()
-        self.step_norm = total
+            # ``.to`` returns the tensor itself when it is already float32 on that device, so the
+            # subtraction must not be in place: it would rewrite the Student's weights
+            moved = student_params[name].detach().to(device=shadow.device, dtype=torch.float32)
+            diff = torch.sub(moved, shadow)
+            total_sq += diff.pow(2).sum()
+            shadow.add_(diff, alpha=1.0 - decay_k)
+        self.step_norm = float(total_sq.sqrt())
         self.copy_into(reference)
 
     @torch.no_grad()
@@ -424,13 +476,13 @@ class EmaTeacher:
     @torch.no_grad()
     def copy_into(self, module: nn.Module) -> None:
         """The averaged weights into another bf16 module: the distillation reference's forward copy."""
-        named = dict(module.named_parameters())
+        named = self._parameters_of(module)
         for name, shadow in zip(self.keys, self.shadow, strict=True):
             named[name].copy_(shadow)
 
     def gap(self, student: nn.Module) -> float:
         """Mean |teacher - student| over the averaged tensors: a stalled average shows up here."""
-        student_params = dict(student.named_parameters())
+        student_params = self._student_parameters(student)
         with torch.no_grad():
             total = sum((shadow.float() - student_params[name].detach().float()).abs().mean().item()
                         for name, shadow in zip(self.keys, self.shadow, strict=True))
@@ -491,7 +543,7 @@ def student_view(batch: dict, clean: torch.Tensor) -> dict:
 
 def step_terms(net, reference_net, model: PI0Pytorch, inputs: Inputs, batch: dict, device, *,
                compute_aefd: bool = True, clean_fm_prob: float = 0.0,
-               online_aug_prob: float = 0.0) -> StepTerms:
+               online_aug_prob: float = 0.0, flow=None) -> StepTerms:
     """One flow state per row, the student's decode, and (when AEFD is active) the reference's."""
     actions = inputs.actions(batch, device)  # (B, H, 32), §6's q99-normalised actions, zero-padded
     rows = actions.shape[0]
@@ -499,8 +551,10 @@ def step_terms(net, reference_net, model: PI0Pytorch, inputs: Inputs, batch: dic
     # one (eps, t) per row, shared by both decodes: the distillation compares two decision
     # functions at the same point of the same flow, which is what makes the difference a function
     # of the two representations rather than of two draws
-    noise = model.sample_noise(actions.shape, device)
-    time = model.sample_time(rows, device)
+    # ``flow`` lets a caller reuse one draw across several backwards; the calibration needs the FM
+    # and the SD gradient at the *same* point of the flow, so it draws here once and replays it.
+    noise, time = flow if flow is not None else (model.sample_noise(actions.shape, device),
+                                                 model.sample_time(rows, device))
     x_t, u_t = flow_terms(actions, noise, time)
 
     # Draw the tiny (rows,) mask on CPU so student_view never triggers a GPU->CPU sync mid-step.
@@ -572,7 +626,8 @@ def average_gradients(parameters) -> None:
 
 
 def calibrate(net, reference_net, model: PI0Pytorch, inputs: Inputs, batches, device, *, parameters,
-              steps: int, target: float, clean_fm_prob: float = 0.0, online_aug_prob: float = 0.0) -> dict:
+              steps: int, target: float, clean_fm_prob: float = 0.0, online_aug_prob: float = 0.0,
+              accum: int = 1, full_parameters=None) -> dict:
     """The AEFD/FM gradient-norm ratio over ``steps`` steps, and the weight that puts AEFD at ``target``.
 
     Two backwards out of one graph per step: the norm of ``d mean(L_demo)`` and of ``d mean(L_AEFD)``
@@ -589,19 +644,36 @@ def calibrate(net, reference_net, model: PI0Pytorch, inputs: Inputs, batches, de
     weight_for_grad_share(1.0, target)  # validate before building an expensive graph
     parameters = list(parameters)
     model.zero_grad(set_to_none=True)
-    demo_norms, aefd_norms = [], []
+    # One *effective* batch is ``accum`` microbatches whose gradients accumulate before the ranks
+    # average them, which is what training does per optimizer step: the ratio has to be measured at
+    # the batch the run actually takes a step with, not at one microbatch of it.
+    accum = max(1, int(accum))
+    demo_norms, aefd_norms, full_norms = [], [], []
     for _ in range(steps):
-        batch = next(batches)
-        terms = step_terms(net, reference_net, model, inputs, batch, device, compute_aefd=True,
-                           clean_fm_prob=clean_fm_prob, online_aug_prob=online_aug_prob)
-        terms.demo_row.mean().backward(retain_graph=True)
-        average_gradients(parameters)
-        demo_norms.append(grad_norm(parameters))
-        model.zero_grad(set_to_none=True)
-        terms.aefd_row.mean().backward()
-        average_gradients(parameters)
-        aefd_norms.append(grad_norm(parameters))
-        model.zero_grad(set_to_none=True)
+        # The two norms need separate accumulations, so the effective batch is walked twice. One
+        # flow draw per microbatch is replayed in both passes, which is what keeps the two gradients
+        # at the same point of the same flow; holding the graphs instead would need `accum` of them
+        # live at once and does not fit beside the optimiser (measured: OOM at 67.8 GiB of training).
+        microbatches = [next(batches) for _ in range(accum)]
+        # (a unit test drives this with a stub batch and no Inputs; then each pass draws its own)
+        flows = ([None] * accum if inputs is None else
+                 [(model.sample_noise(inputs.actions(batch, device).shape, device),
+                   model.sample_time(inputs.actions(batch, device).shape[0], device))
+                  for batch in microbatches])
+        for kind, norms in (("demo", demo_norms), ("aefd", aefd_norms)):
+            for batch, flow in zip(microbatches, flows, strict=True):
+                terms = step_terms(net, reference_net, model, inputs, batch, device, compute_aefd=True,
+                                   clean_fm_prob=clean_fm_prob, online_aug_prob=online_aug_prob,
+                                   flow=flow)
+                row = terms.demo_row if kind == "demo" else terms.aefd_row
+                # divide as training does, so the accumulated sum is a mean over the effective batch
+                (row.mean() / accum).backward()
+            average_gradients(parameters)
+            norms.append(grad_norm(parameters))
+            if full_parameters is not None:
+                full_norms.append((kind, grad_norm(list(full_parameters))))
+            model.zero_grad(set_to_none=True)
+        del microbatches, flows
     if not any(aefd_norms):
         raise RuntimeError(f"no AEFD gradient in {steps} steps: the student's prefix carries no path to "
                            f"the action expert, so there is nothing to calibrate")
@@ -610,7 +682,14 @@ def calibrate(net, reference_net, model: PI0Pytorch, inputs: Inputs, batches, de
         raise ValueError("FM gradient norm must be finite and positive")
     ratio = aefd_mean / demo_mean
     weight = weight_for_grad_share(ratio, target)
-    return {"steps": steps, "demo_grad_norm_mean": demo_mean, "aefd_grad_norm_mean": aefd_mean,
+    full = {}
+    if full_norms:
+        full = {"full_demo_grad_norm_mean": float(np.mean([n for kind, n in full_norms if kind == "demo"])),
+                "full_aefd_grad_norm_mean": float(np.mean([n for kind, n in full_norms if kind == "aefd"])),
+                "full_scope": "all_trainable_parameters_global_batch",
+                "full_note": "logged for inspection; the target share is defined on the VLM scope above"}
+    return {"steps": steps, "accum": accum, "effective_batch": None, **full,
+            "demo_grad_norm_mean": demo_mean, "aefd_grad_norm_mean": aefd_mean,
             "aefd_per_demo": ratio, "target_share": target, "weight": weight,
             "weighted_grad_share": weight * aefd_mean / (demo_mean + weight * aefd_mean),
             "loss": "fm_plus_weight_aefd", "aefd_channels": ACTION_DIM_REAL,
@@ -946,7 +1025,8 @@ def save_training_state(path: Path, *, step: int, lam_max: float | None, optim, 
     payload = {"step": step, "lam_max": lam_max, "world": world,
                "optim": optim.state_dict(), "contract": training_state_contract(args),
                "rng": {"torch": torch.get_rng_state(), "numpy": np.random.get_state(),
-                       "python": random.getstate()}}
+                       "python": random.getstate(),
+                       "cuda": torch.cuda.get_rng_state_all() if torch.cuda.is_available() else None}}
     if teacher_ema is not None:
         payload |= {"teacher_keys": list(teacher_ema.keys),
                     "teacher_shadow": [tensor.detach().cpu() for tensor in teacher_ema.shadow]}
@@ -973,7 +1053,22 @@ def load_training_state(path: Path, *, optim, teacher_ema, args, world: int):
     torch.set_rng_state(payload["rng"]["torch"])
     np.random.set_state(payload["rng"]["numpy"])
     random.setstate(payload["rng"]["python"])
+    cuda = payload["rng"].get("cuda")
+    if cuda is not None and torch.cuda.is_available():
+        torch.cuda.set_rng_state_all(cuda)
     return int(payload["step"]), payload.get("lam_max")
+
+
+def resume_skip_counts(start_step: int, task_warmup: int) -> tuple[int, int]:
+    """How many batches each stream must replay to restore the position a state file recorded.
+
+    Both loaders are deterministic given their seeds, so replaying is an exact restore of the data
+    stream, which is what a resume needs; dropping it would silently restart the schedule at the
+    beginning of the data.
+    """
+    if not task_warmup:
+        return 0, start_step
+    return min(start_step, task_warmup), max(0, start_step - task_warmup)
 
 
 def observation_to(observation, device):
@@ -1004,29 +1099,38 @@ def boundary_calibration(*, net, reference_net, student, inputs, batches, device
     """
     if teacher_ema is not None:
         teacher_ema.copy_into(reference_net.model)   # the block below queries the current average
-    saved = (torch.get_rng_state(), np.random.get_state(), random.getstate())
+    # the calibration draws noise, timesteps and augmentations from the same streams training uses,
+    # so every one of them -- including CUDA's -- is restored to leave the run's sequence untouched
+    saved = (torch.get_rng_state(), np.random.get_state(), random.getstate(),
+             torch.cuda.get_rng_state_all() if torch.cuda.is_available() else None)
     try:
         report = calibrate(net, reference_net, student, inputs, batches, device,
                            parameters=vlm_parameters, steps=args.sd_calibrate_batches,
                            target=args.sd_target_share, clean_fm_prob=args.clean_fm_prob,
-                           online_aug_prob=args.online_aug_prob)
+                           online_aug_prob=args.online_aug_prob, accum=args.accum,
+                           full_parameters=[p for p in student.parameters() if p.requires_grad])
     finally:
         torch.set_rng_state(saved[0])
         np.random.set_state(saved[1])
         random.setstate(saved[2])
+        if saved[3] is not None:
+            torch.cuda.set_rng_state_all(saved[3])
         student.zero_grad(set_to_none=True)
     decay = args.teacher_ema_decay if args.teacher_ema_decay is not None else args.ema
     # ``calibrate`` reports its own batch count under "steps"; in a run's boundary file that name
     # reads as the run's step budget, so it is renamed and the budget is written separately.
     report = {("calibrate_batches" if key == "steps" else key): value for key, value in report.items()}
     report |= {"completed_step": args.task_warmup, "total_steps": args.steps,
+               "effective_batch": args.batch * max(1, args.accum),
                "init": str(args.init),
                # the two things that were actually measured: the Student as it stood at the boundary,
                # and the average that was feeding the distillation
                "student_identifier": f"step{args.task_warmup}_student",
                "teacher_identifier": f"ema_shadow_decay{decay}_every{args.teacher_ema_every}"
                                      f"_updates{args.task_warmup}",
-               "teacher": args.teacher, "teacher_ema_decay": decay,
+               "teacher": args.teacher,
+               "teacher_mode": ("ema" if args.teacher == "ema" else "frozen"),
+               "teacher_ema_decay": decay,
                "teacher_ema_every": args.teacher_ema_every, "teacher_ema_dtype": args.teacher_ema_dtype,
                "freeze_expert": args.freeze_expert, "clean_fm_prob": args.clean_fm_prob,
                "online_aug_prob": args.online_aug_prob, "paraphrase_prob": args.paraphrase_prob,
@@ -1038,6 +1142,26 @@ def boundary_calibration(*, net, reference_net, student, inputs, batches, device
         path.write_text(json.dumps(report, indent=1))
         log.info("boundary calibration: %s", json.dumps(report))
     return float(report["weight"])
+
+
+PROFILING = False
+PROFILE: dict[str, float] = {}
+
+
+def nanmean_quiet(values):
+    """``np.nanmean`` without the warning an all-NaN column raises (phase 0 logs no clean fraction)."""
+    values = [v for v in values if not (isinstance(v, float) and math.isnan(v))]
+    return float(np.mean(values)) if values else float("nan")
+
+
+def profile_stage(name: str, seconds: float) -> None:
+    """Add one segment's seconds to the step profiler (no-op unless the run asks for it)."""
+    if PROFILING:
+        PROFILE[name] = PROFILE.get(name, 0.0) + float(seconds)
+
+
+def map_stage(name: str, seconds: float) -> None:
+    profile_stage(name, seconds)
 
 
 def rank_mean(value: float) -> float:
@@ -1058,6 +1182,8 @@ def is_main_rank() -> bool:
 
 def main(argv=None) -> int:
     args = parse_args(argv)
+    global PROFILING
+    PROFILING = bool(args.profile)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     world, rank, device = setup_distributed()
     is_main = rank == 0
@@ -1096,7 +1222,10 @@ def main(argv=None) -> int:
         official_batches = official_loader(root=args.official_data, norm_stats_path=args.norm_stats,
                                            batch=args.batch // world, action_horizon=args.action_horizon,
                                            world=world, rank=rank, workers=args.official_workers,
-                                           seed=args.seed * 7919 + rank)
+                                           # the *same* seed on every rank: a DistributedSampler
+                                           # shards one permutation, so a per-rank seed would give
+                                           # each rank a different permutation and overlapping data
+                                           seed=args.seed * 7919)
         calibration_batches = paired_loader(dataset, args.batch // world, workers=args.workers,
                                            seed=args.seed * 104729 + rank + 1)
     if is_main:
@@ -1215,9 +1344,17 @@ def main(argv=None) -> int:
     if args.resume_state is not None:
         start_step, lam_max = load_training_state(args.resume_state, optim=optim,
                                                  teacher_ema=teacher_ema, args=args, world=world)
+        # Replay the streams to the recorded position: the seeds make this exact, and without it a
+        # resumed run would restart the data from the beginning while its schedule said otherwise.
+        skip_official, skip_paired = resume_skip_counts(start_step, args.task_warmup)
+        for _ in range(skip_official):
+            next(official_batches)
+        for _ in range(skip_paired):
+            next(batches)
         if is_main:
-            log.info("resumed %s at completed step %d, lambda_max %s", args.resume_state,
-                     start_step, lam_max)
+            log.info("resumed %s at completed step %d, lambda_max %s, replayed %d official and %d "
+                     "paired batches", args.resume_state, start_step, lam_max, skip_official,
+                     skip_paired)
     for step in range(start_step, args.steps):
         clean_phase = bool(args.task_warmup) and step < args.task_warmup
         if args.task_warmup and not control and not clean_phase and lam_max is None:
@@ -1259,21 +1396,36 @@ def main(argv=None) -> int:
                 timestep = student.sample_time(actions.shape[0], device)
                 x_t, u_t = flow_terms(actions, noise, timestep)
                 with no_sync(None if micro == args.accum - 1 else ddp_net):
+                    t_core = time.time()
                     velocity = net(observation, x_t, timestep, train=True)
                     micro_loss = (velocity.float() - u_t.float()).pow(2).mean()
+                    map_stage("forward", time.time() - t_core)
+                    t_back = time.time()
                     (micro_loss / args.accum).backward()
+                    map_stage("backward", time.time() - t_back)
                 fm_terms.append(float(micro_loss.detach()))
             loss = sum(fm_terms) / len(fm_terms)
             sd_value = 0.0
             fm_value = rank_mean(loss)
+            t_clip = time.time()
             clip_norm = clip_grad_norm_fp32(student.parameters(), max_norm=args.clip)
+            map_stage("clip", time.time() - t_clip)
+            t_step = time.time()
             optim.step()
             optim.zero_grad(set_to_none=True)
+            map_stage("optim", time.time() - t_step)
+            t_teacher = time.time()
+            if eval_ema is not None and eval_ema is not teacher_ema:
+                # the deployed average has to move from step 1 in every phase. When the teacher *is*
+                # this average (--teacher ema), its own update below already moves it once per step;
+                # updating both would apply the average twice and shorten its memory.
+                eval_ema.update(student, args.ema)
             if teacher_ema is not None:
                 teacher_decay = (args.teacher_ema_decay if args.teacher_ema_decay is not None
                                 else args.ema)
                 teacher_ema.advance(student, reference_net_model, decay=teacher_decay,
                                     every=args.teacher_ema_every)
+            map_stage("teacher", time.time() - t_teacher)
             if device.type == "cuda":
                 torch.cuda.synchronize()
             compute_s = time.time() - t_compute
@@ -1282,6 +1434,8 @@ def main(argv=None) -> int:
             if is_main:
                 record = {"phase": 0.0, "fm_demo": fm_value, "aefd": 0.0, "aefd_weight": 0.0,
                           "clean_fm_frac": float("nan"),
+                          "student_clean_frac": float("nan"),
+                          "student_perturbed_frac": float("nan"),
                           "teacher_step_norm": teacher_ema.step_norm if teacher_ema is not None else 0.0}
                 if device.type == "cuda":
                     record["peak_gpu_gib"] = torch.cuda.max_memory_allocated() / 2 ** 30
@@ -1289,14 +1443,27 @@ def main(argv=None) -> int:
                 history.append(record | {"grad_norm": float(clip_norm), "data_s": data_s,
                                          "compute_s": compute_s, "wall_s": data_s + compute_s})
                 if (step + 1) % args.log_every == 0 or step == args.steps - 1:
-                    merged = {key: float(np.nanmean([entry.get(key, float("nan")) for entry in history]))
+                    merged = {key: nanmean_quiet([entry.get(key, float("nan")) for entry in history])
                           for key in history[-1]}
                     merged |= {"step": step + 1, "lr": lr_at(step, args),
                                "s_per_step": (time.time() - started) / len(history)}
+                    if PROFILING and PROFILE:
+                        count = max(1, len(history))
+                        merged |= {f"t_{name}": total / count for name, total in PROFILE.items()}
+                        PROFILE.clear()
                     log.info(json.dumps(merged))
                     metrics_file.write(json.dumps(merged) + "\n")
                     metrics_file.flush()
                     history, started = [], time.time()
+                if (args.task_warmup and not control and lam_max is None
+                        and step + 1 == args.task_warmup):
+                    # The boundary measurement happens here -- after this step's optimiser update
+                    # and its EMA update, before the checkpoint -- so the state saved at 10k carries
+                    # the calibrated lambda and a resume cannot silently recalibrate.
+                    lam_max = boundary_calibration(
+                        net=net, reference_net=reference_net, student=student, inputs=inputs,
+                        batches=calibration_batches, device=device, vlm_parameters=vlm_parameters,
+                        args=args, out=out, world=world, teacher_ema=teacher_ema)
                 if args.save_every and (step + 1) % args.save_every == 0 and step + 1 < args.steps:
                     save(student, out, f"step_{step + 1}", norm_stats,
                          meta | {"step": step + 1, "weights": "student"})
@@ -1318,6 +1485,7 @@ def main(argv=None) -> int:
             # iteration" -- which is how the first accumulated run died. /accum before the backward
             # is what makes the sum of micro-batches the mean of one larger batch.
             with no_sync(None if micro == args.accum - 1 else ddp_net):
+                t_core = time.time()
                 terms = step_terms(net, reference_net, student, inputs, batch, device,
                                    compute_aefd=compute_aefd, clean_fm_prob=args.clean_fm_prob,
                                    online_aug_prob=args.online_aug_prob)
@@ -1326,7 +1494,10 @@ def main(argv=None) -> int:
                     aefd_row=terms.aefd_row.float() / args.accum)
                 micro_loss = (total_row_loss(scaled.demo_row, scaled.aefd_row, weight).mean()
                               if compute_aefd else scaled.demo_row.mean())
+                map_stage("forward", time.time() - t_core)
+                t_back = time.time()
                 micro_loss.backward()
+                map_stage("backward", time.time() - t_back)
             demo_sum = scaled.demo_row if demo_sum is None else demo_sum + scaled.demo_row
             aefd_sum = scaled.aefd_row if aefd_sum is None else aefd_sum + scaled.aefd_row
             last = terms
@@ -1336,18 +1507,27 @@ def main(argv=None) -> int:
         # float32: a bf16 mean over 256 rows of eight ranks is a worse number than the loss deserves
         fm_value = rank_mean(float(demo_sum.float().mean())) if demo_sum is not None else rank_mean(float(loss))
         sd_value = rank_mean(float(aefd_sum.float().mean())) if aefd_sum is not None else 0.0
+        t_clip = time.time()
         clip_norm = clip_grad_norm_fp32(student.parameters(), max_norm=args.clip)
+        map_stage("clip", time.time() - t_clip)
+        t_step = time.time()
         optim.step()
         optim.zero_grad(set_to_none=True)
+        map_stage("optim", time.time() - t_step)
         if teacher_ema is not None:
             # every rank advances the teacher and writes it into the reference's forward copy; the
             # in-place copy keeps the parameter pointers torch.compile captured
             teacher_decay = args.teacher_ema_decay if args.teacher_ema_decay is not None else args.ema
+            t_teacher = time.time()
             if (step + 1) % args.teacher_ema_every == 0:
                 teacher_ema.advance(student, reference_net_model, decay=teacher_decay,
                                     every=args.teacher_ema_every)
+            map_stage("teacher", time.time() - t_teacher)
         elif eval_ema is not None:
-            eval_ema.update(student, args.ema)  # rank-0 shadow-only EMA, once per optimizer step
+            if eval_ema is not teacher_ema:
+                # rank-0 shadow-only EMA, once per optimizer step; with --teacher ema the teacher
+                # update below is that same average, so it must not be applied twice
+                eval_ema.update(student, args.ema)
         # the optimiser, the clip and the EMA copy force a full synchronisation, so they belong
         # inside the measured region; without the sync the timer would only measure kernel launches
         if device.type == "cuda":
@@ -1359,7 +1539,9 @@ def main(argv=None) -> int:
         if is_main:
             record = {key: float(value) for key, value in step_metrics(last, weight=weight, decay=args.ema).items()}
             record |= {"phase": 1.0 if args.task_warmup else 0.0, "fm_demo": fm_value, "aefd": sd_value,
-                       "clean_fm_frac": float(1.0 - args.clean_fm_prob)}
+                       "clean_fm_frac": float(args.clean_fm_prob),
+                       "student_clean_frac": float(args.clean_fm_prob),
+                       "student_perturbed_frac": float(1.0 - args.clean_fm_prob)}
             if teacher_ema is not None:
                 record["teacher_step_norm"] = teacher_ema.step_norm
             if device.type == "cuda":
@@ -1368,10 +1550,14 @@ def main(argv=None) -> int:
             history.append(record | {"grad_norm": float(clip_norm), "data_s": data_s,
                                      "compute_s": compute_s, "wall_s": data_s + compute_s})
             if (step + 1) % args.log_every == 0 or step == args.steps - 1:
-                merged = {key: float(np.nanmean([entry.get(key, float("nan")) for entry in history]))
+                merged = {key: nanmean_quiet([entry.get(key, float("nan")) for entry in history])
                           for key in history[-1]}
                 merged |= {"step": step + 1, "lr": lr_at(step, args),
                            "s_per_step": (time.time() - started) / len(history)}
+                if PROFILING and PROFILE:
+                    count = max(1, len(history))
+                    merged |= {f"t_{name}": total / count for name, total in PROFILE.items()}
+                    PROFILE.clear()
                 log.info(json.dumps(merged))
                 metrics_file.write(json.dumps(merged) + "\n")
                 metrics_file.flush()

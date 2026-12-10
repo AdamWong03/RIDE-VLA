@@ -87,3 +87,61 @@ def test_the_objective_must_be_stated(tmp_path):
 def test_invalid_gradient_calibrations_are_rejected(ratio, target):
     with pytest.raises(ValueError, match="gradient"):
         weight_for_grad_share(ratio, target)
+
+
+def test_an_effective_batch_accumulates_its_microbatches(monkeypatch):
+    """The ratio has to be measured at the batch a step is taken with, not at one microbatch of it.
+
+    With ``--accum 4`` an optimizer step averages four microbatches; measuring the two norms on a
+    single one of them would report a ratio over a quarter of the rows the run actually averages,
+    while the report still said ``batch 64, accum 4``.
+    """
+    model = torch.nn.Linear(1, 1, bias=False)
+    with torch.no_grad():
+        model.weight.fill_(1)
+
+    def terms(*_args, **_kwargs):
+        value = model.weight.square().reshape(1)
+        return StepTerms(value, 0.1 * value, torch.zeros(1, dtype=torch.bool))
+
+    monkeypatch.setattr("ecsd.train.step_terms", terms)
+    pulled = []
+
+    def batches():
+        while True:
+            pulled.append(1)
+            yield {}
+
+    body = calibrate(None, None, model, None, batches(), "cpu", parameters=[model.weight],
+                     steps=2, target=0.2, clean_fm_prob=0.0, accum=4,
+                     full_parameters=[model.weight])
+    assert len(pulled) == 2 * 4, "one effective batch is four microbatches, shared by both losses"
+    assert body["accum"] == 4
+    # the same four microbatches feed both losses, so the ratio is unchanged by accumulation here
+    assert body["aefd_per_demo"] == pytest.approx(0.1)
+    assert body["full_scope"] == "all_trainable_parameters_global_batch"
+    assert body["full_demo_grad_norm_mean"] == pytest.approx(body["demo_grad_norm_mean"])
+
+
+@pytest.mark.parametrize(("override", "message"), [
+    ({"teacher_ema_every": "20"}, "every 1"),
+    ({"discrete_state": None}, None),
+])
+def test_the_continuous_mode_refuses_an_inexact_average(override, message):
+    from tests.test_continuous_ema import base_argv
+    from ecsd.train import parse_args
+
+    argv = base_argv(**override) if "teacher_ema_every" in override else base_argv()
+    if "teacher_ema_every" in override:
+        with pytest.raises(SystemExit):
+            parse_args(argv)
+    else:
+        parse_args(argv)   # the continuous contract runs with the state prompt off
+
+
+def test_the_continuous_mode_refuses_a_finetuned_init():
+    from tests.test_continuous_ema import base_argv
+    from ecsd.train import parse_args
+
+    with pytest.raises(SystemExit):
+        parse_args(base_argv(**{"--init": "/tmp/pi05_libero_jax2pt"}))

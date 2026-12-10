@@ -30,6 +30,7 @@
 #   SD_CALIBRATE_STEPS  continuous mode: effective batches measured at the boundary (50)
 #   OFFICIAL_WORKERS continuous mode: dataloader workers for the official stream (6)
 #   SAVE_TRAINING_STATE  continuous mode: write train_state_step<N>.pt at every save point (1)
+#   PROFILE          continuous mode: log per-segment step timings (1; engineering only)
 #   AEFD_WARMUP      steps over which λ ramps from 0 to its calibrated value (0 = no ramp); the
 #                    only knob that makes the distillation term follow the student instead of
 #                    anchoring it to the initialisation from step 0
@@ -117,7 +118,7 @@ SHAPE=(
     --teacher "${TEACHER:-checkpoint}"
     --teacher-ema-dtype "${TEACHER_EMA_DTYPE:-fp32}"
     --teacher-ema-device "${TEACHER_EMA_DEVICE:-cpu}"
-    --teacher-ema-every "${TEACHER_EMA_EVERY:-20}"
+    --teacher-ema-every "${TEACHER_EMA_EVERY:-$([ "$MODE" = continuous_ema ] && echo 1 || echo 20)}"
     --log-every "${LOG_EVERY:-20}"
     --save-every "${SAVE_EVERY:-0}"
 )
@@ -154,15 +155,22 @@ case "$MODE" in
         ;;
     continuous_ema)
         # one process, two data streams, lambda measured at the phase boundary; the expert trains in
-        # both phases, so the paired modes' arm flags do not apply here
+        # both phases, so the paired modes' arm flags do not apply here.
+        # Optionals are built as arrays: this host's bash aborts on `${X:+--flag "$X"}` under `set -u`
+        # when X is unset, which killed a finished 200-step validation at its last line.
+        CONTINUOUS_ARGS=()
+        [ -n "${TEACHER_EMA_DECAY:-}" ] && CONTINUOUS_ARGS+=(--teacher-ema-decay "$TEACHER_EMA_DECAY")
+        [ -n "${OFFICIAL_DATA:-}" ] && CONTINUOUS_ARGS+=(--official-data "$OFFICIAL_DATA")
+        [ -n "${SAVE_TRAINING_STATE:-}" ] && CONTINUOUS_ARGS+=(--save-training-state)
+        [ -n "${PROFILE:-}" ] && CONTINUOUS_ARGS+=(--profile)
         launch --init "$ECSD_INIT" "${SHAPE[@]}" "${PARAPHRASE_ARGS[@]}" --no-freeze-expert \
             --out "$REPO/runs/$MODE$SUFFIX" --steps "${STEPS:-30000}" "${STATE_ARGS[@]}" \
-            --aefd-weight 0 ${TEACHER_EMA_DECAY:+--teacher-ema-decay "$TEACHER_EMA_DECAY"} \
-            ${OFFICIAL_DATA:+--official-data "$OFFICIAL_DATA"} \
-            ${SAVE_TRAINING_STATE:+--save-training-state}
+            --aefd-weight 0 "${CONTINUOUS_ARGS[@]+"${CONTINUOUS_ARGS[@]}"}"
         ;;
     aefd | frozen_fm | direct_vel | full_fm)
         read -ra EXPERT <<< "$(expert_flags "$MODE")"
+        DECAY_ARGS=()
+        [ -n "${TEACHER_EMA_DECAY:-}" ] && DECAY_ARGS+=(--teacher-ema-decay "$TEACHER_EMA_DECAY")
         case "$MODE" in
             aefd | direct_vel)
                 REPORT=$REPO/runs/calib_$MODE$CALIB_SUFFIX/grad_share.json
@@ -176,6 +184,6 @@ case "$MODE" in
         esac
         launch --init "$ECSD_INIT" "${SHAPE[@]}" "${PARAPHRASE_ARGS[@]}" "${EXPERT[@]}" \
             --out "$REPO/runs/$MODE$SUFFIX" --steps "${STEPS:-10000}" "${STATE_ARGS[@]}" \
-            "${OBJECTIVE_ARGS[@]}" ${TEACHER_EMA_DECAY:+--teacher-ema-decay "$TEACHER_EMA_DECAY"}
+            "${OBJECTIVE_ARGS[@]}" "${DECAY_ARGS[@]+"${DECAY_ARGS[@]}"}"
         ;;
 esac

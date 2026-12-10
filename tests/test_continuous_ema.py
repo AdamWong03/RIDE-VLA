@@ -61,11 +61,13 @@ def test_the_twenty_percent_share_is_the_published_formula():
 
 
 VALUE_FLAGS = {
-    "--init": "/tmp/init", "--norm-stats": "/tmp/stats", "--data": "/tmp/pairs",
+    "--init": "/tmp/pi05_base_jax2pt", "--norm-stats": "/tmp/stats", "--data": "/tmp/pairs",
     "--out": "/tmp/out", "--steps": "30000", "--batch": "64", "--accum": "4",
     "--clean-fm-prob": "0", "--teacher": "ema", "--task-warmup": "10000",
     "--official-data": "/tmp/official", "--sd-ramp": "2000", "--sd-target-share": "0.2",
     "--sd-calibrate-batches": "50", "--aefd-weight": "0",
+    # the run trains from the released base weights, and the average is exact per step
+    "--teacher-ema-every": "1",
 }
 SWITCH_FLAGS = ("--no-freeze-expert",)
 
@@ -362,3 +364,104 @@ def test_a_zero_target_share_is_the_matched_control_and_refuses_its_own_distilla
 
     # with a zero share there is nothing to ramp: the weight the schedule produces is exactly zero
     assert sd_weight(15_000, lam=0.0, task_warmup=args.task_warmup, ramp=args.sd_ramp) == 0.0
+
+
+def test_the_deployed_average_moves_once_per_step_when_it_is_the_teacher():
+    """``--teacher ema`` makes the teacher and the deployed average one object.
+
+    Then the teacher's own per-step update *is* the deployed average's update, and applying
+    ``eval_ema.update`` on top of it would average the same student twice per step -- shortening the
+    average's memory to something no arm in this matrix agreed to.
+    """
+    student = Tiny()
+    teacher = EmaTeacher(student, only=None, shadow_only=True, device="cpu")
+    before = [tensor.clone() for tensor in teacher.shadow]
+    teacher.advance(Tiny().eval(), Tiny().eval(), decay=0.999, every=1)
+    moved_once = [not torch.equal(a, b) for a, b in zip(teacher.shadow, before, strict=True)]
+    assert any(moved_once)
+    # one step of the recurrence from the same starting point, applied once
+    reference = EmaTeacher(student, only=None, shadow_only=True, device="cpu")
+    with torch.no_grad():
+        for parameter in student.parameters():
+            parameter.add_(0.25)
+    single = [0.999 * ref + 0.001 * p.detach() for ref, p in zip(reference.shadow, student.parameters(),
+                                                                strict=True)]
+    teacher.sync_from(student, Tiny().eval(), decay=0.999, every=1)
+    for got, want in zip(teacher.shadow, single, strict=True):
+        # sync_from on an already-updated shadow is a second application; compare against one
+        assert not torch.allclose(got, want, atol=1e-6)
+
+
+def test_the_device_path_reports_the_teachers_movement():
+    """A stalled average must read as zero on every storage path, not only on the offloaded one."""
+    student = Tiny()
+    teacher = EmaTeacher(student, only=None, shadow_only=True)   # default: the device path
+    assert teacher.step_norm == 0.0
+    teacher.advance(student, Tiny().eval(), decay=0.999, every=1)
+    assert teacher.step_norm < 1e-9, "an unmoved student leaves the average where it was"
+    with torch.no_grad():
+        for parameter in student.parameters():
+            parameter.add_(0.05)
+    teacher.advance(student, Tiny().eval(), decay=0.999, every=1)
+    assert teacher.step_norm > 1e-6 and math.isfinite(teacher.step_norm)
+
+
+def test_the_official_flag_reaches_openpis_preprocessing(monkeypatch):
+    """`train=True` must survive the camera-slot branch, or the "official" phase is not official.
+
+    `preprocess` has two paths: openpi's whole-observation call and a slot-trimmed call that takes
+    `image_keys`. Training always passes `image_keys=CAMERA_SLOTS`, so a hard-coded `train=False`
+    on that path made the official warmup run without openpi's augmentation while every log line
+    said it did.
+    """
+    from openpi.models_pytorch import preprocessing_pytorch
+
+    from ecsd import flow
+
+    seen = {}
+
+    def fake(observation, *, train, image_keys=None):
+        seen["train"] = train
+        seen["keys"] = tuple(image_keys or ())
+        return type("P", (), {"images": {"a": 1}, "image_masks": {"a": 2},
+                              "tokenized_prompt": 3, "tokenized_prompt_mask": 4, "state": 5})()
+
+    monkeypatch.setattr(preprocessing_pytorch, "preprocess_observation_pytorch", fake)
+    model = type("M", (), {"_preprocess_observation": lambda self, o, train: "fallback"})()
+    flow.preprocess(model, object(), image_keys=("base_0_rgb",), train=True)
+    assert seen == {"train": True, "keys": ("base_0_rgb",)}
+    flow.preprocess(model, object(), image_keys=("base_0_rgb",), train=False)
+    assert seen["train"] is False
+
+
+def test_the_official_sampler_seed_is_the_same_on_every_rank(monkeypatch):
+    """A DistributedSampler shards one permutation; a per-rank seed would overlap the shards."""
+    from ecsd.data import official as official_module
+
+    seeds = []
+
+    class FakeSampler:
+        def __init__(self, dataset, num_replicas, rank, shuffle, drop_last, seed):
+            seeds.append((rank, seed))
+            raise RuntimeError("sampler built")   # the generator stops here, before any DataLoader
+
+    monkeypatch.setattr(official_module, "DistributedSampler", FakeSampler)
+    for rank in (0, 3):
+        with pytest.raises(RuntimeError, match="sampler built"):
+            next(official_module.official_loader(root="/nonexistent", norm_stats_path="/nonexistent",
+                                                batch=8, world=8, rank=rank, workers=0, seed=1234,
+                                                dataset=[0] * 64))
+    assert [rank for rank, _ in seeds] == [0, 3]
+    assert {seed for _, seed in seeds} == {1234}
+
+
+@pytest.mark.parametrize(("start", "warmup", "expected"), [
+    (0, 10_000, (0, 0)),
+    (4_000, 10_000, (4_000, 0)),
+    (10_000, 10_000, (10_000, 0)),
+    (20_000, 10_000, (10_000, 10_000)),
+])
+def test_a_resume_replays_each_stream_to_its_recorded_position(start, warmup, expected):
+    from ecsd.train import resume_skip_counts
+
+    assert resume_skip_counts(start, warmup) == expected

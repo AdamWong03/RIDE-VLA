@@ -72,7 +72,10 @@ def preprocess(model: PI0Pytorch, observation, *, image_keys: Sequence[str] | No
             return model._preprocess_observation(observation, train=train)
     else:
         return model._preprocess_observation(observation, train=train)
-    processed = preprocessing_pytorch.preprocess_observation_pytorch(observation, train=False, image_keys=keys)
+    # ``train`` has to reach openpi's augmentation: the official warmup is that recipe, and a
+    # silent ``False`` here made the phase look official while running without its preprocessing
+    processed = preprocessing_pytorch.preprocess_observation_pytorch(observation, train=train,
+                                                                     image_keys=keys)
     return (list(processed.images.values()), list(processed.image_masks.values()),
             processed.tokenized_prompt, processed.tokenized_prompt_mask, processed.state)
 
@@ -155,9 +158,19 @@ def flow_pass(model: PI0Pytorch, observation, x_t: torch.Tensor, time: torch.Ten
     The arithmetic is openpi's, statement for statement -- same embeddings, same attention masks,
     same position ids, same joint layers, same head -- because the frozen reference and the student
     have to be the same decision function for the difference between their decodes to mean anything.
+
+    ``preprocess`` is part of this call, which means the whole thing -- augmentation included -- is
+    what ``torch.compile`` sees. ``flow_core`` is the same pass split after preprocessing, for the
+    phase whose preprocessing draws branches (openpi's ``train=True`` rotates by a random angle and
+    takes a different path on either side of a threshold, so the compiled graph would be re-traced).
     """
-    images, img_masks, lang_tokens, lang_masks, state = preprocess(model, observation, image_keys=image_keys,
-                                                                 train=train)
+    prepared = preprocess(model, observation, image_keys=image_keys, train=train)
+    return flow_core(model, prepared, x_t, time)
+
+
+def flow_core(model: PI0Pytorch, prepared, x_t: torch.Tensor, time: torch.Tensor) -> torch.Tensor:
+    """The joint pass on already-preprocessed inputs: embeddings, attention, layers, head."""
+    images, img_masks, lang_tokens, lang_masks, state = prepared
     prefix, prefix_pad, prefix_att = model.embed_prefix(images, img_masks, lang_tokens, lang_masks)
     # ``embed_suffix`` does not cast: openpi's loader leaves the action expert in whatever dtype
     # the checkpoint has, so the flow state and time go in at that dtype (float32 here only for
@@ -194,6 +207,10 @@ class VelocityNet(nn.Module):
     def forward(self, observation, x_t: torch.Tensor, time: torch.Tensor,
                 train: bool = False) -> torch.Tensor:
         return flow_pass(self.model, observation, x_t, time, image_keys=self.image_keys, train=train)
+
+    def forward_preprocessed(self, prepared, x_t: torch.Tensor, time: torch.Tensor) -> torch.Tensor:
+        """The same decode on inputs `ecsd.flow.preprocess` already produced, outside the graph."""
+        return flow_core(self.model, prepared, x_t, time)
 
 
 def denoise_step(model: PI0Pytorch, prefix_pad_masks, past_key_values, x_t: torch.Tensor,
