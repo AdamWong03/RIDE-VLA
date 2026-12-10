@@ -564,3 +564,13 @@ def test_the_continuous_mode_refuses_to_resume_until_state_is_distributed():
                                                 "task_warmup": 10_000})())
     refuse_continuous_resume(type("A", (), {"resume_state": None, "task_warmup": 10_000})())
     refuse_continuous_resume(type("A", (), {"resume_state": "/tmp/state.pt", "task_warmup": 0})())
+
+
+def test_the_step_aggregate_only_averages_numbers():
+    """A label in the record would reach `np.mean`; the aggregator must drop it, not crash."""
+    from ecsd.train import nanmean_quiet
+
+    assert nanmean_quiet([1.0, 3.0]) == 2.0
+    assert nanmean_quiet([1.0, float("nan")]) == 1.0
+    assert nanmean_quiet(["official", 2.0, 4.0]) == 3.0, "a string entry must not be averaged"
+    assert math.isnan(nanmean_quiet(["official"]))

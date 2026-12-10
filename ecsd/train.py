@@ -1181,9 +1181,13 @@ PROFILE: dict[str, float] = {}
 
 
 def nanmean_quiet(values):
-    """``np.nanmean`` without the warning an all-NaN column raises (phase 0 logs no clean fraction)."""
-    values = [v for v in values if not (isinstance(v, float) and math.isnan(v))]
-    return float(np.mean(values)) if values else float("nan")
+    """``np.nanmean`` without the warning an all-NaN column raises (phase 0 logs no clean fraction).
+
+    Non-numeric entries are dropped rather than averaged: a label such as ``loader`` is a property of
+    the line, and putting it through ``np.mean`` is how a run dies on a unicode ufunc.
+    """
+    numbers = [float(v) for v in values if isinstance(v, (int, float)) and not math.isnan(float(v))]
+    return float(np.mean(numbers)) if numbers else float("nan")
 
 
 def profile_stage(name: str, seconds: float) -> None:
@@ -1474,8 +1478,7 @@ def main(argv=None) -> int:
             if not math.isfinite(loss):
                 raise RuntimeError(f"non-finite loss at step {step}")
             if is_main:
-                record = {"phase": 0.0, "loader": "official",
-                          "fm_demo": fm_value, "aefd": 0.0, "aefd_weight": 0.0,
+                record = {"phase": 0.0, "fm_demo": fm_value, "aefd": 0.0, "aefd_weight": 0.0,
                           # every row is an original demonstration: no pairing, no extra jitter
                           "clean_fm_frac": 1.0,
                           "student_clean_frac": 1.0,
@@ -1492,7 +1495,7 @@ def main(argv=None) -> int:
                 if (step + 1) % args.log_every == 0 or step == args.steps - 1:
                     merged = {key: nanmean_quiet([entry.get(key, float("nan")) for entry in history])
                           for key in history[-1]}
-                    merged |= {"step": step + 1, "lr": lr_at(step, args),
+                    merged |= {"step": step + 1, "lr": lr_at(step, args), "loader": "official",
                                "s_per_step": (time.time() - started) / len(history)}
                     if PROFILING and PROFILE:
                         count = max(1, len(history))
@@ -1586,7 +1589,6 @@ def main(argv=None) -> int:
         if is_main:
             record = {key: float(value) for key, value in step_metrics(last, weight=weight, decay=args.ema).items()}
             record |= {"phase": 1.0 if args.task_warmup else 0.0, "fm_demo": fm_value, "aefd": sd_value,
-                       "loader": "paired",
                        "clean_fm_frac": float(args.clean_fm_prob),
                        "student_clean_frac": float(args.clean_fm_prob),
                        "student_perturbed_frac": float(1.0 - args.clean_fm_prob),
@@ -1603,7 +1605,7 @@ def main(argv=None) -> int:
             if (step + 1) % args.log_every == 0 or step == args.steps - 1:
                 merged = {key: nanmean_quiet([entry.get(key, float("nan")) for entry in history])
                           for key in history[-1]}
-                merged |= {"step": step + 1, "lr": lr_at(step, args),
+                merged |= {"step": step + 1, "lr": lr_at(step, args), "loader": "paired",
                            "s_per_step": (time.time() - started) / len(history)}
                 if PROFILING and PROFILE:
                     count = max(1, len(history))
