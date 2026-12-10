@@ -1207,6 +1207,7 @@ def boundary_calibration(*, net, reference_net, student, inputs, batches, device
     report = {("calibrate_batches" if key == "steps" else key): value for key, value in report.items()}
     report |= {"completed_step": args.task_warmup, "total_steps": args.steps,
                "effective_batch": args.batch * max(1, args.accum),
+               "microbatch_size": args.batch // max(1, world),
                "global_microbatch": args.batch,
                "per_rank_microbatch": args.batch // max(1, world),
                "calibration_rows": args.sd_calibrate_batches * args.batch * max(1, args.accum),
