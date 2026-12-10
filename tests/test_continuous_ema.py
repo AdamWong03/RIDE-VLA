@@ -465,3 +465,102 @@ def test_a_resume_replays_each_stream_to_its_recorded_position(start, warmup, ex
     from ecsd.train import resume_skip_counts
 
     assert resume_skip_counts(start, warmup) == expected
+
+
+# ---------------------------------------------------------------- review F3/F4/F6/F7 acceptance
+
+def test_the_control_ema_follows_the_same_recurrence_as_the_teacher():
+    """F3: the matched control's average must be the same average, from the same first step.
+
+    Both arms start from the same weights and take the same three steps; the control advances a plain
+    shadow (`update`) and the treatment advances the distillation teacher (`advance`). Same decay,
+    same step count, so the two shadows must agree exactly.
+    """
+    torch.manual_seed(0)
+    control_student = Tiny()
+    treatment_student = Tiny()
+    treatment_student.load_state_dict(control_student.state_dict())
+
+    control = EmaTeacher(control_student, only=None, shadow_only=True, device="cpu")
+    teacher = EmaTeacher(treatment_student, only=None, shadow_only=True, device="cpu")
+    start = [tensor.clone() for tensor in control.shadow]
+
+    for _ in range(3):
+        with torch.no_grad():
+            for left, right in zip(control_student.parameters(), treatment_student.parameters(),
+                                   strict=True):
+                delta = torch.randn_like(left) * 0.01
+                left.add_(delta)
+                right.add_(delta)
+        control.update(control_student, 0.999)
+        teacher.advance(treatment_student, Tiny().eval(), decay=0.999, every=1)
+
+    for got, want, initial in zip(control.shadow, teacher.shadow, start, strict=True):
+        assert torch.allclose(got, want, atol=1e-7), "the two arms' averages disagree"
+        assert not torch.equal(got, initial), "the control's average never left the initial weights"
+
+
+def test_the_official_sampler_partitions_one_permutation_across_ranks():
+    """F4: the rank slices have to tile the epoch, not resample it."""
+    from torch.utils.data import DistributedSampler
+
+    size, world, seed = 64, 8, 7919
+    for epoch in (0, 1):
+        slices = []
+        for rank in range(world):
+            sampler = DistributedSampler(list(range(size)), num_replicas=world, rank=rank,
+                                         shuffle=True, drop_last=True, seed=seed)
+            sampler.set_epoch(epoch)
+            slices.append(list(sampler))
+        flat = [index for shard in slices for index in shard]
+        assert len(flat) == size
+        assert len(set(flat)) == size, "ranks sampled the same index twice"
+        assert set(flat) == set(range(size)), "the epoch was not covered once"
+
+
+def test_the_average_never_writes_into_the_student():
+    """F6: the shadow is written, the Student is read."""
+    student = Tiny()
+    teacher = EmaTeacher(student, only=None, shadow_only=True, device="cpu")
+    before = [parameter.detach().clone() for parameter in student.parameters()]
+    teacher.advance(student, Tiny().eval(), decay=0.999, every=1)
+    for got, want in zip(student.parameters(), before, strict=True):
+        assert torch.equal(got.detach(), want), "the averaging step modified the Student"
+
+
+def test_the_calibration_stream_is_its_own_dataset_instance(monkeypatch):
+    """F7: the calibration must not draw variants from the training dataset.
+
+    `PairedDataset.__getitem__` advances a mutable per-dataset variant RNG, so a second iterator over
+    the *training* instance would perturb the pairs the run draws after the boundary. The calibration
+    therefore builds its own instance with its own seed, and this pins that shape: two calls give two
+    instances with distinct seeds, both different from the training seed.
+    """
+    from ecsd import train as trainer
+
+    built = []
+
+    class Recorder:
+        def __init__(self, root, **kwargs):
+            built.append((self, kwargs.get("seed")))   # keep the object: id() is reused otherwise
+            self.root = root
+
+    monkeypatch.setattr(trainer, "PairedDataset", Recorder)
+    args = type("A", (), {"data": "/pairs", "action_horizon": 10, "seed": 42,
+                          "paraphrase_file": None, "paraphrase_prob": 0.0})()
+    streams = [trainer.calibration_dataset(args, space=None, rank=0) for _ in range(2)]
+    assert streams[0] is not streams[1]
+    assert len(built) == 2 and built[0][0] is not built[1][0], "the calibration reuses one instance"
+    training_seed = args.seed * 1000 + 0
+    assert all(seed != training_seed for _, seed in built), "the calibration reuses the training seed"
+
+
+def test_the_continuous_mode_refuses_to_resume_until_state_is_distributed():
+    """F5: only rank 0 writes state and the optimiser is sharded, so a restore is not correct yet."""
+    from ecsd.train import refuse_continuous_resume
+
+    with pytest.raises(SystemExit, match="resume-state is disabled"):
+        refuse_continuous_resume(type("A", (), {"resume_state": "/tmp/state.pt",
+                                                "task_warmup": 10_000})())
+    refuse_continuous_resume(type("A", (), {"resume_state": None, "task_warmup": 10_000})())
+    refuse_continuous_resume(type("A", (), {"resume_state": "/tmp/state.pt", "task_warmup": 0})())

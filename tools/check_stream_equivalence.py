@@ -60,12 +60,79 @@ def _describe(name: str, values: np.ndarray) -> dict:
             "min": values.min(), "max": values.max()}
 
 
+def _forward_comparison(args) -> list[str]:
+    """One fixed batch, two implementations of the same forward, identical random draws.
+
+    `PI0Pytorch.forward` is openpi's own training pass: its `train=True` preprocessing, its noise/time
+    sampling, its flow-matching loss. `ecsd.flow.flow_pass` is this repository's decode of the same
+    observation at a given flow state. With the preprocessing seeded the same way and the flow state
+    passed in, the two losses must agree.
+    """
+    import torch
+
+    from ecsd.flow import flow_pass
+    from ecsd.train import flow_terms
+    from ecsd.model import build_model, model_config
+
+    from ecsd.data.official import official_loader
+    loader = official_loader(root=args.official, norm_stats_path=args.norm_stats, batch=2, workers=0,
+                             seed=0)
+    observation, actions = next(loader)
+    actions = actions.to(torch.float32)
+
+    config = model_config(action_horizon=10, discrete_state_input=False)
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    model = build_model(config, args.init, device)
+    # the comparison is about the two decodes agreeing, not about the training dtype: an upcast keeps
+    # openpi's forward (which hands float32 images to the vision tower) and this repository's decode
+    # on the same weights and the same arithmetic
+    model = model.float().eval()
+
+    def move(value):
+        tensor = value if isinstance(value, torch.Tensor) else torch.as_tensor(np.asarray(value))
+        return tensor.to(device)
+
+    observation = type(observation)(
+        images={key: move(value) for key, value in observation.images.items()},
+        image_masks={key: move(value) for key, value in observation.image_masks.items()},
+        state=move(observation.state), tokenized_prompt=move(observation.tokenized_prompt),
+        tokenized_prompt_mask=move(observation.tokenized_prompt_mask))
+    actions = actions.to(device)
+
+    # one flow state, handed to both implementations, so the comparison is about the decode and not
+    # about two different draws
+    torch.manual_seed(11)
+    noise = model.sample_noise(actions.shape, device)
+    timestep = model.sample_time(actions.shape[0], device)
+
+    # openpi's forward returns the per-element flow-matching error, not its mean. Preprocessing draws
+    # its augmentation from the same generator, so both calls start from the same seed to see the
+    # same images.
+    torch.manual_seed(11)
+    reference = float(model(observation, actions, noise=noise, time=timestep).mean())
+    x_t, u_t = flow_terms(actions, noise, timestep)
+    torch.manual_seed(11)
+    with torch.no_grad():
+        velocity = flow_pass(model, observation, x_t, timestep, train=True)
+    ours = float((velocity.float() - u_t.float()).pow(2).mean())
+
+    difference = abs(reference - ours)
+    print(f"\nforward: openpi {reference:.6f} vs flow_pass {ours:.6f} (|d| {difference:.2e})")
+    return [] if difference < 5e-3 else [
+        f"forward mismatch: openpi {reference:.6f} vs flow_pass {ours:.6f}"]
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--pairs", type=pathlib.Path, required=True)
     parser.add_argument("--official", type=pathlib.Path, required=True)
     parser.add_argument("--norm-stats", type=pathlib.Path, required=True)
     parser.add_argument("--n", type=int, default=200)
+    parser.add_argument("--init", default="/nfs/ofs-llm-ssd/models/openpi/pi05_base_jax2pt",
+                        help="checkpoint the forward comparison decodes through")
+    parser.add_argument("--forward", action="store_true",
+                        help="also compare one fixed official batch through the model against openpi's "
+                             "own PI0Pytorch.forward, with the preprocessing randomness seeded")
     args = parser.parse_args(argv)
 
     official = _official_rows(args.official, args.norm_stats, args.n)
@@ -134,6 +201,9 @@ def main(argv=None) -> int:
     for entry in report:
         print(f"{entry['name']:<{width}}  {str(entry['shape']):<18}  {entry['mean']:>9.4f}  "
               f"{entry['std']:>9.4f}  {entry['min']:>9.4f}  {entry['max']:>9.4f}")
+
+    if args.forward:
+        failures += _forward_comparison(args)
 
     if failures:
         print("\nMISMATCH")

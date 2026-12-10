@@ -228,6 +228,8 @@ def parse_args(argv=None):
             p.error("--sd-target-share must be in [0, 1): 0 selects the matched FM-only control")
         if not 0 < args.task_warmup < args.steps:
             p.error("--task-warmup must be inside the run")
+        if (args.teacher_ema_decay if args.teacher_ema_decay is not None else args.ema) != 0.999:
+            p.error("--task-warmup fixes the average's decay at 0.999")
         if args.teacher_ema_dtype != "fp32":
             p.error("--task-warmup needs --teacher-ema-dtype fp32: the contract fixes a full-model "
                     "FP32 average (a narrower shadow is a different teacher)")
@@ -1059,6 +1061,34 @@ def load_training_state(path: Path, *, optim, teacher_ema, args, world: int):
     return int(payload["step"]), payload.get("lam_max")
 
 
+def refuse_continuous_resume(args) -> None:
+    """The continuous mode cannot resume yet: state is written by rank 0 and the optimiser is sharded.
+
+    The review allows a full distributed checkpoint protocol or an explicit refusal; a restore that
+    silently disagrees with the live shards is the one thing it does not allow.
+    """
+    if getattr(args, "resume_state", None) is not None and getattr(args, "task_warmup", 0):
+        raise SystemExit(
+            "--resume-state is disabled for the continuous mode: the optimiser is sharded across "
+            "ranks and only rank 0 writes state, so a restore would disagree with the live shards. "
+            "Restart from step 0 or extend save/load to every rank's shard first.")
+
+
+def calibration_dataset(args, *, space, rank: int):
+    """A paired dataset instance for the boundary calibration, independent of the training one.
+
+    ``PairedDataset.__getitem__`` advances a mutable variant RNG owned by the dataset, so an iterator
+    over the training instance would change the pairs the run draws after the boundary. This builds a
+    separate instance with a separate seed; the two calls in a run (main stream, calibration stream)
+    therefore cannot influence each other.
+    """
+    seed = args.seed * 104729 + 7919 + rank
+    return PairedDataset(args.data, space=space, horizon=args.action_horizon, seed=seed,
+                         max_resident=32, max_bytes=1 * 2**30,
+                         paraphrases=load_paraphrases(args.paraphrase_file),
+                         paraphrase_prob=args.paraphrase_prob)
+
+
 def resume_skip_counts(start_step: int, task_warmup: int) -> tuple[int, int]:
     """How many batches each stream must replay to restore the position a state file recorded.
 
@@ -1122,6 +1152,8 @@ def boundary_calibration(*, net, reference_net, student, inputs, batches, device
     report = {("calibrate_batches" if key == "steps" else key): value for key, value in report.items()}
     report |= {"completed_step": args.task_warmup, "total_steps": args.steps,
                "effective_batch": args.batch * max(1, args.accum),
+               "microbatch_size": args.batch // max(1, world),
+               "calibration_rows": args.sd_calibrate_batches * args.batch * max(1, args.accum),
                "init": str(args.init),
                # the two things that were actually measured: the Student as it stood at the boundary,
                # and the average that was feeding the distillation
@@ -1226,7 +1258,12 @@ def main(argv=None) -> int:
                                            # shards one permutation, so a per-rank seed would give
                                            # each rank a different permutation and overlapping data
                                            seed=args.seed * 7919)
-        calibration_batches = paired_loader(dataset, args.batch // world, workers=args.workers,
+        # F7: a second iterator over the *same* dataset would still share its variant RNG, so the
+        # calibration draws from its own dataset instance with its own seed and cannot perturb the
+        # training stream's pair identities
+        calibration_stream = calibration_dataset(args, space=space, rank=rank)
+        calibration_batches = paired_loader(calibration_stream, args.batch // world,
+                                           workers=args.workers,
                                            seed=args.seed * 104729 + rank + 1)
     if is_main:
         log.info("data: %s", json.dumps(dataset.stats()))
@@ -1303,7 +1340,11 @@ def main(argv=None) -> int:
     parameters = [parameter for name, parameter in student.named_parameters()
                   if parameter.requires_grad and not is_expert_param(name)]
     meta = {"objective": "aefd", "aefd_channels": ACTION_DIM_REAL, "init": args.init,
-            "teacher_mode": "frozen", "distill_mode": "shared_output",
+            # the checkpoint must describe the arm that wrote it: the control has no teacher and no
+            # distillation term, and an `--teacher ema` arm is not a frozen-teacher arm
+            "teacher_mode": ("ema" if args.teacher == "ema" else
+                             ("none" if not compute_aefd else "frozen")),
+            "distill_mode": "shared_output" if compute_aefd else "none",
             "freeze_expert": args.freeze_expert, "teacher": args.teacher + (
                 f"_ema{args.teacher_ema_decay if args.teacher_ema_decay is not None else args.ema:g}"
                 f"_{args.teacher_ema_dtype}" if args.teacher == "ema" else ""),
@@ -1341,6 +1382,7 @@ def main(argv=None) -> int:
     history, started = [], time.time()
     lam_max = None
     start_step = 0
+    refuse_continuous_resume(args)
     if args.resume_state is not None:
         start_step, lam_max = load_training_state(args.resume_state, optim=optim,
                                                  teacher_ema=teacher_ema, args=args, world=world)
@@ -1432,10 +1474,15 @@ def main(argv=None) -> int:
             if not math.isfinite(loss):
                 raise RuntimeError(f"non-finite loss at step {step}")
             if is_main:
-                record = {"phase": 0.0, "fm_demo": fm_value, "aefd": 0.0, "aefd_weight": 0.0,
-                          "clean_fm_frac": float("nan"),
-                          "student_clean_frac": float("nan"),
-                          "student_perturbed_frac": float("nan"),
+                record = {"phase": 0.0, "loader": "official",
+                          "fm_demo": fm_value, "aefd": 0.0, "aefd_weight": 0.0,
+                          # every row is an original demonstration: no pairing, no extra jitter
+                          "clean_fm_frac": 1.0,
+                          "student_clean_frac": 1.0,
+                          "student_perturbed_frac": 0.0,
+                          "ema_updates": float(step + 1),
+                          "ema_decay": float(args.teacher_ema_decay
+                                             if args.teacher_ema_decay is not None else args.ema),
                           "teacher_step_norm": teacher_ema.step_norm if teacher_ema is not None else 0.0}
                 if device.type == "cuda":
                     record["peak_gpu_gib"] = torch.cuda.max_memory_allocated() / 2 ** 30
@@ -1539,9 +1586,13 @@ def main(argv=None) -> int:
         if is_main:
             record = {key: float(value) for key, value in step_metrics(last, weight=weight, decay=args.ema).items()}
             record |= {"phase": 1.0 if args.task_warmup else 0.0, "fm_demo": fm_value, "aefd": sd_value,
+                       "loader": "paired",
                        "clean_fm_frac": float(args.clean_fm_prob),
                        "student_clean_frac": float(args.clean_fm_prob),
-                       "student_perturbed_frac": float(1.0 - args.clean_fm_prob)}
+                       "student_perturbed_frac": float(1.0 - args.clean_fm_prob),
+                       "ema_updates": float(step + 1),
+                       "ema_decay": float(args.teacher_ema_decay
+                                          if args.teacher_ema_decay is not None else args.ema)}
             if teacher_ema is not None:
                 record["teacher_step_norm"] = teacher_ema.step_norm
             if device.type == "cuda":
