@@ -461,3 +461,45 @@ def test_cli_gates_1_and_2_end_to_end(tmp_path):
 def test_cli_offset_parser():
     assert tool.parse_offsets("-2..2") == [-2, -1, 0, 1, 2]
     assert tool.parse_offsets("-1,0,3") == [-1, 0, 3]
+
+
+def test_a_length_only_pair_is_rejected_when_the_actions_do_not_match():
+    """The evidence a pair exists is the recorded trajectory, not the frame count.
+
+    Two demos of one task can share a length exactly, and a task can be replayed so its LeRobot
+    episode has no counterpart in the HDF5 copy at all. Both end up "paired" by length; only the
+    recorded actions say whether the pair is real, and a rejected pair has to be reported rather
+    than kept, because keeping it teaches one demonstration's actions on another's frames.
+    """
+    import numpy as np
+
+    from ecsd.data.index import LeRobotEpisode, pair_demos_with_episodes
+
+    def episode(index: int, length: int) -> LeRobotEpisode:
+        return LeRobotEpisode(episode_index=index, length=length, tasks=("task",))
+
+    demos = {"demo_0": 5, "demo_1": 5}
+    good = np.zeros((5, 7))
+    first, second = good.copy(), good.copy()
+    first[:, 0] = 0.9                      # neither demo is this episode's trajectory
+    second[:, 1] = 0.8
+    states = {d: np.zeros((5, 8)) for d in demos}
+    pairs, unmatched_demos, unmatched_episodes = pair_demos_with_episodes(
+        demos, [episode(1, 5)],
+        demo_proprio=states, episode_states={1: np.zeros((5, 8))},
+        demo_actions={"demo_0": first, "demo_1": second}, episode_actions={1: good},
+        action_tolerance=0.05,
+    )
+    assert pairs == [], "the best-scoring pair still reproduces the actions only to 0.9"
+    assert any("action residual" in reason or "reproduces" in reason for reason in unmatched_episodes)
+    assert len(unmatched_demos) >= 1
+
+    # the same data with the tolerance relaxed keeps the pair: the filter is an evidence check,
+    # not a heuristic that silently changes what the cache contains
+    pairs, _, _ = pair_demos_with_episodes(
+        demos, [episode(1, 5)],
+        demo_proprio=states, episode_states={1: np.zeros((5, 8))},
+        demo_actions={"demo_0": first, "demo_1": second}, episode_actions={1: good},
+        action_tolerance=None,
+    )
+    assert len(pairs) == 1

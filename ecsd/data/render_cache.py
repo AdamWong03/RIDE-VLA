@@ -398,6 +398,7 @@ def build_task(
     resolution: int,
     seed: int,
     sampler: PairedPerturbationSampler,
+    action_tolerance: float | None = 0.05,
 ) -> dict[str, Any]:
     """Render every paired episode of one task and return its yield report."""
     hdf5 = resolve_hdf5_path(hdf5_root, suite, task)
@@ -412,6 +413,7 @@ def build_task(
         {demo: len(states) for demo, states in demo_states.items()}, task_episodes,
         demo_proprio=demo_proprio, episode_states=episode_states,
         demo_actions=demo_actions, episode_actions=episode_actions,
+        action_tolerance=action_tolerance,
     )
     LOG.info("[%s] %d demo(s), %d episode(s), %d paired", task, len(demos), len(task_episodes), len(pairs))
 

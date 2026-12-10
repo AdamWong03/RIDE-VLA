@@ -153,6 +153,7 @@ def read_suite_arrays(data_root: Path, suite: str,
 def suite_manifest(
     *, suite: str, data_root: Path, out: Path, variants: int, resolution: int, seed: int,
     category_shares: dict[str, float], tasks: dict[str, dict], parts: list[str],
+    pair_action_tolerance: float | None = None,
 ) -> dict:
     """The same keys ``render_cache.main`` writes, so one reader works for both."""
     kept = sum(report["episodes_kept"] for report in tasks.values())
@@ -165,6 +166,7 @@ def suite_manifest(
         "lerobot_root": str(Path(data_root) / suite_name(short_name(suite))),
         "hdf5_root": str(Path(data_root) / "hdf5"),
         "out": str(Path(out) / f"{short_name(suite)}{pair_suffix(out)}"),
+        "pair_action_tolerance": pair_action_tolerance,
         "source": SOURCE,
         "resolution": resolution,
         "variants": variants,
@@ -218,6 +220,7 @@ def build_rank(args: argparse.Namespace) -> int:
                     if manifest_path.is_file() else
                     suite_manifest(suite=suite_name(job.suite), data_root=data_root, out=out,
                                    variants=args.variants, resolution=args.resolution, seed=args.seed,
+                                   pair_action_tolerance=args.pair_action_tolerance,
                                    category_shares=dict(
                                        PairedPerturbationSampler(
                                            {"category_probs": PAIR_DEFAULT_CONFIG["category_probs"]}, seed=0
@@ -259,6 +262,7 @@ def build_rank(args: argparse.Namespace) -> int:
             resolution=args.resolution,
             seed=seed,
             sampler=sampler,
+            action_tolerance=args.pair_action_tolerance,
         )
         report["rank"] = args.rank
         report["seconds"] = round(time.perf_counter() - began, 1)
@@ -418,6 +422,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--seed", type=int, default=0, help="perturbation seed, mixed per task")
     parser.add_argument("--limit-tasks", type=int, default=0,
                         help="build at most N tasks on this rank (smoke test)")
+    parser.add_argument("--pair-action-tolerance", type=float, default=0.05,
+                        help="reject a length-paired episode whose demo does not reproduce its "
+                             "actions to this residual (correct pairs score ~1e-8)")
     parser.add_argument("--merge", action="store_true",
                         help="merge the part manifests and write build.json instead of building")
     parser.add_argument("--commit", default="unknown", help="git commit recorded in build.json")

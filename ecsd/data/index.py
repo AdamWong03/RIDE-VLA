@@ -492,6 +492,7 @@ def pair_demos_with_episodes(
     episode_states: Mapping[int, np.ndarray] | None = None,
     demo_actions: Mapping[str, np.ndarray] | None = None,
     episode_actions: Mapping[int, np.ndarray] | None = None,
+    action_tolerance: float | None = None,
 ) -> tuple[list[tuple[str, LeRobotEpisode]], list[str], list[str]]:
     """Match demos to LeRobot episodes and report what could not be matched.
 
@@ -578,6 +579,25 @@ def pair_demos_with_episodes(
             used_episodes.add(episode.episode_index)
 
     pairs = [(demo, assignment[demo]) for demo in demos if demo in assignment]
+
+    # A length group with no exact counterpart still gets an assignment, and that assignment teaches
+    # one demonstration's actions on another demonstration's frames. The recorded arrays are the only
+    # evidence available, so a pair whose actions they do not reproduce is reported instead of kept:
+    # correct pairs score ~1e-8 and mismatches 0.6-1.8, so the tolerance separates them by orders of
+    # magnitude rather than by a tuned margin.
+    rejected: list[tuple[str, LeRobotEpisode, float]] = []
+    if action_tolerance is not None and demo_actions is not None and episode_actions is not None:
+        kept: list[tuple[str, LeRobotEpisode]] = []
+        for demo, episode in pairs:
+            if demo in demo_actions and episode.episode_index in episode_actions:
+                residual = _action_distance(demo_actions[demo], episode_actions[episode.episode_index])
+            else:
+                residual = float("inf")
+            if residual <= action_tolerance:
+                kept.append((demo, episode))
+            else:
+                rejected.append((demo, episode, residual))
+        pairs = kept
     unmatched_demos = [
         f"{demo}: {demo_lengths[demo]} states, no unassigned episode of that length"
         for demo in demos if demo not in assignment
@@ -588,6 +608,13 @@ def pair_demos_with_episodes(
         for episode in episodes
         if episode.episode_index not in matched
     ]
+    for demo, episode, residual in rejected:
+        unmatched_episodes.append(
+            f"episode {episode.episode_index}: {episode.length} frames, best demo {demo} reproduces "
+            f"its actions only to {residual:.3g} (tolerance {action_tolerance:g})")
+        unmatched_demos.append(
+            f"{demo}: paired with episode {episode.episode_index} by length only, action residual "
+            f"{residual:.3g} (tolerance {action_tolerance:g})")
     return pairs, unmatched_demos, unmatched_episodes
 
 
