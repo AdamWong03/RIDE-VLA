@@ -1,8 +1,9 @@
 # Continuous from-base EMA at 30k: 90.5% on LIBERO-Plus, from the base checkpoint
 
-**Status:** the primary arm of the continuous-EMA specification is trained to 30,000 steps and
-evaluated on both benches. Its matched FM-only control is still training, so the paired comparison
-that isolates the distillation term is not in this document.
+**Status:** the primary arm and its matched FM-only control are both trained to 30,000 steps and
+evaluated on both benches. The paired comparison is in section 3, and it is negative: the
+distillation term adds nothing measurable, while the recipe and the teacher average carry all of the
+gain.
 
 ## 1. What ran
 
@@ -40,7 +41,32 @@ Reference points from the same evaluator and protocol:
 | released pi0.5-LIBERO (the mature init itself) | 84.1% | 97.0% |
 | from-base arms that distilled towards the base checkpoint | 0.0-0.1% | 0.1% |
 
-## 3. Where it wins (LIBERO-Plus, per track)
+## 3. The matched FM-only control, and the paired comparison
+
+The control runs the same command with `--sd-target-share 0`: same initialisation, same official
+warmup, same paired stream and augmentations, same optimiser and schedule, no Teacher forward and SD
+weight fixed at zero. Only the distillation differs.
+
+| checkpoint | LIBERO-Plus | plain LIBERO |
+|---|---|---|
+| AEFD Student | 88.66% (8893/10030) | 96.15% (1923/2000) |
+| AEFD EMA | **90.46%** (9073/10030) | **96.95%** (1939/2000) |
+| FM-only Student | 88.25% (8851/10030) | 96.30% (1926/2000) |
+| FM-only EMA | **90.24%** (9051/10030) | 96.60% (1932/2000) |
+
+Unit-paired bootstrap over units (1,005 for LIBERO-Plus, 200 for LIBERO), 20,000 draws:
+
+| comparison | LIBERO-Plus | plain LIBERO |
+|---|---|---|
+| **distillation, Student** | **+0.42 pp [−0.35, +1.19]** | −0.15 pp [−1.15, +0.85] |
+| **distillation, EMA** | **+0.22 pp [−0.46, +0.90]** | +0.35 pp [−0.55, +1.30] |
+| EMA − Student, distilling arm | +1.79 pp [+1.11, +2.49] | +0.80 pp [−0.10, +1.75] |
+| EMA − Student, control arm | +1.99 pp [+1.37, +2.62] | +0.30 pp [−0.75, +1.40] |
+
+Every distillation estimate crosses zero. The teacher average is worth +1.8 to +2.0 pp on LIBERO-Plus
+**in both arms**, i.e. that gain belongs to the average, not to the SD term.
+
+## 4. Where the gain sits, track by track (LIBERO-Plus)
 
 | track | EMA | Student | AEFD 10k (mature init) | pi0.5 init |
 |---|---|---|---|---|
@@ -57,9 +83,15 @@ mature-initialisation arm and 71.6 for the released checkpoint, Robot Initial St
 77.8, Sensor Noise 95.6 against 92.0. That is where the objective is meant to act, and here it was
 learned from weights that cannot drive at all.
 
-## 4. What this supports, and what it does not
+## 5. What this supports, and what it does not
 
 Supports:
+
+0. **The distillation term is not doing the work.** +0.42 pp on LIBERO-Plus and −0.15 pp on LIBERO for
+   the Student, +0.22 and +0.35 pp for the EMA, all inside their confidence intervals. This is the
+   second independent null for the term: the mature-initialisation 2×2 measured a null freeze ×
+   distillation interaction and a zero value for freezing, and here, from base, the term itself adds
+   nothing over a matched `lambda = 0` run.
 
 1. **The recipe no longer needs a mature initialisation.** From `pi05_base_jax2pt`, with no
    LIBERO-finetuned checkpoint anywhere in the run, both checkpoints clear every mature-initialisation
@@ -71,16 +103,13 @@ Supports:
    towards, or froze, the base checkpoint itself and scored 0; training the Student first on official
    demonstrations is what removed that.
 
-Does not support:
-
-1. **"The distillation term produced 90.5%."** This arm has no sibling at the same recipe with
-   `lambda = 0` yet; the matched FM-only control is training. Until it lands, the honest attribution is
-   the *recipe* (official warmup + continuous EMA + 7.68 M samples), not the SD term alone.
 2. **Equal-budget comparison with the 10k arms.** Those saw 640 k samples, this one 7.68 M, twelve
    times more. Section 2 compares recipes, not methods at equal budget.
-3. **Seed robustness.** One training seed.
+3. **Seed robustness.** One training seed per arm.
 
-## 5. Reproduce
+## 6. Reproduce
+
+The control arm is submitted from the same wrapper with `--sd-target-share=0 --tag=_continuous_ema_control`.
 
 ```bash
 # data: the corrected pair cache; the gate must exit 0 before a run
