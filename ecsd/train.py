@@ -86,7 +86,8 @@ def is_expert_param(name: str) -> bool:
 
 
 def parse_args(argv=None):
-    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter,
+                                allow_abbrev=False)
     p.add_argument("--init", required=True, help="PyTorch checkpoint directory (model.safetensors)")
     p.add_argument("--norm-stats", required=True,
                    help="norm_stats.json (or its directory), used for state/action normalisation and checkpoint assets")
@@ -103,7 +104,8 @@ def parse_args(argv=None):
     # objective: an explicit weight, a calibration report, or -- for a calibration run itself -- neither
     objective = p.add_mutually_exclusive_group()
     objective.add_argument("--aefd-weight", type=float,
-                           help="weight of L_AEFD added to L_FM; 0 is the FM-only arm")
+                           help="fixed AEFD weight outside continuous mode. With --task-warmup use "
+                                "--aefd-weight 0 in both arms and select FM with --sd-target-share 0")
     objective.add_argument("--aefd-calibration", type=Path,
                            help="take the weight from a VLM-scoped grad_share.json")
     p.add_argument("--aefd-warmup", type=int, default=0,
@@ -116,7 +118,7 @@ def parse_args(argv=None):
     p.add_argument("--sd-ramp", type=int, default=2000,
                    help="steps after the task warmup over which lambda ramps 0 -> lambda_max")
     p.add_argument("--sd-target-share", type=float, default=0.20,
-                   help="calibrated share of the sum of the two VLM gradient norms at full weight")
+                   help="continuous mode: target VLM gradient share (default 0.2), or 0 for FM only")
     p.add_argument("--sd-calibrate-batches", type=int, default=50,
                    help="effective batches measured at the phase boundary")
     p.add_argument("--profile", action="store_true",
@@ -198,6 +200,10 @@ def parse_args(argv=None):
     p.add_argument("--calibrate-target", type=float, default=0.50,
                    help="target AEFD share of the summed gradient norm")
     args = p.parse_args(argv)
+    if not 0 <= args.seed < 2**32:
+        p.error("--seed must be a nonnegative 32-bit integer")
+    if args.log_every < 1:
+        p.error("--log-every must be positive")
     if args.accum < 1:
         p.error("--accum must be at least 1")
     if args.steps <= 0 and not args.calibrate_grad_share:
@@ -226,6 +232,10 @@ def parse_args(argv=None):
             p.error("--sd-ramp must be at least 1 step")
         if not 0.0 <= args.sd_target_share < 1.0:
             p.error("--sd-target-share must be in [0, 1): 0 selects the matched FM-only control")
+        if args.calibrate_grad_share:
+            p.error("--task-warmup does not accept standalone --calibrate-grad-share")
+        if args.sd_target_share > 0 and args.sd_calibrate_batches < 1:
+            p.error("--sd-calibrate-batches must be positive when distillation is enabled")
         if not 0 < args.task_warmup < args.steps:
             p.error("--task-warmup must be inside the run")
         if (args.teacher_ema_decay if args.teacher_ema_decay is not None else args.ema) != 0.999:
@@ -665,7 +675,7 @@ def calibrate(net, reference_net, model: PI0Pytorch, inputs: Inputs, batches, de
               accum: int = 1, full_parameters=None) -> dict:
     """The AEFD/FM gradient-norm ratio over ``steps`` steps, and the weight that puts AEFD at ``target``.
 
-    Two backwards out of one graph per step: the norm of ``d mean(L_demo)`` and of ``d mean(L_AEFD)``
+    Two backward passes per step: the norm of ``d mean(L_demo)`` and of ``d mean(L_AEFD)``
     at the same batch, so the ratio is measured in this model's gradients rather than guessed from
     loss magnitudes. The flow draw and the student view (clean mask plus online augmentation) are
     drawn once per microbatch and replayed in both passes, so the two norms are measured on the
@@ -708,8 +718,8 @@ def calibrate(net, reference_net, model: PI0Pytorch, inputs: Inputs, batches, de
                               model.sample_time(actions.shape[0], device)))
                 clean_cpu = sample_clean_mask(actions.shape[0], clean_fm_prob, torch.device("cpu"))
                 clean = clean_cpu.to(device=device, non_blocking=True)
-                prepared.append((clean_cpu,
-                                 online_augmentation(clean, batch["prompt"], online_aug_prob, device)))
+                augmentation = online_augmentation(clean, batch["prompt"], online_aug_prob, device, replay=True)
+                prepared.append((clean_cpu, augmentation))
         for kind, norms in (("demo", demo_norms), ("aefd", aefd_norms)):
             for batch, flow, (clean_mask, augmentation) in zip(microbatches, flows, prepared,
                                                                strict=True):
@@ -742,6 +752,7 @@ def calibrate(net, reference_net, model: PI0Pytorch, inputs: Inputs, batches, de
                 "full_scope": "all_trainable_parameters_global_batch",
                 "full_note": "logged for inspection; the target share is defined on the VLM scope above"}
     return {"steps": steps, "accum": accum, "effective_batch": None, **full,
+            "augmentation_replay": "per_microbatch_seed_v1" if online_aug_prob > 0 else "off",
             "demo_grad_norm_mean": demo_mean, "aefd_grad_norm_mean": aefd_mean,
             "aefd_per_demo": ratio, "target_share": target, "weight": weight,
             "weighted_grad_share": weight * aefd_mean / (demo_mean + weight * aefd_mean),
@@ -1272,6 +1283,14 @@ def is_main_rank() -> bool:
     return not dist.is_initialized() or dist.get_rank() == 0
 
 
+def distillation_enabled(args) -> bool:
+    """Resolve the objective once for data loading, calibration, training and checkpoint metadata."""
+    if args.task_warmup:
+        # Both continuous arms receive --aefd-weight 0. Only the boundary share selects SD.
+        return args.sd_target_share > 0
+    return bool(args.calibrate_grad_share) or args.aefd_weight > 0
+
+
 def teacher_metadata(args, compute_aefd: bool) -> dict:
     """The checkpoint fields that describe the arm, not the flags it was launched with.
 
@@ -1298,17 +1317,30 @@ def ema_updates(teacher_ema, eval_ema) -> float:
 
 def main(argv=None) -> int:
     args = parse_args(argv)
+    refuse_unimplemented_resume(args)
+    compute_aefd = distillation_enabled(args)
     global PROFILING
     PROFILING = bool(args.profile)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     world, rank, device = setup_distributed()
     is_main = rank == 0
     torch.manual_seed(args.seed + rank)
-    np.random.seed(args.seed + rank)
+    np.random.seed((args.seed + rank) % 2**32)
+    random.seed(args.seed + rank)
     out = Path(args.out)
     if is_main:
         out.mkdir(parents=True, exist_ok=True)
-        (out / "args.json").write_text(json.dumps(vars(args), indent=1, default=str))
+        if args.task_warmup:
+            log.info("continuous_ema objective=%s sd_target_share=%g seed=%d warmup=%d steps=%d out=%s",
+                     "aefd" if compute_aefd else "fm_only", args.sd_target_share, args.seed,
+                     args.task_warmup, args.steps, out)
+        # Distributed resume is disabled. A second writer must not replace the run identity
+        # and append its measurements to the first run's metrics.jsonl.
+        try:
+            with (out / "args.json").open("x" if args.task_warmup else "w") as stream:
+                json.dump(vars(args), stream, indent=1, default=str)
+        except FileExistsError as exc:
+            raise SystemExit(f"Existing continuous run at {out}. Select a fresh --out or RUN_TAG.") from exc
 
     config = model_config(action_horizon=args.action_horizon, paligemma_variant=args.paligemma_variant,
                           action_expert_variant=args.action_expert_variant,
@@ -1342,13 +1374,11 @@ def main(argv=None) -> int:
                                            # shards one permutation, so a per-rank seed would give
                                            # each rank a different permutation and overlapping data
                                            seed=args.seed * 7919)
-        # F7: a second iterator over the *same* dataset would still share its variant RNG, so the
-        # calibration draws from its own dataset instance with its own seed and cannot perturb the
-        # training stream's pair identities
-        calibration_stream = calibration_dataset(args, space=space, rank=rank)
-        calibration_batches = paired_loader(calibration_stream, args.batch // world,
-                                           workers=args.workers,
-                                           seed=args.seed * 104729 + rank + 1)
+        # iter(DataLoader) already starts workers and prefetches data. FM never calibrates.
+        if compute_aefd:
+            calibration_stream = calibration_dataset(args, space=space, rank=rank)
+            calibration_batches = paired_loader(calibration_stream, args.batch // world,
+                                                workers=args.workers, seed=args.seed * 104729 + rank + 1)
     if is_main:
         log.info("data: %s", json.dumps(dataset.stats()))
 
@@ -1363,13 +1393,6 @@ def main(argv=None) -> int:
         for name, parameter in student.named_parameters():
             if is_expert_param(name):
                 parameter.requires_grad_(False)
-    # a calibration run measures both gradients; a training run's AEFD term exists when its weight does
-    # the matched FM-only control of the same run: same streams, same average-free budget, weight
-    # fixed at zero. It builds no reference and issues no teacher forward, which is what makes it a
-    # control for the distillation term rather than for the schedule.
-    control = bool(args.task_warmup) and args.sd_target_share == 0.0
-    compute_aefd = (bool(args.calibrate_grad_share) or args.aefd_weight > 0
-                    or (bool(args.task_warmup) and not control))
     reference_net = None
     if compute_aefd:
         # the frozen reference is the checkpoint itself, not a moving average of the student, and it
@@ -1395,9 +1418,9 @@ def main(argv=None) -> int:
                                  device=args.teacher_ema_device)
         log.info("teacher: %s average, %s %s, updated every %d step(s)", args.teacher,
                  args.teacher_ema_dtype, args.teacher_ema_device, args.teacher_ema_every)
-    eval_ema = (teacher_ema if teacher_ema is not None
-                else EmaTeacher(student, only=averaged, shadow_only=True))
-    eval_ema = eval_ema if (is_main and not args.calibrate_grad_share) else None
+    eval_ema = None
+    if is_main and not args.calibrate_grad_share:
+        eval_ema = teacher_ema if teacher_ema is not None else EmaTeacher(student, only=averaged, shadow_only=True)
     net = VelocityNet(student, image_keys=CAMERA_SLOTS)
     # The boundary calibration measures gradients, not a training step: give it an unwrapped forward
     # so DDP's reducer does not add a second, redundant all-reduce around every measured gradient.
@@ -1467,12 +1490,11 @@ def main(argv=None) -> int:
     history, started = [], time.time()
     lam_max = None
     start_step = 0
-    refuse_unimplemented_resume(args)
     ema_decay = (args.teacher_ema_decay
                  if teacher_ema is not None and args.teacher_ema_decay is not None else args.ema)
     for step in range(start_step, args.steps):
         clean_phase = bool(args.task_warmup) and step < args.task_warmup
-        if args.task_warmup and not control and not clean_phase and lam_max is None:
+        if args.task_warmup and compute_aefd and not clean_phase and lam_max is None:
             raise RuntimeError("the paired phase started without a calibrated lambda: the boundary "
                                "measurement must run once, on every rank, at the end of the warmup")
         t_data = time.time()
@@ -1482,7 +1504,7 @@ def main(argv=None) -> int:
         if clean_phase:
             weight = 0.0
         elif args.task_warmup:
-            weight = 0.0 if control else sd_weight(
+            weight = 0.0 if not compute_aefd else sd_weight(
                 step, lam=lam_max, task_warmup=args.task_warmup, ramp=args.sd_ramp)
         else:
             weight = aefd_weight(step, weight=args.aefd_weight, warmup=args.aefd_warmup)
@@ -1541,7 +1563,7 @@ def main(argv=None) -> int:
             compute_s = time.time() - t_compute
             if not math.isfinite(loss):
                 raise RuntimeError(f"non-finite loss at step {step}")
-            if (args.task_warmup and not control and lam_max is None
+            if (args.task_warmup and compute_aefd and lam_max is None
                     and step + 1 == args.task_warmup):
                 # One all-rank call, after this step's optimiser and EMA update and before the 10k
                 # checkpoint. The report and the saved state carry the calibrated lambda, and every
@@ -1564,7 +1586,8 @@ def main(argv=None) -> int:
                     torch.cuda.reset_peak_memory_stats()
                 history.append(record | {"grad_norm": float(clip_norm), "data_s": data_s,
                                          "compute_s": compute_s, "wall_s": data_s + compute_s})
-                if (step + 1) % args.log_every == 0 or step == args.steps - 1:
+                # Close the last official window even for a shortened, unaligned warmup.
+                if (step + 1) % args.log_every == 0 or step + 1 == args.task_warmup:
                     merged = {key: nanmean_quiet([entry.get(key, float("nan")) for entry in history])
                           for key in history[-1]}
                     merged |= {"step": step + 1, "lr": lr_at(step, args), "loader": "official",

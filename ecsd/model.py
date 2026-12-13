@@ -256,22 +256,30 @@ def augment_perturbed_images(pixels: torch.Tensor, *, apply_mask: torch.Tensor,
 
 @dataclasses.dataclass(frozen=True)
 class Augmentation:
-    """The online augmentation decided for one batch: which rows, and which of those are protected."""
+    """Row masks and an optional per-microbatch seed for replaying the same pixels in calibration."""
 
     rows: torch.Tensor
     color_protected: torch.Tensor
+    replay_seed: int | None = None
 
     def __call__(self, pixels: torch.Tensor) -> torch.Tensor:
-        return augment_perturbed_images(pixels, apply_mask=self.rows, color_protected=self.color_protected)
+        generator = None
+        if self.replay_seed is not None:
+            # Reset a local generator on every call. Reusing a generator object would
+            # advance its state between the two gradient measurements.
+            generator = torch.Generator(device=pixels.device).manual_seed(self.replay_seed)
+        return augment_perturbed_images(pixels, apply_mask=self.rows, color_protected=self.color_protected,
+                                        generator=generator)
 
 
 def online_augmentation(clean: torch.Tensor, prompts: Sequence[str], prob: float,
-                       device) -> Augmentation | None:
+                        device, *, replay: bool = False) -> Augmentation | None:
     """The batch's online draw, or ``None`` when it is off: clean rows are the FM anchor and never augmented."""
     if prob <= 0.0:
         return None
     return Augmentation(rows=(~clean) & (torch.rand(clean.shape, device=device) < prob),
-                        color_protected=color_protected(prompts, device))
+                        color_protected=color_protected(prompts, device),
+                        replay_seed=int(torch.randint(2**63 - 1, (), device="cpu")) if replay else None)
 
 
 @dataclasses.dataclass(frozen=True)

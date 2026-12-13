@@ -149,7 +149,7 @@ def test_calibration_replays_the_same_student_view(monkeypatch):
     monkeypatch.setattr("ecsd.train.step_terms", terms)
     batches = iter([{"prompt": ["open the drawer"]}, {"prompt": ["open the drawer"]}])
     calibrate(None, None, model, FakeInputs(), batches, "cpu", parameters=[model.weight],
-              steps=1, target=0.2, clean_fm_prob=0.0, online_aug_prob=0.6, accum=2)
+              steps=1, target=0.2, clean_fm_prob=0.0, online_aug_prob=1.0, accum=2)
 
     # call order: demo micro 0, demo micro 1, aefd micro 0, aefd micro 1
     assert len(calls) == 4
@@ -160,6 +160,16 @@ def test_calibration_replays_the_same_student_view(monkeypatch):
     assert calls[0][1] is not calls[1][1], "each microbatch must have its own augmentation draw"
     assert calls[0][0].dtype == torch.bool
     assert calls[0][0].device.type == "cpu"
+    # An identical mask object used to resample all brightness, jitter and noise values
+    # on every call. Compare the actual augmented pixels and perturb the global RNG in between.
+    pixels = torch.linspace(-0.8, 0.8, 2 * 3 * 8 * 8).reshape(1, 2, 3, 8, 8)
+    first = [aug(pixels) for _, aug in calls[:2]]
+    torch.rand(11)
+    second = [aug(pixels) for _, aug in calls[2:]]
+    assert not torch.equal(first[0], pixels)
+    assert not torch.equal(first[0], first[1])
+    for demo, sd in zip(first, second, strict=True):
+        assert torch.equal(demo, sd)
 
 
 @pytest.mark.parametrize(("override", "message"), [

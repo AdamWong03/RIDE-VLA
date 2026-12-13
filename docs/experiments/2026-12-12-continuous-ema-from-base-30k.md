@@ -1,9 +1,8 @@
 # Continuous from-base EMA at 30k: 90.5% on LIBERO-Plus, from the base checkpoint
 
-**Status:** the primary arm and its matched FM-only control are both trained to 30,000 steps and
-evaluated on both benches. The paired comparison is in section 3, and it is negative: the
-distillation term adds nothing measurable, while the recipe and the teacher average carry all of the
-gain.
+**Correction, 2026-12-13.** Both 30k runs trained with SD and seed 42. The run labelled
+`control` is a repeat of the main recipe. The matched augmented FM-only result is pending.
+Section 3 preserves the original scores and intervals with corrected labels.
 
 ## 1. What ran
 
@@ -41,30 +40,32 @@ Reference points from the same evaluator and protocol:
 | released pi0.5-LIBERO (the mature init itself) | 84.1% | 97.0% |
 | from-base arms that distilled towards the base checkpoint | 0.0-0.1% | 0.1% |
 
-## 3. The matched FM-only control, and the paired comparison
+## 3. Two SD runs with the same training seed
 
-The control runs the same command with `--sd-target-share 0`: same initialisation, same official
-warmup, same paired stream and augmentations, same optimiser and schedule, no Teacher forward and SD
-weight fixed at zero. Only the distillation differs.
+The original wrapper forwarded `--sd-target-share=0`, but the training shell ignored trailing
+options. Job 106087050 saved `sd_target_share=0.2` in `args.json` and calibrated λ = 0.07202685
+in `grad_share_step10000.json`. All 400 paired log windows have positive SD loss and weight.
+The main run (106058842) calibrated λ = 0.07013776. Both checkpoints report
+`objective=aefd`, `teacher_mode=ema` and `distill_mode=shared_output`.
 
 | checkpoint | LIBERO-Plus | plain LIBERO |
 |---|---|---|
 | AEFD Student | 88.66% (8893/10030) | 96.15% (1923/2000) |
 | AEFD EMA | **90.46%** (9073/10030) | **96.95%** (1939/2000) |
-| FM-only Student | 88.25% (8851/10030) | 96.30% (1926/2000) |
-| FM-only EMA | **90.24%** (9051/10030) | 96.60% (1932/2000) |
+| SD repeat Student (old control label) | 88.25% (8851/10030) | 96.30% (1926/2000) |
+| SD repeat EMA (old control label) | 90.24% (9051/10030) | 96.60% (1932/2000) |
 
 Unit-paired bootstrap over units (1,005 for LIBERO-Plus, 200 for LIBERO), 20,000 draws:
 
 | comparison | LIBERO-Plus | plain LIBERO |
 |---|---|---|
-| **distillation, Student** | **+0.42 pp [−0.35, +1.19]** | −0.15 pp [−1.15, +0.85] |
-| **distillation, EMA** | **+0.22 pp [−0.46, +0.90]** | +0.35 pp [−0.55, +1.30] |
-| EMA − Student, distilling arm | +1.79 pp [+1.11, +2.49] | +0.80 pp [−0.10, +1.75] |
-| EMA − Student, control arm | +1.99 pp [+1.37, +2.62] | +0.30 pp [−0.75, +1.40] |
+| SD main − repeat, Student | +0.42 pp [−0.35, +1.19] | −0.15 pp [−1.15, +0.85] |
+| SD main − repeat, EMA | +0.22 pp [−0.46, +0.90] | +0.35 pp [−0.55, +1.30] |
+| EMA − Student, SD main | +1.79 pp [+1.11, +2.49] | +0.80 pp [−0.10, +1.75] |
+| EMA − Student, SD repeat | +1.99 pp [+1.37, +2.62] | +0.30 pp [−0.75, +1.40] |
 
-Every distillation estimate crosses zero. The teacher average is worth +1.8 to +2.0 pp on LIBERO-Plus
-**in both arms**, i.e. that gain belongs to the average, not to the SD term.
+The two runs both scored higher with EMA than with their respective Students on LIBERO-Plus.
+Neither comparison estimates the benefit of SD over augmented FM or independent training-seed variability.
 
 ## 4. Where the gain sits, track by track (LIBERO-Plus)
 
@@ -78,51 +79,38 @@ Every distillation estimate crosses zero. The teacher average is worth +1.8 to +
 | Robot Initial States |  83.3% |  79.2% |  77.8% |  74.9% |
 | Sensor Noise |  95.6% |  93.7% |  92.0% |  85.8% |
 
-The three same-state perturbation tracks carry the gain: Camera Viewpoints 92.6 against 90.5 for the
-mature-initialisation arm and 71.6 for the released checkpoint, Robot Initial States 83.3 against
-77.8, Sensor Noise 95.6 against 92.0. That is where the objective is meant to act, and here it was
-learned from weights that cannot drive at all.
+The largest gains over the released checkpoint are on Camera Viewpoints, Sensor Noise and Robot
+Initial States. The last of these changes the physical state. Report it separately from observation shifts.
 
 ## 5. What this supports, and what it does not
 
 Supports:
 
-0. **The distillation term is not doing the work.** +0.42 pp on LIBERO-Plus and −0.15 pp on LIBERO for
-   the Student, +0.22 and +0.35 pp for the EMA, all inside their confidence intervals. This is the
-   second independent null for the term: the mature-initialisation 2×2 measured a null freeze ×
-   distillation interaction and a zero value for freezing, and here, from base, the term itself adds
-   nothing over a matched `lambda = 0` run.
+1. This recipe reached 90.46% on LIBERO-Plus from `pi05_base_jax2pt`.
+2. EMA is a promising deployment choice for this recipe.
 
-1. **The recipe no longer needs a mature initialisation.** From `pi05_base_jax2pt`, with no
-   LIBERO-finetuned checkpoint anywhere in the run, both checkpoints clear every mature-initialisation
-   arm on LIBERO-Plus (90.5 and 88.7 against 88.4) and match them on plain LIBERO.
-2. **The EMA is the better deployment candidate**: +1.8 pp on LIBERO-Plus and +0.8 pp on plain LIBERO
-   over the Student it averages, which is what a teacher genuinely ahead of its student looks like.
-   The teacher's measured step norm (22.2 by the end) rules out a stalled average.
-3. **From-base learning works when the teacher is competent.** Every earlier from-base arm distilled
-   towards, or froze, the base checkpoint itself and scored 0; training the Student first on official
-   demonstrations is what removed that.
-
-2. **Equal-budget comparison with the 10k arms.** Those saw 640 k samples, this one 7.68 M, twelve
-   times more. Section 2 compares recipes, not methods at equal budget.
-3. **Seed robustness.** One training seed per arm.
+The incremental effect of SD, the effect of the warmup alone and generalization across seeds
+remain open. The 10k mature-initialization runs used 640k presentations versus 7.68M here.
+Their freeze × distillation interaction and the SD main effect answer different questions.
 
 ## 6. Reproduce
 
-The control arm is submitted from the same wrapper with `--sd-target-share=0 --tag=_continuous_ema_control`.
+Keep the historical `_continuous_ema_control` directory intact. On the cluster, use a fresh
+run tag and select the arm explicitly. The continuous launcher passes `--aefd-weight 0` for
+both arms. Verify `sd_target_share` in the resolved configuration before a long run.
 
 ```bash
 # data: the corrected pair cache; the gate must exit 0 before a run
 python tools/check_stream_equivalence.py --pairs .../pairs_v2 --official .../libero \
     --norm-stats .../libero/norm_stats.json --n 200 --matched-samples 32
 
-# training: one process, two streams, lambda measured at the boundary
-ECSD_PAIRS=.../pairs_v2 ECSD_PARAPHRASES=data/paraphrases_libero_v1.json \
-  bash scripts/train.sh continuous_ema
+# Matched Full K FM on the cluster. The existing main SD run is retained.
+GPUS=8 LOG_EVERY=50 SAVE_TRAINING_STATE=1 TEACHER_EMA_DEVICE=cuda \
+  bash scripts/cluster_train.sh continuous_ema --sd-target-share=0 --seed=42 --tag=_k4_fm_s42
 
-# evaluation: Student first, EMA reported separately
-bash scripts/cluster_eval.sh runs/continuous_ema_continuous_ema/final runs/eval_cemA_main
-bash scripts/cluster_eval.sh runs/continuous_ema_continuous_ema/final_ema runs/eval_cemA_main_ema
+# New evaluation directories keep the original results intact.
+bash scripts/cluster_eval.sh runs/continuous_ema_k4_fm_s42/final runs/eval_k4_fm_s42
+bash scripts/cluster_eval.sh runs/continuous_ema_k4_fm_s42/final_ema runs/eval_k4_fm_s42_ema
 ```
 
 Artifacts: `runs/continuous_ema_continuous_ema/{final,final_ema,step_10000*,step_20000*}`,

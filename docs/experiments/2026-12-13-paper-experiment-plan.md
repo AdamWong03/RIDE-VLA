@@ -3,9 +3,9 @@
 **Date:** 2026-12-13  
 **Scope:** experiment design and paper positioning; no change to the current continuous-EMA method.  
 **Reference implementation:** `aefd` at `b6a145480739a3ac309276e5488eb131d4c14195`.  
-**Status:** proposed experiments, not new results.
+**Status:** proposed experiments. The 2026-12-13 audit found that the historical control also used SD. Full-K B is pending.
 
-Read together with [the implementation contract](2026-12-09-aefd-continuous-ema-implementation.md), [the current matched 30k results](2026-12-12-continuous-ema-from-base-30k.md), and [the historical mature-initialization 2x2](2026-12-03-aefd-10k-closed-loop.md).
+Read together with [the implementation contract](2026-12-09-aefd-continuous-ema-implementation.md), [the corrected 30k results](2026-12-12-continuous-ema-from-base-30k.md), and [the historical mature-initialization 2x2](2026-12-03-aefd-10k-closed-loop.md).
 
 ## 1. Research question and paper positioning
 
@@ -36,17 +36,19 @@ Keep the existing method unchanged:
 - Effective batch 256, peak LR 5e-5, cosine floor 3e-5, LR warmup 1k, 30k updates, seed 42 for the existing runs. Calibrate the SD coefficient at 10k on 50 effective batches targeting 20% of the summed VLM gradient norms, then ramp over 2k steps. The existing full-data run measured lambda_max=0.07014. Use the same calibration rule for future data conditions, and record actual lambda; do not tune it on test outcomes.
 - Corrected `pairs_v2`, online augmentation probability 0.6, paraphrase probability 0.5. No new loss, on-policy flow sampling, clean-anchor loss, frozen Expert, or architecture change in this plan.
 
-### Current results (one training seed per arm)
+### Current results (two SD runs, both seed 42)
 
 | Method / checkpoint | LIBERO | LIBERO-Plus |
 |---|---:|---:|
-| Released pi0.5-LIBERO (locally evaluated) | 97.00 | 84.10 |
-| Matched augmented FM, Student | 96.30 | 88.25 |
+| Released pi0.5-LIBERO (locally evaluated) | 97.05 | 84.08 |
+| SD repeat, Student (historical control directory) | 96.30 | 88.25 |
 | Current SD, Student | 96.15 | 88.66 |
-| Matched augmented FM, EMA | 96.60 | 90.24 |
+| SD repeat, EMA (historical control directory) | 96.60 | 90.24 |
 | Current SD, EMA | 96.95 | 90.46 |
+| Matched augmented FM, Student | TBD | TBD |
+| Matched augmented FM, EMA | TBD | TBD |
 
-The matched FM control uses the same training data and schedule, with SD disabled and the same evaluation EMA. SD minus FM on LIBERO-Plus is +0.42 pp (Student, 95% unit-paired CI [-0.35, +1.19]) and +0.22 pp (EMA, [-0.46, +0.90]). On LIBERO the EMA difference is +0.35 pp ([-0.55, +1.30]). Thus there is no established additional final-success benefit of SD at full augmentation coverage. Both arms benefit from EMA. The current result is not proof of equivalence, nor of a general failure of distillation.
+The historical control recorded `sd_target_share=0.2`, calibrated λ = 0.07203 and trained with SD. The Plus differences of +0.42 pp (Student) and +0.22 pp (EMA) compare two runs of E. The effect of SD relative to B is unmeasured. Retain the original main E as the designated reference and show its repeat separately. Label new SD calibrations with the augmentation replay version, as the historical implementation reused masks but resampled the actual pixel transforms.
 
 The historical mature-init 2x2 did find evaluation-unit-level positive SD effects on LIBERO-Plus: +1.07 pp [+0.36, +1.76] with frozen Expert and +1.56 pp [+0.85, +2.28] with trainable Expert. The freeze interaction was null, not the SD effects. Those runs differ in initialization, data and training budget and are not matched comparisons to the current 30k runs. None of these one-seed intervals estimates training-seed variability.
 
@@ -68,7 +70,7 @@ Distinguish original LIBERO-only training, independently generated augmentations
 | D: Same-view EMA SD | Same | Same paired perturbed stream | EMA sees the identical perturbed input | Student and final EMA |
 | E: Ours | Same | Same paired perturbed stream | Clean EMA Teacher | Student and final EMA |
 
-A is missing; B/E are complete at full coverage. C/D are planned mechanism ablations. Same-view means exactly the Student's sampled perturbation, online augmentation, and paraphrased prompt, not another independently drawn view. C uses a deterministic target forward on the current weights; keep Teacher/student train/eval preprocessing semantics explicit. All paired arms retain the same FM target and supervision; never remove labeled perturbations from FM solely to create a weaker control. C/D use the same pre-specified boundary calibration target and ramp as E, reporting actual coefficients and any zero/undefined-gradient failure rather than silently falling back.
+A and B are missing. E has one training seed at full coverage. C/D are planned mechanism ablations. D must reuse the Student's exact sampled perturbation, online augmentation and paraphrased prompt. C uses a deterministic target forward on the current weights. Keep Teacher/Student train/eval preprocessing semantics explicit. All paired arms retain the same FM target and supervision. C/D use the same pre-specified boundary calibration target and ramp as E, reporting actual coefficients and any zero/undefined-gradient failure.
 
 A vs. released checkpoint is a recipe comparison, not a controlled causal effect. A vs. B measures the overall change of training data stream (including cache coverage and augmentation), not solely one augmentation operator. E vs. B is the main controlled SD comparison; E vs. C and E vs. D test temporal and observation asymmetry. A stronger direct consistency adaptation (bidirectional gradients on the same backbone and data) is a secondary comparator if the primary hypothesis is supported. Clearly distinguish an adaptation from a full external-paper reproduction; account for extra forwards and FLOPs.
 
@@ -80,7 +82,7 @@ Reduce the number of distinct offline perturbation variants per demonstration wh
 |---|---:|---:|---:|
 | K=1 | TBD | TBD | TBD |
 | K=2 | TBD | TBD | TBD |
-| Full K | 90.24 | 90.46 | +0.22 pp [-0.46,+0.90] |
+| Full K=4 | TBD | 90.46 (repeat 90.24) | TBD |
 
 **Before running:** inspect the actual `pairs_v2` manifests and all variant metadata, record episode and frame coverage, K distribution, categories, severity and realized perturbation parameters. Do not assume K=4 from the old cache. The code's declared category weights are 0.50 camera, 0.12 light, 0.10 background, 0.12 sensor, 0.06 appearance, 0.05 combined (renormalized over implemented categories), and the default mild/moderate mix is 0.70/0.30; these are not measured cache frequencies.
 
@@ -97,7 +99,7 @@ A positive low-K result would support a conditional observation-efficiency claim
 
 ## 5. Held-out shift and composition evaluation
 
-First evaluate the existing two full-K EMA checkpoints, with released pi0.5 as a reference. The comparison of interest is Ours vs. matched FM.
+Freeze the evaluation manifest before scoring. Once B is available, compare the full-K EMA checkpoints of E and B, with released pi0.5 as a reference.
 
 Predefine the test manifest **before evaluating** either method. Audit the actual cache and online transforms, including compositions and continuous parameter support. Use independent test initial states and task/perturbation seeds. Record camera extrinsics, lighting settings, noise parameters, language variants and composition IDs. Do not use these evaluation settings to select lambda, checkpoints, or training data.
 
@@ -114,7 +116,7 @@ Use the same initial conditions, perturbation settings, and action sampling seed
 
 ## 6. Direct mechanism evaluation: action invariance without loss of correctness
 
-This requires no new training. Use independently held-out expert trajectories and/or simulator evaluation states. Split by trajectory, never random frames from training demonstrations. Keep physical states and action coordinates matched; verify that transformations preserve task intent and relevant visibility. Use fixed noise seeds and evaluate both Student and EMA; prioritize EMA of both methods. Use the same model weights for its clean/perturbed predictions to avoid confounding parameter lag with observation sensitivity.
+Once B is available, use independently held-out expert trajectories and/or simulator evaluation states. The 205 demonstrations absent from the paired cache were eligible during official warmup. Avoid treating them as held out. Split by trajectory. Keep physical states and action coordinates matched and verify task intent and relevant visibility. Use fixed noise seeds and evaluate both Student and EMA, prioritizing EMA. Use the same model weights for a model's clean and perturbed predictions.
 
 ### 6.1 Action-flow and generated action disagreement
 
@@ -169,7 +171,7 @@ Actual hardware, collection/control frequency, task geometry, synchronization to
 
 - Same Base initialization and per-condition data/budget/EMA for all self-trained matched arms. Verify recorded command lines and resolved configs, cache/subset hashes, model checkpoint hashes, normalization, training seed and evaluation manifests.
 - Existing LIBERO protocol: 2,000 rollouts (50 per task); LIBERO-Plus: 10,030 rollouts. Keep horizon 10, replan 5, native 10-step flow solver and all other evaluator settings fixed. For new shift tests define sample counts and weights before running.
-- Pre-specify primary endpoints: final EMA official LIBERO-Plus SR at full and K=1 coverage, the SD-by-coverage interaction, and held-out shift aggregate SR. Mechanism metrics and per-track results are secondary. The full-K outcome is already known; new analyses are exploratory until replicated on fresh pre-specified conditions/seeds. Record all results including null and negative outcomes.
+- Pre-specify final EMA official LIBERO-Plus SR at full and K=1 coverage, the SD-by-coverage interaction, and held-out shift aggregate SR. Mechanism metrics and per-track results are secondary. Only E is known at full K. Report Student alongside EMA and document the change from the original Student-primary implementation contract. Record all results including null and negative outcomes.
 - Paired differences in percentage points; bootstrap by evaluation units/groups (current reports use 1,005 Plus units and 200 LIBERO units, 20,000 resamples). Verify weighting reproduces the official aggregate and preserve repeated initial-state/perturbation dependencies. Report counts, estimates and 95% intervals. Control multiplicity for confirmatory multiple contrasts, or clearly label exploratory analyses.
 - At least three independent training seeds for the main matched claims (proposed 42/43/44); report each seed, mean/std and paired across-seed differences. Evaluation-unit bootstrap is not a substitute for training-seed uncertainty. Do not claim equivalence from a CI crossing zero; equivalence requires a pre-defined practical margin and appropriate testing.
 - Keep evaluation test data, including exact instructions/parameters, out of training and hyperparameter selection. Document any overlap of perturbation families with the test benchmark; a known family is not necessarily a held-out family.
@@ -179,10 +181,10 @@ Actual hardware, collection/control frequency, task geometry, synchronization to
 
 | Priority | Work | Additional full training runs |
 |---|---|---:|
-| P0 | Retrieve both arms' seven Plus tracks, four LIBERO suites, raw per-rollout files, actual logs and cache manifests | 0 |
-| P0 | Evaluate 10k/20k checkpoints and retrieve learning curves/timing | 0 |
-| P0 | Pre-register held-out shift manifest; evaluate both existing models and released reference | 0 |
-| P0 | Independent paired action generation, correctness/sensitivity, retention analysis | 0 |
+| P0 | Verify resolved training arguments, objective, seed, cache and a shortened phase switch | 0 |
+| P0 | Train the missing Full K=4 augmented FM B from Base (seed 42), then evaluate both 30k checkpoints | 1 |
+| P0 | Pre-register held-out shifts and per-rollout logging, then evaluate B, E and the released reference | 0 |
+| P0 | Compare B/E curves at 10k and 20k, timing, independent action pairs, correctness and retention | 0 |
 | P1 | K=1 matched FM and Ours, same deterministic subset | 2 |
 | P1 | A: 30k standard FM on official original data | 1 |
 | P2 | K=2 if useful for coverage curve; matched runs only | 2 |
@@ -190,10 +192,10 @@ Actual hardware, collection/control frequency, task geometry, synchronization to
 | P2 | Replicate central results across training seeds and subset seeds | TBD |
 | P3 | True robot extension and optional independent backbone/benchmark | TBD |
 
-First stage is evaluation only. Second stage is three new training runs. Do not modify the current loss or teacher mechanism. Do not begin broad ablation or robot work before the central experimental question is resolved.
+First complete B. Check `sd_target_share=0` in `args.json`, zero SD loss and weight across the switch, no calibration file, advancing evaluation EMA and final `objective=fm_only`. Historical logs contain grouped success counts, so retain individual outcomes in new evaluations. Defer broad ablations and robot work.
 
 Decision rules:
-- Full-data improvement is currently unestablished; never omit 90.24 vs. 90.46 from the paper.
+- Report 90.24 and 90.46 as same-seed SD repeats. Estimate full-data improvement only after evaluating B.
 - If low-coverage and held-out comparisons show a meaningful, reproducible advantage with maintained control correctness, organize the paper around observation-efficient generalization, including the full-coverage limitation.
 - If only action disagreement improves, report a mechanistic consistency finding and the lack of demonstrated success improvement; do not present it as a robustness breakthrough.
 - If learning curves improve but final SR does not, discuss optimization/sample-presentation efficiency only to the extent supported by timing and replication.
@@ -210,7 +212,7 @@ Decision rules:
 | Fig. 3 | Offline observation-variant coverage vs. success, matched arms |
 | Fig. 4 | Held-out parameter/severity and composition success curves |
 | Fig. 5 | Action disagreement, expert error, task sensitivity and retention |
-| Table 3 | Matched controls and mechanism ablations, including full-K null |
+| Table 3 | Matched controls and mechanism ablations, including the full-K comparison once measured |
 | Fig. 6 | Training learning curves vs. steps and GPU-hours |
 | Table 4 | Real-robot evaluation if feasible and supported |
 | Appendix | Dataset construction/audit, seed results, raw counts, protocol, costs, limitations |

@@ -7,6 +7,8 @@
 #   bash scripts/train.sh frozen_fm         # frozen expert, FM only
 #   bash scripts/train.sh direct_vel        # trainable expert, frozen-reference output distillation
 #   bash scripts/train.sh full_fm           # trainable expert, FM only
+#   bash scripts/train.sh continuous_ema --sd-target-share=0   --seed=42 --tag=_k4_fm_s42
+#   bash scripts/train.sh continuous_ema --sd-target-share=0.2 --seed=42 --tag=_k4_sd_s42
 #
 # The four arms are the 2x2 of §6.2: {freeze, train} x {FM, distillation}. The two distilling arms
 # take their weight from a calibration report measured for the *same* expert freeze and clean-row
@@ -26,7 +28,8 @@
 #   TASK_WARMUP      continuous mode: official-stream steps before the paired stream (0 = off)
 #   OFFICIAL_DATA    continuous mode: root holding the official LIBERO LeRobot suites
 #   SD_RAMP          continuous mode: paired steps over which lambda ramps 0 -> lambda_max
-#   SD_TARGET_SHARE  continuous mode: calibrated share of the two VLM gradient norms (0.2)
+#   SD_TARGET_SHARE  continuous mode: 0.2 for SD (default), 0 for matched augmented FM
+#   SEED             training seed (default 42)
 #   SD_CALIBRATE_STEPS  continuous mode: effective batches measured at the boundary (50)
 #   OFFICIAL_WORKERS continuous mode: dataloader workers for the official stream (6)
 #   SAVE_TRAINING_STATE  continuous mode: write train_state_step<N>.pt at every save point (1)
@@ -57,7 +60,50 @@
 set -euo pipefail
 
 MODE=${1:?mode: calibrate | aefd | frozen_fm | direct_vel | full_fm | continuous_ema}
+shift
+case "$MODE" in
+    calibrate) ARM=${1:?which gradients: aefd | direct_vel}; shift ;;
+    continuous_ema | aefd | frozen_fm | direct_vel | full_fm) ;;
+    *) echo "ERROR: unknown training mode '$MODE'" >&2; exit 2 ;;
+esac
+
+# The cluster wrapper forwards options it does not handle. Resolve them here, before
+# constructing SHAPE or opening any logs. Explicit CLI values override environment defaults.
+seen_options=" "
+while [ "$#" -gt 0 ]; do
+    option=${1%%=*}
+    case "$option" in
+        --seed | --tag) ;;
+        --sd-target-share)
+            [ "$MODE" = continuous_ema ] || { echo "ERROR: $option requires continuous_ema" >&2; exit 2; } ;;
+        *) echo "ERROR: unexpected argument '$1' for $MODE" >&2; exit 2 ;;
+    esac
+    if [[ $seen_options == *" $option "* ]]; then
+        echo "ERROR: duplicate option $option" >&2
+        exit 2
+    fi
+    seen_options+="$option "
+    if [[ $1 == *=* ]]; then
+        value=${1#*=}
+    else
+        shift
+        value=${1-}
+    fi
+    if [[ -z $value || $value == --* ]]; then
+        echo "ERROR: missing value for $option" >&2
+        exit 2
+    fi
+    case "$option" in
+        --seed) SEED=$value ;;
+        --tag) RUN_TAG=$value ;;
+        --sd-target-share) SD_TARGET_SHARE=$value ;;
+    esac
+    shift
+done
+SEED=${SEED-42}
+[[ $SEED =~ ^[0-9]+$ ]] || { echo "ERROR: invalid training seed '$SEED'" >&2; exit 2; }
 SUFFIX=${RUN_TAG:-}
+[[ $SUFFIX != */* ]] || { echo "ERROR: RUN_TAG must be a directory suffix" >&2; exit 2; }
 CALIB_SUFFIX=${CALIB_TAG:-$SUFFIX}
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 REPO=$(dirname "$HERE")
@@ -84,11 +130,18 @@ if [ "$MODE" = continuous_ema ]; then
     [ -d "$OFFICIAL_DATA" ] || { echo "ERROR: OFFICIAL_DATA is not a directory: $OFFICIAL_DATA" >&2; exit 2; }
     : "${ECSD_PARAPHRASES:?continuous_ema needs the reviewed paraphrase bank in ECSD_PARAPHRASES}"
     [ -f "$ECSD_PARAPHRASES" ] || { echo "ERROR: paraphrase bank missing: $ECSD_PARAPHRASES" >&2; exit 2; }
-    case "${SD_TARGET_SHARE:-0.2}" in
-        0|0.2) ;;
-        *) echo "ERROR: continuous_ema fixes SD_TARGET_SHARE at 0.2, or 0 for the matched control; got '$SD_TARGET_SHARE'" >&2; exit 2 ;;
+    case "${SD_TARGET_SHARE-0.2}" in
+        0|0.0) SD_TARGET_SHARE=0; OBJECTIVE=fm_only ;;
+        0.2|0.20) SD_TARGET_SHARE=0.2; OBJECTIVE=aefd ;;
+        *) echo "ERROR: expected SD_TARGET_SHARE=0 (FM) or 0.2 (SD), got '$SD_TARGET_SHARE'" >&2; exit 2 ;;
     esac
-    export SD_TARGET_SHARE=${SD_TARGET_SHARE:-0.2}
+    OUT="$REPO/runs/$MODE$SUFFIX"
+    if [[ -e "$OUT/args.json" || -e "$OUT/metrics.jsonl" || -e "$OUT/grad_share_step$TASK_WARMUP.json" ||
+          -d "$OUT/final" || -d "$OUT/final_ema" ]]; then
+        echo "ERROR: existing continuous run at $OUT. Choose a fresh --tag or RUN_TAG." >&2
+        exit 2
+    fi
+    echo "continuous_ema objective=$OBJECTIVE sd_target_share=$SD_TARGET_SHARE seed=$SEED out=$OUT" >&2
 fi
 PYTHON=${PYTHON:-python}
 GPUS=${GPUS:-$(nvidia-smi --query-gpu=index --format=csv,noheader 2>/dev/null | wc -l)}
@@ -102,7 +155,8 @@ PORT=${MASTER_PORT:-29531}
 [ -f "$ECSD_NORM_STATS" ] || { echo "ERROR: $ECSD_NORM_STATS is missing" >&2; exit 2; }
 [ -d "$ECSD_PAIRS" ] || { echo "ERROR: $ECSD_PAIRS is missing" >&2; exit 2; }
 
-export ECSD_CACHE=${ECSD_CACHE:-$REPO/runs/.cache}
+# Separate concurrent builds by recipe, calibration arm and resolved tag.
+export ECSD_CACHE=${ECSD_CACHE:-$REPO/runs/.cache/run-$MODE${ARM:+-$ARM}$SUFFIX}
 export PYTHONPATH=$REPO:$REPO/third_party/openpi/src:${PYTHONPATH:-}
 mkdir -p "$ECSD_CACHE"
 
@@ -121,9 +175,16 @@ expert_flags() {
 
 # The caches are per rank (see scripts/rank_cache_env.py) and this directory is where they live.
 launch() {
-    "$PYTHON" -m torch.distributed.run --rdzv-backend c10d \
-        --rdzv-endpoint "127.0.0.1:$PORT" --nproc-per-node "$GPUS" \
-        "$HERE/rank_cache_env.py" "$@"
+    local cmd=("$PYTHON" -m torch.distributed.run --rdzv-backend c10d
+        --rdzv-endpoint "127.0.0.1:$PORT" --nproc-per-node "$GPUS"
+        "$HERE/rank_cache_env.py" "$@")
+    if [[ ${ECSD_CLUSTER_LOG:-0} == 1 ]]; then
+        local log_dir="$REPO/runs/$MODE$SUFFIX"
+        mkdir -p "$log_dir"
+        "${cmd[@]}" 2>&1 | tee "$log_dir/console.log"
+    else
+        "${cmd[@]}"
+    fi
 }
 
 SHAPE=(
@@ -132,7 +193,7 @@ SHAPE=(
     --batch "${BATCH:-64}"
     --accum "${ACCUM:-1}"
     --action-horizon 10
-    --seed "${SEED:-42}"
+    --seed "$SEED"
     --lr "${LR:-1e-5}"
     --min-lr "${MIN_LR:-1e-6}"
     --warmup "${WARMUP:-500}"
@@ -178,7 +239,6 @@ esac
 case "$MODE" in
     calibrate)
         # 50 steps, no optimiser step and no EMA movement; writes runs/calib_<arm>/grad_share.json
-        ARM=${2:?which gradients: aefd | direct_vel}
         read -ra EXPERT <<< "$(expert_flags "$ARM")"
         launch --init "$ECSD_INIT" "${SHAPE[@]}" "${PARAPHRASE_ARGS[@]}" "${EXPERT[@]}" \
             --out "$REPO/runs/calib_$ARM$SUFFIX" --calibrate-grad-share "${CALIBRATE_STEPS:-50}" "${STATE_ARGS[@]}"
@@ -198,7 +258,7 @@ case "$MODE" in
             1 | true | True) CONTINUOUS_ARGS+=(--profile) ;;
         esac
         launch --init "$ECSD_INIT" "${SHAPE[@]}" "${PARAPHRASE_ARGS[@]}" --no-freeze-expert \
-            --out "$REPO/runs/$MODE$SUFFIX" --steps "${STEPS:-30000}" "${STATE_ARGS[@]}" \
+            --out "$OUT" --steps "${STEPS:-30000}" "${STATE_ARGS[@]}" \
             --aefd-weight 0 "${CONTINUOUS_ARGS[@]+"${CONTINUOUS_ARGS[@]}"}"
         ;;
     aefd | frozen_fm | direct_vel | full_fm)
