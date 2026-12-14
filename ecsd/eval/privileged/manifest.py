@@ -16,6 +16,13 @@ SIZES = {"camera": 4, "sensor": 2}
 TRACKS = {"Camera Viewpoints": "camera", "Sensor Noise": "sensor"}
 NOISE_TYPES = ("motion", "gaussian", "zoom", "fog", "glass")
 NOMINAL = "0_0_100_0_0"
+TEXT_STUDIES = ("language", "layout")
+
+
+def registry_files(phase):
+    if phase in TEXT_STUDIES:
+        return f"{phase}.csv", f"{phase}_catalog.json"
+    return "manifest.csv", "catalog.json"
 
 
 def seed_for(seed: int, identifier: str, stream: str, index: int = 0) -> int:

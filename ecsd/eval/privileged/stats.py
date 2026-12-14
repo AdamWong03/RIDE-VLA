@@ -9,7 +9,7 @@ from pathlib import Path
 
 import numpy as np
 
-from ecsd.eval.privileged.manifest import SEED, read, write_csv
+from ecsd.eval.privileged.manifest import SEED, TEXT_STUDIES, read, registry_files, write_csv
 
 REPS = 20000
 POPULATION = 10030
@@ -135,6 +135,8 @@ def comparisons(arms):
         ("fm30_text", "fm30_both"),
         ("fm30_p", "fm30_both"),
         ("fm30_p", "fm30_redraw"),
+        ("fm30_redraw", "fm30_redraw_c"),
+        ("fm30_c", "fm30_redraw_c"),
     ):
         if left in arms and right in arms:
             yield left, right
@@ -145,7 +147,8 @@ def comparisons(arms):
 
 def e1(rows, arms):
     rates, paired = [], []
-    for track in ("camera", "sensor", "combined"):
+    tracks = sorted({r["track"] for r in rows})
+    for track in [*tracks, "combined"] if len(tracks) > 1 else tracks:
         block = [r for r in rows if track == "combined" or r["track"] == track]
         if not block:
             continue
@@ -196,14 +199,72 @@ def records(manifest, outcomes):
     return allrows, arms
 
 
+def e2(paths):
+    """Describe the selected sample separately for failures and matched successful controls."""
+    arms = None
+    rows = []
+    for path in paths:
+        block = load_csv(path)
+        keys = [k for k in block[0] if k + "_steps" in block[0]]
+        arms = keys if arms is None else [k for k in arms if k in keys]
+        rows.extend(block)
+    if len({(r["uid"], r["seed"], r["branch"]) for r in rows}) != len(rows):
+        raise ValueError("Repeated branch")
+    if not arms or "fm30_p" not in arms or any(r["fm30_p"] != r["original_success"] for r in rows):
+        raise ValueError("Control continuation did not reproduce its source")
+    rates, paired = [], []
+    extra = [
+        ("fm30_p", "fm30_one"),
+        ("fm30_one", "fm30_c"),
+        ("fm30_redraw", "fm30_c"),
+        ("fm30_redraw", "fm30_one"),
+        ("fm30_redraw", "released_c"),
+        ("fm30_redraw", "released_p"),
+    ]
+    for track in ("camera", "sensor", "combined"):
+        for original in ("0", "1"):
+            sample = [
+                r for r in rows if r["original_success"] == original and (track == "combined" or r["track"] == track)
+            ]
+            if not sample:
+                continue
+            header = {
+                "track": track,
+                "original_success": int(original),
+                "episodes": len({(r["seed"], r["uid"]) for r in sample}),
+            }
+            design = Clusters(sample, population=False)
+            data = {key: np.array([int(r[key]) for r in sample]) for key in arms}
+            for arm, x in data.items():
+                elapsed = np.array([int(r[arm + "_steps"]) - int(r["branch"]) * 5 for r in sample]) * 0.05
+                rates.append(
+                    {
+                        **header,
+                        "arm": arm,
+                        **design.rate(x),
+                        "median_success_s": np.median(elapsed[x == 1]) if x.any() else None,
+                        "mean_capped_s": elapsed.mean(),
+                    }
+                )
+            for a, b in [*comparisons(arms), *extra]:
+                if a in arms and b in arms:
+                    paired.append({**header, "baseline": a, "intervention": b, **design.pair(data[a], data[b])})
+    return rounded(rates), rounded(paired)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--docs", type=Path, required=True)
     parser.add_argument("--label", default="e1")
+    parser.add_argument("--branches", action="store_true")
+    parser.add_argument("--study", default="e1", choices=("e1", *TEXT_STUDIES))
     parser.add_argument("outcomes", nargs="+", type=Path)
     args = parser.parse_args()
-    rows, arms = records(read(args.docs / "manifest.csv"), args.outcomes)
-    rates, paired = e1(rows, arms)
+    if args.branches:
+        rates, paired = e2(args.outcomes)
+    else:
+        rows, arms = records(read(args.docs / registry_files(args.study)[0]), args.outcomes)
+        rates, paired = e1(rows, arms)
     write_csv(args.docs / f"{args.label}_rates.csv", rates)
     write_csv(args.docs / f"{args.label}_paired.csv", paired)
 

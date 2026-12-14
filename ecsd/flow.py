@@ -221,7 +221,13 @@ def denoise_step(model: PI0Pytorch, prefix_pad_masks, past_key_values, x_t: torc
     action_dtype = model.action_in_proj.weight.dtype
     suffix_embs, suffix_pad_masks, suffix_att_masks, adarms_cond = model.embed_suffix(
         None, x_t.to(dtype=action_dtype), timestep.to(dtype=action_dtype))
+    return decode_suffix(model, prefix_pad_masks, past_key_values, suffix_embs,
+                         suffix_pad_masks, suffix_att_masks, adarms_cond)
 
+
+def decode_suffix(model: PI0Pytorch, prefix_pad_masks, past_key_values, suffix_embs,
+                  suffix_pad_masks, suffix_att_masks, adarms_cond):
+    """Decode one embedded action chunk, with the sampler's exact masks and positions."""
     suffix_len = suffix_pad_masks.shape[1]
     batch_size = prefix_pad_masks.shape[0]
     prefix_len = prefix_pad_masks.shape[1]
@@ -244,16 +250,8 @@ def denoise_step(model: PI0Pytorch, prefix_pad_masks, past_key_values, x_t: torc
 
 
 @torch.inference_mode()
-def sample_with_path(model: PI0Pytorch, observation, noise: torch.Tensor, num_steps: int = 10):
-    """openpi's ``sample_actions`` (Euler, t: 1 -> 0), also returning the visited flow states.
-
-    Returns ``(x_0, path, times)``: the chunk ``(B, H, A)``, ``path[k]`` = x at ``times[k]``
-    before the k-th Euler step ``(K, B, H, A)``, and ``times`` ``(K,)``.
-    """
-    device = noise.device
-    bsize = noise.shape[0]
-    images, img_masks, lang_tokens, lang_masks, _ = preprocess(model, observation, trim_masked=True)
-    prefix_embs, prefix_pad_masks, prefix_att_masks = model.embed_prefix(images, img_masks, lang_tokens, lang_masks)
+def prefix_cache(model: PI0Pytorch, prefix_embs, prefix_pad_masks, prefix_att_masks):
+    """Build the sampler's prefix KV cache for reuse at arbitrary inference flow states."""
     prefix_att_2d_masks = make_att_2d_masks(prefix_pad_masks, prefix_att_masks)
     prefix_position_ids = torch.cumsum(prefix_pad_masks, dim=1) - 1
     prefix_att_2d_masks_4d = model._prepare_attention_masks_4d(prefix_att_2d_masks)
@@ -268,6 +266,21 @@ def sample_with_path(model: PI0Pytorch, observation, noise: torch.Tensor, num_st
         inputs_embeds=[prefix_embs, None],
         use_cache=True,
     )
+    return past_key_values
+
+
+@torch.inference_mode()
+def sample_with_path(model: PI0Pytorch, observation, noise: torch.Tensor, num_steps: int = 10):
+    """openpi's ``sample_actions`` (Euler, t: 1 -> 0), also returning the visited flow states.
+
+    Returns ``(x_0, path, times)``: the chunk ``(B, H, A)``, ``path[k]`` = x at ``times[k]``
+    before the k-th Euler step ``(K, B, H, A)``, and ``times`` ``(K,)``.
+    """
+    device = noise.device
+    bsize = noise.shape[0]
+    images, img_masks, lang_tokens, lang_masks, _ = preprocess(model, observation, trim_masked=True)
+    prefix_embs, prefix_pad_masks, prefix_att_masks = model.embed_prefix(images, img_masks, lang_tokens, lang_masks)
+    past_key_values = prefix_cache(model, prefix_embs, prefix_pad_masks, prefix_att_masks)
 
     dt = torch.tensor(-1.0 / num_steps, dtype=torch.float32, device=device)
     x_t = noise

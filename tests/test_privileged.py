@@ -12,9 +12,13 @@ import pytest
 
 from ecsd.eval.privileged.branches import indices, select
 from ecsd.eval.privileged.manifest import SEED, describe, grouped_draw, read, seed_for, write_csv
+from ecsd.eval.privileged.movement import project
+from ecsd.eval.privileged.objects import PARK, classify, exchange, relocate_item, rows_for
 from ecsd.eval.privileged.observe import render_nominal
-from ecsd.eval.privileged.rollout import prompt_for, verify
-from ecsd.eval.privileged.stats import Clusters, records
+from ecsd.eval.privileged.rollout import intervention, prompt_for, verify
+from ecsd.eval.privileged.signals import distribution, metrics, sign_gap
+from ecsd.eval.privileged.stats import Clusters, e2, records
+from ecsd.eval.privileged.support import all_positions
 
 DOCS = Path(__file__).resolve().parents[1] / "docs/experiments/2026-12-15-privileged"
 
@@ -146,3 +150,161 @@ def test_missing_or_duplicated_runs_cannot_enter_pairs(tmp_path):
     assert records(manifest, [path])[1] == ["fm30_p"]
     with pytest.raises(ValueError, match="Repeated"):
         records(manifest, [path, path])
+
+
+def test_controlled_fields_are_evaluated_at_the_perturbed_coordinates():
+    # A clean field with varying state response can go in the opposite direction off the reference path.
+    p = np.zeros((10, 10, 32))
+    c = np.zeros_like(p)
+    c[:, :5, :6] = 2
+    on_p = c.copy()
+    on_p[:, :5, :6] = -1
+    samples = np.zeros((3, 10, 7))
+    data = {
+        "vp": p,
+        "vc": c,
+        "vc_on_p": on_p,
+        "xp": p[0],
+        "xc": -c[0],
+        "draw_p": samples,
+        "draw_c": samples,
+        "cmd_p": samples,
+        "cmd_c": samples,
+        "times": np.arange(10, 0, -1) / 10,
+    }
+    curve, summary = metrics(data)
+    assert len(curve) == 10
+    assert curve[0]["front_motion"] == 1
+    assert curve[-1]["back_motion"] == 0
+    assert summary[0]["direct_dot_endpoint"] == -2
+    assert summary[0]["path_response_mse"] == 9
+    data["xc"] = c[0]
+    with pytest.raises(ValueError, match="Euler"):
+        metrics(data)
+
+
+def test_noise_coupling_can_change_every_sign_without_changing_the_marginal():
+    x = np.array([[1.0, -1.0], [-1.0, 1.0]])
+    result = sign_gap(x, -x)
+    assert result["flip"] == 1
+    assert result["close_gap"] == 0
+    constant = distribution(x, x + 2.0)
+    assert constant["mean_shift_sq"] == 4.0
+    assert constant["paired_var"] == 0.0
+    assert constant["redraw_mse"] == 4.0
+    draw = distribution(x, -x)
+    assert draw["mean_shift_sq"] + draw["paired_var"] == draw["paired_mse"]
+    # A finite-sample unbiased estimate can be negative. Clipping it would introduce bias.
+    assert draw["mean_shift_sq"] < 0
+
+
+def test_repeated_branches_do_not_inflate_task_or_episode_count(tmp_path):
+    path = tmp_path / "e2.csv"
+    rows = [
+        {
+            "suite": "s",
+            "task": "a",
+            "uid": "1",
+            "seed": 2,
+            "branch": j,
+            "track": "camera",
+            "original_success": 0,
+            "fm30_p": 0,
+            "fm30_c": int(j == 2),
+            "fm30_p_steps": 220,
+            "fm30_c_steps": 220,
+        }
+        for j in (1, 2)
+    ]
+    write_csv(path, rows)
+    rates, pairs = e2([path])
+    assert rates[0]["episodes"] == pairs[0]["tasks"] == 1
+    assert pairs[0]["n"] == 2
+    assert pairs[0]["rescue_pct"] == 50
+    rows[1]["fm30_p"] = 1
+    write_csv(path, rows)
+    with pytest.raises(ValueError, match="Control"):
+        e2([path])
+
+
+def test_goals_are_balanced_over_the_same_physical_scene():
+    rows = rows_for(DOCS)
+    assert len(rows) == 60
+    assert len({r["uid"] for r in rows}) == len({r["task_id"] for r in rows}) == 60
+    assert len({frozenset(r["items"].split("|")) for r in rows}) == 10
+    assert sum(r["requested"] == r["default"] for r in rows) == 10
+    assert set(Counter(r["requested"] for r in rows).values()) == {6}
+    for scene in {r["scene"] for r in rows}:
+        group = [r for r in rows if r["scene"] == scene]
+        assert len({r["source"] for r in group}) == 1
+        assert {r["requested"] for r in group} == set(group[0]["items"].split("|"))
+
+
+def test_fresh_action_continuations_stay_matched_after_an_identical_prefix():
+    for j in (12, 13):
+        key = seed_for(SEED, "a", "action", j)
+        fresh = seed_for(SEED + 1, "a", "action", j)
+        assert key != fresh
+        assert intervention("p", j, 12, SEED, "a") == (False, key)
+        assert intervention("c", j, 12, SEED, "a") == (True, key)
+        assert intervention("one", j, 12, SEED, "a") == (j == 12, key)
+        assert intervention("redraw", j, 12, SEED, "a") == (False, fresh)
+        assert intervention("redraw_c", j, 12, SEED, "a") == (True, fresh)
+
+
+def test_only_a_non_target_distractor_changes_its_xy():
+    state = np.zeros(110)
+    for slot, lo in [(0, 10), (1, 24)]:
+        placed = relocate_item(state, slot)
+        np.testing.assert_array_equal(np.flatnonzero(placed != state), [lo, lo + 1])
+        np.testing.assert_array_equal(placed[lo : lo + 2], PARK)
+        with pytest.raises(ValueError, match="clearance"):
+            relocate_item(placed, 1 - slot)
+        rows = rows_for(DOCS, relocate=slot)
+        assert len(rows) == 40
+        assert {r["relocate"] for r in rows} == {slot}
+        assert all(r["requested"] not in r["items"].split("|")[:2] for r in rows)
+    with pytest.raises(ValueError, match="Only relocate"):
+        rows_for(DOCS, relocate=0, swapped=True)
+
+
+def test_contact_and_lift_do_not_credit_a_deposit():
+    flags = np.array([[0, 0], [1, 0], [0, 3], [0, 3]])
+    xyz = np.zeros((4, 2, 3))
+    xyz[2, 1, 2] = 0.04
+    inside = np.zeros_like(flags, dtype=bool)
+    events = classify(["a", "b"], flags, xyz, inside)
+    assert events["contact"] == "a"
+    assert events["bilateral"] == events["lift"] == "b"
+    assert events["lift_step"] == 2
+    assert events["deposit"] == "none"
+    inside[3] = True
+    assert classify(["a", "b"], flags, xyz, inside)["deposit"] == "tie"
+
+
+def test_swapping_positions_is_an_involution_and_does_not_change_other_state():
+    state = np.zeros(110)
+    state[10:59] = np.arange(49)
+    state[10:59].reshape(7, 7)[:, 3:] = [1, 0, 0, 0]
+    first = exchange(state)
+    np.testing.assert_array_equal(np.flatnonzero(first != state), [10, 11, 24, 25])
+    np.testing.assert_array_equal(exchange(first), state)
+    xy = all_positions(state)
+    moved = all_positions(first)
+    axis = xy[0] - xy[2]
+    assert project(xy[0], xy[2], axis) == 1
+    assert project(moved[0], moved[2], axis) == -1
+    state[60] = 0.04
+    with pytest.raises(ValueError, match="stationary"):
+        exchange(state)
+
+
+def test_language_and_layout_manifests_are_separate_from_the_primary_draw():
+    sets = [read(DOCS / name) for name in ("manifest.csv", "language.csv", "layout.csv")]
+    assert len({r["uid"] for rows in sets for r in rows}) == sum(map(len, sets))
+    language = [r for r in sets[1] if r["split"] == "primary"]
+    assert len(language) == 320
+    assert {r["bank_match"] for r in language} == {"0"}
+    assert sum(r["population"] / r["sample"] for r in language) == 1537
+    assert Counter(r["subtype"] for r in sets[2]) == {"layout_add": 208, "layout_level": 195}
+    assert all(prompt_for("different", r, "c") == r["canonical"] for r in language)

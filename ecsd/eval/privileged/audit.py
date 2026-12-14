@@ -34,7 +34,7 @@ def validate(row, outcome, trace):
         "step": np.arange(start * 5, steps, 5),
         "action_seed": [seed_for(seed, uid, "action", j) for j in js],
         "sensor_seed": [seed_for(seed, uid, "sensor", j) for j in js],
-        "used_seed": [seed_for(seed + int(outcome["view"] == "redraw"), uid, "action", j) for j in js],
+        "used_seed": [seed_for(seed + int(outcome["view"].startswith("redraw")), uid, "action", j) for j in js],
         "success": outcome["success"],
         "robot": trace["measured"][start * 5 : steps : 5],
     }
@@ -64,13 +64,13 @@ def compare(a: dict, b: dict):
     return [k for k, v in a.items() if not np.array_equal(v, b[k])]
 
 
-def pilot(root: Path, docs: Path):
+def pilot(root: Path, docs: Path, *, graph: bool = False):
     rows = read(docs / "manifest.csv")
     for i in PILOT:
         row = rows[i]
         outcomes = []
         traces = []
-        for phase in ("pilot_a", "pilot_b"):
+        for phase in ("pilot_a", "pilot_graph" if graph else "pilot_b"):
             dest = directory(root, phase, "primary", SEED, "fm30", "p")
             output = json.loads(result_file(dest, row, None).read_text())
             del output["seconds"]
@@ -93,8 +93,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, required=True)
     parser.add_argument("--docs", type=Path, required=True)
+    parser.add_argument("--graph", action="store_true")
     args = parser.parse_args()
-    pilot(args.root, args.docs)
+    pilot(args.root, args.docs, graph=args.graph)
 
 
 if __name__ == "__main__":

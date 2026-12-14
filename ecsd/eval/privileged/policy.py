@@ -22,7 +22,7 @@ WIDTH = 4
 
 
 class Frozen:
-    def __init__(self, name: str, lock_path: Path, pins: Path):
+    def __init__(self, name: str, lock_path: Path, pins: Path, *, graph: bool = False):
         torch.set_grad_enabled(False)
         torch.set_num_threads(1)
         self.device = torch.device("cuda:0")
@@ -47,7 +47,8 @@ class Frozen:
             raise RuntimeError("Expected a frozen model")
         self.stats = load_norm_stats(checkpoint_stats(ckpt))
         self.inputs = Inputs(norm_stats=self.stats, action_dim=32, max_token_len=200, discrete_state=False)
-        self.check_batch()
+        self.sampler = None
+        self.check_batch(graph)
         print("ready", name, round(time.monotonic() - start, 2), "s", flush=True)
 
     def noise(self, seeds):
@@ -74,11 +75,15 @@ class Frozen:
         if len(queries) > WIDTH:
             return np.concatenate([self(queries[i : i + WIDTH]) for i in range(0, len(queries), WIDTH)])
         obs, noise = self.inputs_for(queries + [queries[0]] * (WIDTH - len(queries)))
-        prediction, _, _ = sample_with_path(self.model, obs, noise, num_steps=10)
+        if self.sampler is None:
+            prediction, _, _ = sample_with_path(self.model, obs, noise, num_steps=10)
+        else:
+            prediction = self.sampler(obs, noise)
         x = prediction[: len(queries), :, :7].cpu().numpy()
         return np.concatenate((x, unnormalize_actions(x, self.stats)), axis=-1)
 
-    def check_batch(self):
+    @torch.inference_mode()
+    def check_batch(self, graph):
         rng = np.random.default_rng(42)
         queries = [
             (
@@ -90,6 +95,14 @@ class Frozen:
             for i in range(WIDTH)
         ]
         x = self(queries)
+        if graph:
+            from ecsd.eval.privileged.graph import Sampler
+
+            obs, noise = self.inputs_for(queries)
+            reference, _, times = sample_with_path(self.model, obs, noise, num_steps=10)
+            self.sampler = Sampler(self.model, obs, noise, times)
+            if not torch.equal(reference, self.sampler(obs, noise)):
+                raise RuntimeError("CUDA graph changed the reference output")
         if (
             x.shape != (WIDTH, 10, 14)
             or not np.isfinite(x).all()

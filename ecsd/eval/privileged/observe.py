@@ -14,7 +14,7 @@ from pathlib import Path
 import numpy as np
 
 from ecsd.eval import actors, libero_env
-from ecsd.eval.privileged.manifest import seed_for
+from ecsd.eval.privileged.manifest import TEXT_STUDIES, seed_for
 from ecsd.eval.privileged.sensors import sensor
 from ecsd.eval.privileged.setup import camera, digest, open_scene
 
@@ -172,6 +172,8 @@ class Pair:
         if self.row["track"] == "sensor":
             clean = live
             noisy = sensor(live, self.row["noise"], sensor_seed)
+        elif self.row["track"] in TEXT_STUDIES:
+            noisy = clean = live
         else:
             noisy = live
             clean = self.saved["clean"]

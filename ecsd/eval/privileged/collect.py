@@ -10,7 +10,7 @@ from pathlib import Path
 import numpy as np
 
 from ecsd.eval.privileged.audit import validate
-from ecsd.eval.privileged.manifest import SEED, read, seed_for, write_csv
+from ecsd.eval.privileged.manifest import SEED, TEXT_STUDIES, read, registry_files, seed_for, write_csv
 from ecsd.eval.privileged.rollout import prompt_for, raw_file, result_file
 from ecsd.eval.privileged.run import directory
 from ecsd.eval.privileged.stats import load_csv, rounded
@@ -94,11 +94,12 @@ def pose(row, cam, ref):
 
 
 def collect(args):
-    manifest = read(args.docs / "manifest.csv")
+    manifest_name, registry = registry_files(args.study)
+    manifest = read(args.docs / manifest_name)
     chosen = {r["uid"]: r for r in manifest if r["split"] == args.split}
-    meta = json.loads((args.root / "catalog.json").read_text())
+    meta = json.loads((args.root / registry).read_text())
     tasks = load_csv(args.branches) if args.branches else [{"uid": uid} for uid in chosen]
-    phase = "e2" if args.branches else "e1"
+    phase = "e2" if args.branches else args.study
     arms = args.arms
     if len(arms) != len(set(arms)):
         raise ValueError("Duplicated arms")
@@ -112,7 +113,7 @@ def collect(args):
         branch = int(t["branch"]) if args.branches else None
         result = {"split": args.split, "seed": args.seed, **t}
         ref = None
-        home = directory(args.root, "e1", args.split, args.seed, "fm30", "p")
+        home = directory(args.root, args.study, args.split, args.seed, "fm30", "p")
         with np.load(raw_file(home, row, None)) as data:
             base = dict(data)
         if args.branches and bool(base["success"]) != bool(int(t["original_success"])):
@@ -172,7 +173,7 @@ def collect(args):
             checked["episodes"] += 1
             checked["steps_including_replay"] += out["steps"]
             checked["elapsed_worker_s"] += out["seconds"]
-            checked["sensor_frames" if row["track"] == "sensor" else "camera_frames"] += out["replans"]
+            checked[row["track"] + "_frames"] += out["replans"]
             checked["same_pixels"] += int((trace["perturbed"] == trace["clean"]).sum())
             logs.append(events(row, arm, out, trace, base))
             result[arm] = int(out["success"])
@@ -198,6 +199,7 @@ def main():
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--arms", nargs="+", required=True)
     parser.add_argument("--branches", type=Path)
+    parser.add_argument("--study", default="e1", choices=("e1", *TEXT_STUDIES))
     parser.add_argument("--cameras", type=Path)
     collect(parser.parse_args())
 

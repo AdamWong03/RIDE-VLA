@@ -9,7 +9,7 @@ from pathlib import Path
 import numpy as np
 
 from ecsd.eval import cluster, libero_env, workqueue
-from ecsd.eval.privileged.manifest import seed_for
+from ecsd.eval.privileged.manifest import TEXT_STUDIES, seed_for
 from ecsd.eval.privileged.observe import episode, state_keys
 
 
@@ -28,6 +28,8 @@ def result_file(dest: Path, row: dict, branch: int | None) -> Path:
 
 def prompt_for(prompt: str, row: dict, view: str) -> str:
     """Only the additional 2x2 experiment drops the exact machine-generated suffix."""
+    if row.get("track") in TEXT_STUDIES:
+        return row["canonical"] if view in {"c", "redraw_c"} else prompt
     if view not in {"text", "both"}:
         return prompt
     suffix = " view " + row["view"].replace("_", " ") + " initstate 0"
@@ -36,6 +38,13 @@ def prompt_for(prompt: str, row: dict, view: str) -> str:
     if not prompt.endswith(suffix) or prompt == suffix:
         raise ValueError(f"Unexpected descriptor in {prompt}")
     return prompt.removesuffix(suffix)
+
+
+def intervention(view, j, branch, seed, uid):
+    """Select the observation and action stream independently at an absolute replan index."""
+    clean = view in {"c", "both", "redraw_c"} or (view == "one" and j == branch)
+    draw = seed + int(view in {"redraw", "redraw_c"})
+    return clean, seed_for(draw, uid, "action", j)
 
 
 def save(dest: Path, row: dict, branch: int | None, outcome: dict, trace: dict) -> None:
@@ -142,10 +151,7 @@ def run_one(
                         if not np.array_equal(values, original[key][: len(values)]):
                             raise RuntimeError(f"Prefix {key} diverged at {uid} j={j}")
                     extra.update(branch_p=p, branch_c=c)
-            clean = view in {"c", "both"} or (view == "one" and j == branch)
-            key = info["action_seed"]
-            if view == "redraw":
-                key = seed_for(seed + 1, uid, "action", j)
+            clean, key = intervention(view, j, branch, seed, uid)
             norm, actions = query(sock, c if clean else p, info["robot"], prompt, key)
             info.update(normalized=norm, actions=actions, used_seed=key)
             records.append(info)

@@ -1,0 +1,169 @@
+# Reproducing the frozen diagnostics
+
+The original server-side working directory is `runs/privileged_20261215/` under the repository, outside version control. Logs, full per-query states, controller and RGB hashes, normalized predictions, commands, simulator times, measured robot states, contact flags, noise keys and terminal records stay there. A new run should use a fresh output directory. The result JSON appears only after the raw NumPy archive has been written. Restart a given command with the same settings to finish missing units. Do not mix checkouts, input contracts or instrumentation in one output directory.
+
+## Environment
+
+The original evaluation implementation is based on `a76410a`. The sample, pins and first version of the runner are in `951f1a2`. OpenPI is at `215abfb217dbac7d5f1273282331b9b1866c0479`. We used Python 3.11.15, PyTorch 2.7.1, NumPy 1.26.4, MuJoCo 2.3.7, robosuite 1.4.0, Transformers 4.53.2, scikit-image 0.26.0, Numba 0.61.2, OpenCV 4.11.0.86, Wand 0.7.2 and Pillow 11.2.1. Each local RTX A6000 served one replica per run, with CPU simulation workers and EGL. The two GPUs and all workers shared a 60 GiB host-memory limit.
+
+The local LIBERO-Plus working tree at `4976dc30028e805ff8094b55501d532c48fec182` includes two pre-existing compatibility edits. The registry passes `weights_only=False` when loading the trusted benchmark state files. The environment converts its BDDL path to a string before parsing the descriptor. Neither checkout was edited in this study.
+
+| Local file under LIBERO-Plus | SHA-256 |
+|---|---|
+| `libero/libero/benchmark/task_classification.json` | `faa87cce3e3ba434da01df7c77523a391b5f2912e4774330b0aa1be5f6a999e6` |
+| `libero/libero/benchmark/__init__.py` | `9b9d6632a559b8b46be301f3fb7a9b0e545e4cef2aeb7c8ff90842c0217f6493` |
+| `libero/libero/envs/env_wrapper.py` | `adc9bf653ca38e06ad3e896884c2d52e115eddab501ae6ad8c54cb5c90ec9bed` |
+
+[Weights and contracts](weights.json) pin the seven model files and the common action normalization. `VLA_RUNS` should contain the original directories `continuous_ema_k4_fm_s42` and `continuous_ema_continuous_ema`. The checkpoint and registry data are local assets. No model updates are needed. The commands below run from the repository root with the repository's OpenPI virtual environment and local tokenizer assets.
+
+```bash
+set -e
+set -a
+source .env
+set +a
+source third_party/openpi/.venv/bin/activate
+export PLUS="$(realpath ../LIBERO-plus)"
+export R="$PWD/runs/privileged_reproduction"
+export J="$PWD/docs/experiments/2026-12-15-privileged"
+export VLA_RUNS="$PWD/runs"
+export VLA_RELEASED=/nfs/ofs-llm-ssd/models/openpi/pi05_libero_jax2pt
+export PYTHONPATH="$PWD:$PLUS:$PWD/third_party/openpi/src" PYTHONHASHSEED=0
+export PYTHONUNBUFFERED=1 JAX_PLATFORMS=cpu XLA_PYTHON_CLIENT_PREALLOCATE=false
+export HF_HUB_OFFLINE=1 HF_DATASETS_OFFLINE=1 TOKENIZERS_PARALLELISM=false
+export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+export NUMBA_NUM_THREADS=1 MAGICK_THREAD_LIMIT=1 NUMEXPR_NUM_THREADS=1
+export MUJOCO_GL=egl PYOPENGL_PLATFORM=egl LIBERO_CONFIG_PATH="$R/config/libero_plus"
+mkdir -p "$R/logs"
+python - <<'PY'
+import os
+from types import SimpleNamespace
+from ecsd.eval.cluster import phase_env
+phase_env(SimpleNamespace(out=os.environ["R"], libero_plus=os.environ["PLUS"]), "libero_plus")
+PY
+python -m ecsd.eval.privileged.manifest "$PLUS" "$R/manifest.csv"
+cmp "$R/manifest.csv" "$J/manifest.csv"
+python -m ecsd.eval.privileged.weights "$R/weights.json"
+python - <<'PY'
+import os, json
+from pathlib import Path
+def hashes(d):
+    return {k: (v['sha256'], v['stats_sha256']) for k, v in
+            json.loads((Path(os.environ[d])/'weights.json').read_text()).items()}
+assert hashes('R') == hashes('J')
+PY
+python -m ecsd.eval.privileged.setup registry --root "$R" --manifest "$J/manifest.csv"
+python -m ecsd.eval.privileged.setup camera --root "$R" --manifest "$J/manifest.csv"
+python -m ecsd.eval.privileged.sensors
+python -m ecsd.eval.privileged.check --root "$R" --manifest "$J/manifest.csv"
+```
+
+The calibration and check commands also support `--rank i --parts n` across processes. The nominal simulator supplies only the fixed camera parameters and a validation image. During evaluation both images are taken in the *same* simulator's observation callback. At the end of the control step the camera's RGB is already 2 ms old. A fresh render then does not reproduce the original input. The callback restores the derived camera pose before the wrist sensor runs, checks live RGB after the swap, and checks physics, control and random streams. The sensor path applies the original perturbation to the raw image under an isolated key. The glass implementation preserves the benchmark's aliasing behavior.
+
+## Episodes
+
+```bash
+function evaluate_frozen() {
+    local gpu="$1" model="$2"
+    shift 2
+    python -m ecsd.eval.privileged.run --gpu "$gpu" --model "$model" --root "$R" --docs "$J" "$@"
+}
+evaluate_frozen 0 fm30 --phase pilot_a
+evaluate_frozen 1 fm30 --phase pilot_b
+evaluate_frozen 1 fm30 --phase pilot_graph --graph
+python -m ecsd.eval.privileged.audit --root "$R" --docs "$J"
+python -m ecsd.eval.privileged.audit --root "$R" --docs "$J" --graph
+evaluate_frozen 0 fm30 --views p c
+evaluate_frozen 1 fm20 --views p c
+for name in sd20 sd30 fm10 sd10 released
+do
+    evaluate_frozen 0 "$name" --views p c --workers 8 --graph
+done
+evaluate_frozen 1 fm30 --views text both --workers 8 --graph
+```
+
+These commands are shown serially. Separate models may run concurrently on different GPUs. The experiment uses a four-row policy batch with repeated padding. Every load checks reversal and padding. `--graph` optionally replays a fixed-shape CUDA graph, with the ten original time embeddings and masks computed by pi0.5. The initial noise, projected actions, vision and token embeddings are dynamic. Graph output must match the reference sampler exactly. The 10-step Euler grid, 10-action prediction and 5-action execution stay the same. No graph is needed to reproduce the method.
+
+The E1 `p` and `c` conditions preserve benchmark text. Only the optional `text` (original image) and `both` (nominal image) remove the exact generated suffix. The optional `--split reserve` and `--seed 20261216` select separate evaluation blocks. The command `--views redraw redraw_c` compares original and cleaned inputs with just the action stream moved to the next evaluation seed. It preserves the initial state and sensor keys.
+
+```bash
+python -m ecsd.eval.privileged.branches --root "$R" --docs "$J" --out "$R/branches.csv"
+for name in fm30 released
+do
+    views=(p c)
+    if [[ "$name" == fm30 ]]
+    then
+        views+=(one redraw redraw_c)
+    fi
+    evaluate_frozen 0 "$name" --phase e2 --branches "$R/branches.csv" --views "${views[@]}" --workers 8 --graph
+done
+```
+
+Replay starts from reset with the original commands. Every prior query must reproduce the physical and controller fingerprints, state, RNG, hashes of both views, wrist, robot measurements and absolute clock. Each FM30 perturbed control additionally checks all subsequent actions, contacts, terminal state and completion. Branching never resets the horizon or the replan counter. In the `one` condition only the initial query of the continuation sees the nominal view, for all ten Euler updates.
+
+## Tables and recomputation
+
+Use `collect` on the server to verify every recorded trace and export a complete block. Name the columns for every intended arm explicitly. The example below uses the original eight-arm matrix.
+
+```bash
+python -m ecsd.eval.privileged.collect --root "$R" --docs "$J" --out "$R/primary.csv" \
+    --cameras "$R/cameras.csv" --arms fm10_p sd10_p fm20_p sd20_p fm30_p sd30_p fm20_c fm30_c
+python -m ecsd.eval.privileged.collect --root "$R" --docs "$J" --out "$R/e2.csv" \
+    --branches "$R/branches.csv" --arms fm30_p fm30_c fm30_one fm30_redraw fm30_redraw_c released_p released_c
+for name in fm30 released
+do
+    CUDA_VISIBLE_DEVICES=0 python -m ecsd.eval.privileged.fields --root "$R" --docs "$J" \
+        --model "$name" --branches "$R/branches.csv" --draws 32
+done
+python -m ecsd.eval.privileged.signals --root "$R" --results "$R/e2.csv" --models fm30 released
+```
+
+The `stats` command works with exported outcomes and NumPy alone. It accepts multiple E1 blocks, checks for missing IDs or duplicate evaluations, and uses the intersection of arms. E1 weights every row by the number of population IDs divided by the number of observations in its suite × task × track cell. Each of 20,000 bootstrap resamples redraws tasks within suite and keeps their variants and repeats together. E2 uses unweighted, pooled task clusters on the selected outcomes separately. A missing conditioning denominator is left blank. Conditional intervals omit resamples with zero denominator. Few discordant tasks can make these intervals unstable or degenerate.
+
+```bash
+python -m ecsd.eval.privileged.stats --docs "$J" --label e1 "$J/e1.csv"
+python -m ecsd.eval.privileged.stats --docs "$J" --label e2 --branches "$J/e2.csv"
+```
+
+The goal intervention has its own manifest. The nominal simulator is created from each scene's BDDL, using that task's unmodified recorded state. The original task predicate is evaluated as usual and checked against the all-item monitor on every step. A script can regenerate the inventory into the output directory by copying the fixed manifest there first.
+
+```bash
+python -m ecsd.eval.privileged.objects --docs "$R" --root "$R" --plain ../LIBERO --plus "$PLUS"
+cmp "$R/objects.csv" "$J/objects.csv"
+for name in fm30 sd30 released
+do
+    evaluate_frozen 0 "$name" --phase object_matrix --workers 8 --graph
+done
+```
+
+The additional physical comparisons use the original demonstrations under `$DATASET/hdf5/libero_object_no_noops` and the paired-cache manifest. The local plain LIBERO checkout was `8f1084e3132a39270c3a13ebe37270a43ece2a01`. For each HDF5 trajectory read the first recorded state. The paired subset is the complement of the explicitly unmatched demos in the manifest. Verify the count against the number of recorded pairs. The per-task target regions are read directly from BDDL. No images or new training pairs are built.
+
+```bash
+export DATASET=/nfs/ofs-llm-ssd/user/shengrenren_i/data/libero/libero
+python -m ecsd.eval.privileged.support --root "$R" --docs "$R" --data "$DATASET"
+python -m ecsd.eval.privileged.language --root "$R" --docs "$R"
+cmp "$R/layout.csv" "$J/layout.csv"
+cmp "$R/language.csv" "$J/language.csv"
+cmp "$R/object_regions.csv" "$J/object_regions.csv"
+python -m ecsd.eval.privileged.movement --root "$R" --docs "$J" --models fm30 sd30 released \
+    --seeds 20261215 --out "$R"
+evaluate_frozen 0 fm30 --phase vacancy --workers 8 --graph
+python -m ecsd.eval.privileged.movement --root "$R" --docs "$J" --models fm30 --vacancy --out "$R"
+```
+
+For the position exchanges, archived arm joints go into a separate MuJoCo kinematic model. A forward position call there recovers the end-effector site at replan boundaries. This offline model has no role in policy observations or replay. Project the difference in the two requested reaches on the original object axis as specified in [the protocol](protocol.md).
+
+For the extra language and layout results, use `--phase language` and `--phase layout` in the runner. These two phases keep the scene unchanged. In `p` use the official prompt. In `c` use the canonical prompt, an intervention on task text. The ID table, camera calibration, original state and benchmark success rule still determine the environment.
+
+```bash
+for name in fm30 sd30
+do
+    evaluate_frozen 0 "$name" --phase language --views p c --workers 8 --graph
+    evaluate_frozen 1 "$name" --phase layout --views p --workers 8 --graph
+done
+python -m ecsd.eval.privileged.collect --study language --docs "$J" --root "$R" \
+    --out "$R/language_outcomes.csv" --arms fm30_p fm30_c sd30_p sd30_c
+python -m ecsd.eval.privileged.collect --study layout --docs "$J" --root "$R" \
+    --out "$R/layout_outcomes.csv" --arms fm30_p sd30_p
+python -m ecsd.eval.privileged.stats --study language --docs "$R" --label language "$R/language_outcomes.csv"
+python -m ecsd.eval.privileged.stats --study layout --docs "$R" --label layout "$R/layout_outcomes.csv"
+```

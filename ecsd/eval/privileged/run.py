@@ -12,17 +12,22 @@ import time
 from pathlib import Path
 
 from ecsd.eval import cluster, workqueue
-from ecsd.eval.privileged.manifest import SEED, read
+from ecsd.eval.privileged.manifest import SEED, TEXT_STUDIES, read, registry_files
 from ecsd.eval.privileged.weights import MODELS
 
 PILOT = (0, 3, 6, 9)
-VIEWS = ("p", "c", "one", "redraw", "text", "both")
+VIEWS = ("p", "c", "one", "redraw", "redraw_c", "text", "both")
+OBJECT_PHASES = ("objects", "swap", "object_matrix", "vacancy")
 
 
 def server(args, path):
-    from ecsd.eval.privileged.policy import Frozen
+    from ecsd.eval.privileged.policy import WIDTH, Frozen
 
-    policy = Frozen(args.model, args.root / "load.lock", args.docs / "weights.json")
+    policy = Frozen(args.model, args.root / "load.lock", args.docs / "weights.json", graph=args.graph)
+    if args.workers > WIDTH:
+        # Only this private server process changes the batching window.
+        cluster.TARGET_BATCH = WIDTH
+        cluster.BATCH_WINDOW_S = 0.18
     runner = cluster.Server(policy, args.workers)
     if runner.run(path):
         raise RuntimeError("No simulator clients connected")
@@ -34,8 +39,17 @@ def directory(root, phase, split, seed, model, view):
 
 
 def jobs(args):
-    rows = read(args.docs / "manifest.csv")
+    rows = read(args.docs / registry_files(args.phase)[0])
     selected = [(row, None) for row in rows if row["split"] == args.split]
+    if args.phase in OBJECT_PHASES:
+        from ecsd.eval.privileged.objects import rows_for
+
+        phases = {"object_matrix": ("objects", "swap"), "vacancy": ("move0", "move1")}.get(args.phase, (args.phase,))
+        return [
+            (directory(args.root, phase, args.split, args.seed, args.model, "p"), row, None, "p")
+            for phase in phases
+            for row in rows_for(args.docs, swapped=phase == "swap", relocate={"move0": 0, "move1": 1}.get(phase))
+        ]
     if args.phase == "e2":
         indexed = {row["uid"]: row for row, _ in selected}
         with args.branches.open() as f:
@@ -54,11 +68,13 @@ def jobs(args):
 
 
 def client(args, path, rank):
+    from ecsd.eval.privileged.objects import trial
     from ecsd.eval.privileged.rollout import run_one, save, unit_for
 
     with cluster.connect(path, attempts=1800) as sock:
         plan = jobs(args)
-        meta = json.loads((args.root / "catalog.json").read_text())
+        registry = registry_files(args.phase)[1]
+        meta = json.loads((args.root / registry).read_text())
         source = directory(args.root, "e1", args.split, args.seed, "fm30", "p")
         # Prefer disjoint strides, then help with any remaining work, including after restart.
         for dest, row, branch, view in plan[rank :: args.workers] + plan:
@@ -68,18 +84,19 @@ def client(args, path, rank):
             try:
                 if workqueue.finished(dest, unit):
                     continue
-                result, trace = run_one(
-                    root=args.root,
-                    plus=args.plus,
-                    meta=meta,
-                    row=row,
-                    seed=args.seed,
-                    model=args.model,
-                    view=view,
-                    sock=sock,
-                    branch=branch,
-                    source=source,
-                )
+                shared = {
+                    "root": args.root,
+                    "plus": args.plus,
+                    "meta": meta,
+                    "row": row,
+                    "seed": args.seed,
+                    "model": args.model,
+                    "sock": sock,
+                }
+                if args.phase in OBJECT_PHASES:
+                    result, trace = trial(**shared)
+                else:
+                    result, trace = run_one(**shared, view=view, branch=branch, source=source)
                 save(dest, row, branch, result, trace)
                 print(
                     "episode",
@@ -103,13 +120,22 @@ def main():
     parser.add_argument("--plus", type=Path, default=os.environ.get("PLUS"))
     parser.add_argument("--model", required=True, choices=MODELS)
     parser.add_argument("--views", nargs="+", default=["p"], choices=VIEWS)
-    parser.add_argument("--phase", default="e1", choices=("pilot_a", "pilot_b", "e1", "e2"))
+    parser.add_argument(
+        "--phase",
+        default="e1",
+        choices=("pilot_a", "pilot_b", "pilot_graph", "e1", "e2", *TEXT_STUDIES, *OBJECT_PHASES),
+    )
     parser.add_argument("--split", default="primary", choices=("primary", "reserve"))
     parser.add_argument("--seed", type=int, default=SEED)
     parser.add_argument("--branches", type=Path)
     parser.add_argument("--gpu", type=int, required=True)
     parser.add_argument("--workers", type=int, default=4)
+    parser.add_argument("--graph", action="store_true")
     args = parser.parse_args()
+    if args.phase in OBJECT_PHASES and (args.views != ["p"] or args.split != "primary"):
+        parser.error("The object experiment uses its own fixed nominal scenes")
+    if args.phase in TEXT_STUDIES and set(args.views) - {"p", "c", "redraw", "redraw_c"}:
+        parser.error("Language interventions only change the text")
     if args.phase != "e2" and "one" in args.views:
         parser.error("one needs a branch")
     if args.phase == "e2" and not args.branches:
