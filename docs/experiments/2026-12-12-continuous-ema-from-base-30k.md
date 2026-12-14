@@ -3,6 +3,9 @@
 **Status.** The main arm and the matched FM-only control of §3 are both complete and evaluated on
 both benchmarks, Student and EMA. Section 3 is the comparison that decides the objective.
 
+The [December 15 follow-up](2026-12-15-distillation-diagnosis.md) checks the warmup RNG states,
+measures the clean-view advantage at three checkpoints, and compares the first five sampled actions.
+
 ## 1. What ran
 
 | | |
