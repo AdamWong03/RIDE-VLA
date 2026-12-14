@@ -268,3 +268,53 @@ For the distance comparison, verify joint names, order and vector sizes against 
 Compute reference percentiles at every fifth demonstration frame, excluding the entire query demonstration from its own search. The actual policy states have one more reference episode available. The distance ignores orientation, velocities, obstacles, and non-placement conditions such as a microwave door. The nearest demonstration action is never treated as a label. Repeat the final two commands with `--split reserve` for the disjoint check. The published landmark tables retain the percentiles and the success outcomes. The server retains every measured distance. `matched_times.csv` uses the successful trajectory's two selected decision times for both histories and also gives the event-aligned contact check.
 
 In the four-condition tables the columns follow `00 10 01 11`. For example, with clean input now (A) and later (B), the order is `p one delayed c`. The interaction is `Y11 − Y01 − Y10 + Y00`. For checkpoint and input the order is `FM_p SD_p FM_c SD_c`. Whole-task resampling always preserves the four-way pairings. In the field tables, `mass` reports the fraction of the specified squared error accounted for by wins and losses, its dependence on a single state or task, and the signed difference when each task is omitted in turn. All these fractions are dimensionless and are conditional on E2 selection.
+
+The independent gripper check reads every paired HDF5 episode. Select openings and closings with four previous commands of the old sign and at least five commands of the new sign, with an observed next state for each. Measure changes of separation in the new commanded direction on each physical interval. For example interval 0 runs from `states[t]` to `states[t+1]` and the sign first changes at `actions[t]`. These are event counts, with repeated contributions from tasks and demonstrations.
+
+```bash
+python -m ecsd.eval.privileged.clocks --data "$DATASET" --events --out "$R"
+```
+
+## Reusing the earlier frozen outputs
+
+The previous study's [summary](../2026-12-15-distillation-diagnosis.md) describes the stored arrays. These commands only perform arithmetic on them. The first command requires the original local files, including the run's normalization statistics. For each pair it checks the earlier observation and draw identifiers. The second uses the new E2 fields. Beforehand, `signals` verifies every available predicted chunk and its unnormalized command against the corresponding closed-loop recording, including fields measured before the continuations.
+
+```bash
+python -m ecsd.eval.privileged.transfer --previous "$VLA_RUNS/diagnosis_sd_20261215" --docs "$R"
+python -m ecsd.eval.privileged.transfer --root "$R" --docs "$R"
+```
+
+For outputs on matched observations and matched noise, call the first policy's perturbed and clean predictions P and C, and the second policy's Q and D. Define the two displacements A = Q − P and B = D − C. Their common and differential parts are M = (A+B)/2 and V = (A−B)/2. The `common` fraction is the ratio of mean squared M to mean squared M plus mean squared V. The reduction in view disagreement decomposes exactly into the inner products of (C−P)+(D−Q) with A and with −B. These amounts are signed and can exceed 100% of a net change.
+
+On an original demonstration only, with matching target Y, the additional squared error on perturbed input is the inner product of Q+P−2Y with M plus that with V. This assigns the cross term symmetrically. The `risk` denominator is P's error and `delta_clean` uses that same denominator. On E2 states there is no such label. For `fm_path`, every model sees the FM30 perturbed Euler coordinates. `normalized` and `command` use the 32 paired samples from each model on its own paths. For `demo_action`, the 4,096 earlier rows use the single draw available in both views. `demo_action_prefix` restricts to the 2,048 velocity-study rows. `demo_command` undoes the action scaling, including scale differences between channels. The common offset cancels. The original two-draw study has a second draw only on the perturbed input. Resample the observed base tasks as whole clusters. Neither these algebraic allocations nor velocities measure the optimizer update.
+
+## Full inventory of viewing directions
+
+Compute extrinsics from each registered camera string using the task's own BDDL domain constructor and the benchmark's camera function. Compare with live positions and rotations to absolute tolerance 1e-9. The original sample of 714 rows remains byte-identical, with the separate [edge sample](edge_manifest.csv) appended in the working copy only. The SHA-256 of that combined manifest is `6a52ddb20504b2d1f8262baae47731a4bb99161fc45fb2b2b06675eecb2dbc53`. In [the census](census.csv) the split name `rest` denotes every camera outside the original sample, whether it was used for this follow-up or not.
+
+```bash
+mkdir -p "$R/outer"
+python -m ecsd.eval.privileged.census --manifest "$J/manifest.csv" --cameras "$R/cameras.csv" \
+    --out "$R/outer/census.csv" --extended-manifest "$R/outer/manifest.csv"
+cp "$J/weights.json" "$R/outer/"
+cp -R "$R/calibration" "$R/outer/"
+python -m ecsd.eval.privileged.setup registry --root "$R/outer" --manifest "$R/outer/manifest.csv"
+python -m ecsd.eval.privileged.run --root "$R/outer" --docs "$R/outer" --gpu 1 --model fm30 \
+    --split edge --views p c --workers 8 --graph --query-rgb
+python -m ecsd.eval.privileged.collect --root "$R/outer" --docs "$R/outer" --split edge \
+    --out "$R/edge.csv" --cameras "$R/edge_cameras.csv" --arms fm30_p fm30_c
+python -m ecsd.eval.privileged.census --manifest "$J/manifest.csv" --out "$R/census.csv" \
+    --cameras "$R/cameras.csv" "$R/cameras_reserve.csv" "$R/edge_cameras.csv"
+cmp "$R/outer/census.csv" "$R/census.csv"
+```
+
+### Replay exception
+
+In the first post-chunk check, one of 272 pairs disagreed on a wrist image at the **next** decision (libero_goal-0725 at branch 20, fresh clean versus fresh first-only). The decision at branch 20, first predicted chunks, physical and controller states, time, RNG, measured states, contacts and the raw clean front image at the next query agreed. Both attempts timed out. At replan 14 of another standalone prefix replay the wrist hash also varied once. That attempt failed validation and was dropped. The renderer failure was intermittent. There is no established cause.
+
+We retained both initial runs under `$R/technical/wrist_original` and re-evaluated **both** members with all-step rendering and one worker in separate invocations. Both timed out again. The first-only continuation was identical throughout. The clean continuation diverged after the previously mismatching image. Use the matched pair for aggregation, keeping the [check records](wrist_check.csv) and both costs. All 272 post-chunk checks now pass. No baseline or label was changed to force agreement. In a separate [eight-repeat check](pixel_replay.csv), all 176 queried images agreed for both modes through the first new decision.
+
+```bash
+python -m ecsd.eval.privileged.pixels --root "$R" --docs "$J" --uid libero_goal-0725 \
+    --branch 20 --repeats 8 --out "$R/pixel_replay.csv"
+```

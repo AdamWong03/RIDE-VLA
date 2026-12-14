@@ -64,7 +64,7 @@ def grouped_draw(rows: list[dict], count: int, rng: np.random.Generator) -> list
     return [shuffled[(i * len(rows) + offset) // count] for i in range(count)]
 
 
-def draw(payload: dict) -> list[dict]:
+def strata_from_registry(payload: dict) -> dict:
     strata = defaultdict(list)
     for suite, entries in sorted(payload.items()):
         for position, entry in enumerate(entries, 1):
@@ -89,6 +89,11 @@ def draw(payload: dict) -> list[dict]:
             )
     if len(strata) != 80:
         raise ValueError("Expected 40 base tasks per track")
+    return strata
+
+
+def draw(payload: dict) -> list[dict]:
+    strata = strata_from_registry(payload)
     rng = np.random.default_rng(SEED)
     blocks = {"primary": [], "reserve": []}
     for (track, _, _), group in sorted(strata.items()):

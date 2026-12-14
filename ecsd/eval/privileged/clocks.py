@@ -105,11 +105,58 @@ def inspect(record, path, suite, data):
     return timing, rows
 
 
+def reversals(commands, aperture):
+    """Finger travel on intervals [t+k,t+k+1], signed in the new commanded direction, in mm."""
+    g, width = np.sign(commands), np.asarray(aperture, dtype=float)
+    if g.shape != width.shape or not np.isin(g, [-1, 1]).all():
+        raise ValueError("Invalid gripper observations")
+    for t in np.flatnonzero(np.diff(g)) + 1:
+        if t >= 4 and t + 5 < len(g) and np.all(g[t - 4 : t] == g[t - 1]) and np.all(g[t : t + 5] == g[t]):
+            yield "close" if g[t] > 0 else "open", -1000 * g[t] * np.diff(width[t - 4 : t + 6])
+
+
+def events(data):
+    import h5py
+
+    samples = {"open": [], "close": []}
+    for manifest in sorted((data / "pairs_v2").glob("*/manifest.json")):
+        suite = manifest.parent.name.removesuffix("_pairs_v2")
+        for task in json.loads(manifest.read_text())["tasks"].values():
+            omitted = {line.partition(":")[0] for line in task["unmatched_demos"]}
+            source = data / "hdf5" / (suite + "_no_noops") / Path(task["hdf5"]).name
+            with h5py.File(source, "r") as f:
+                keys = sorted(set(f["data"]) - omitted)
+                if len(keys) != task["episodes_kept"]:
+                    raise ValueError("Changed demonstrations")
+                for key in keys:
+                    demo = f["data"][key]
+                    finger = demo["states"][:, 8:10]
+                    width = np.abs(finger[:, 0] - finger[:, 1])
+                    for sign, travel in reversals(demo["actions"][:, 6], width):
+                        samples[sign].append(travel)
+    return [
+        {
+            "command": sign,
+            "interval_start": k,
+            "n": len(values),
+            "median_mm": round(np.median(values), 6),
+            "mean_mm": round(np.mean(values), 6),
+            "positive": int((values > 0).sum()),
+        }
+        for sign, records in samples.items()
+        for k, values in zip(range(-4, 5), np.stack(records).T, strict=True)
+    ]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--events", action="store_true", help="Only check sign changes against physical motion")
     args = parser.parse_args()
+    if args.events:
+        write_csv(args.out / "gripper_clock.csv", events(args.data))
+        return
     numeric, pixels = [], []
     for manifest in sorted((args.data / "pairs_v2").glob("*/manifest.json")):
         suite = manifest.parent.name.removesuffix("_pairs_v2")

@@ -140,7 +140,7 @@ def main():
         default="e1",
         choices=("pilot_a", "pilot_b", "pilot_graph", "e1", "e2", *TEXT_STUDIES, *OBJECT_PHASES),
     )
-    parser.add_argument("--split", default="primary", choices=("primary", "reserve", "rest"))
+    parser.add_argument("--split", default="primary", choices=("primary", "reserve", "rest", "edge"))
     parser.add_argument("--seed", type=int, default=SEED)
     parser.add_argument("--branches", type=Path)
     parser.add_argument("--gpu", type=int, required=True)
@@ -150,6 +150,8 @@ def main():
     args = parser.parse_args()
     if args.split == "rest" and args.phase != "language":
         parser.error("Only the language inventory has a rest split")
+    if args.split == "edge" and args.phase != "e1":
+        parser.error("The extended camera sample is only defined for E1")
     if args.phase in OBJECT_PHASES and (args.views != ["p"] or args.split != "primary"):
         parser.error("The object experiment uses its own fixed nominal scenes")
     if {"retrieved", "choice"}.intersection(args.views) and args.phase != "language":

@@ -11,6 +11,8 @@ import numpy as np
 import pytest
 
 from ecsd.eval.privileged.branches import indices, select
+from ecsd.eval.privileged.census import extension
+from ecsd.eval.privileged.clocks import reversals
 from ecsd.eval.privileged.clocks import scores as clock_scores
 from ecsd.eval.privileged.collect import verify_first_chunk, verify_switch
 from ecsd.eval.privileged.factors import contrasts, summarize
@@ -28,6 +30,7 @@ from ecsd.eval.privileged.signals import compare_on_fm_path, distribution, metri
 from ecsd.eval.privileged.stages import markers
 from ecsd.eval.privileged.stats import Clusters, e2, records, reproducibility
 from ecsd.eval.privileged.support import all_positions
+from ecsd.eval.privileged.transfer import shifts
 from ecsd.eval.privileged.transitions import informative
 from ecsd.eval.privileged.utility import concentration
 
@@ -48,6 +51,17 @@ def test_frozen_sample_is_stratified_and_disjoint():
         assert Counter(Counter((r["suite"], r["task"]) for r in chosen).values()) == {n: 40}
         assert sum(r["population"] / r["sample"] for r in chosen) == total
     assert {r["order"] for r in primary} == set(range(240))
+
+
+def test_outer_angles_exclude_the_boundary_and_prior_samples():
+    ids = [{"uid": k} for k in range(5)]
+    poses = [{**r, "swing_deg": 44 + i} for i, r in enumerate(ids)]
+    base = [ids[3]]
+    full = extension(base, {("camera", 1, 2): ids}, poses)
+    assert full[:1] == base
+    assert len(base) == 1
+    assert [r["uid"] for r in full[1:]] == [2, 4]
+    assert all(r["population"] == r["sample"] == 2 and r["split"] == "edge" for r in full[1:])
 
 
 def test_systematic_draw_has_equal_inclusion_for_small_strata():
@@ -353,6 +367,29 @@ def test_clock_offset_sign_and_no_temporal_wrap():
     actions[2, 0], actions[6, 0] = 0.5, 1.0
     actions[6:, 6] = 1
     assert informative(actions) == (2, 0.5)
+    commands = np.repeat([-1.0, 1.0], 6)
+    width = np.full(len(commands), 0.040)
+    width[7:] = 0.039
+    (close,) = reversals(commands, width)
+    assert close[0] == "close"
+    np.testing.assert_allclose(close[1], [0, 0, 0, 0, 1, 0, 0, 0, 0])
+    commands[7] = -1
+    assert not list(reversals(commands, width))
+
+
+def test_two_view_shift_accounts_for_which_end_moved_and_the_change_in_perturbed_risk():
+    rng = np.random.default_rng(SEED)
+    p, c, q, d, y = rng.normal(size=(5, 2, 4, 6))
+    move = shifts(p, c, q, d, y)
+    np.testing.assert_allclose(2 * (move["common"] + move["differential"]), move["p_movement"] + move["c_movement"])
+    np.testing.assert_allclose(move["gap_base"] - move["gap_next"], move["from_p"] + move["from_c"])
+    np.testing.assert_allclose(move["delta_risk"], move["common_risk"] + move["differential_risk"])
+    np.testing.assert_allclose(move["delta_risk"], ((q - y) ** 2 - (p - y) ** 2).mean(axis=(1, 2)))
+    copied = shifts(p, c, c, c)
+    np.testing.assert_allclose(copied["from_p"], copied["gap_base"])
+    np.testing.assert_allclose(copied["from_c"], 0)
+    translated = shifts(p, c, p + 1, c + 1)
+    np.testing.assert_allclose(translated["differential"], 0, atol=1e-12)
 
 
 def test_landmarks_stop_at_the_final_query_and_compare_within_task_and_track():
