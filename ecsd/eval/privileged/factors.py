@@ -36,6 +36,11 @@ def tables(arms, branches):
                 "later_clean",
                 ("fm30_" + control, *("fm30_" + prefix + k for k in ("one", "delayed", "c"))),
             )
+            yield (
+                "motion_clean",
+                "grip_clean",
+                ("fm30_" + control, *("fm30_" + prefix + k for k in ("motion", "grip", "c"))),
+            )
     else:
         yield "early_clean", "late_clean", ("fm30_p", "fm30_early", "fm30_late", "fm30_c")
         yield "omit_suffix", "nominal_rgb", ("fm20_p", "fm20_text", "fm20_c", "fm20_both")

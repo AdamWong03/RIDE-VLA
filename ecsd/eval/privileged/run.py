@@ -14,11 +14,24 @@ from pathlib import Path
 from ecsd.eval import cluster, workqueue
 from ecsd.eval.privileged.geometry import AXIAL
 from ecsd.eval.privileged.manifest import SEED, TEXT_STUDIES, read, registry_files
-from ecsd.eval.privileged.rollout import FIRST_CHUNK, TIMING
+from ecsd.eval.privileged.rollout import CHANNELS, FIRST_CHUNK, TIMING
 from ecsd.eval.privileged.weights import MODELS
 
 PILOT = (0, 3, 6, 9)
-VIEWS = ("p", "c", "redraw", "redraw_c", "text", "both", "retrieved", "choice", *AXIAL, *TIMING, *FIRST_CHUNK)
+VIEWS = (
+    "p",
+    "c",
+    "redraw",
+    "redraw_c",
+    "text",
+    "both",
+    "retrieved",
+    "choice",
+    *AXIAL,
+    *TIMING,
+    *FIRST_CHUNK,
+    *CHANNELS,
+)
 OBJECT_PHASES = ("objects", "swap", "object_matrix", "vacancy")
 
 
@@ -164,6 +177,8 @@ def main():
         parser.error("Language interventions only change the text")
     if args.phase != "e2" and set(args.views).intersection(FIRST_CHUNK):
         parser.error("First-chunk interventions need a branch")
+    if set(args.views).intersection(CHANNELS) and (args.phase != "e2" or args.model != "fm30"):
+        parser.error("Channel interventions require the FM30 continuations")
     if args.phase == "e2" and not args.branches:
         parser.error("E2 needs a branch list")
     if os.environ.get("PYTHONHASHSEED") != "0" or args.workers < 1:

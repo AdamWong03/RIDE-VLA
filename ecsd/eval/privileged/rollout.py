@@ -16,6 +16,7 @@ from ecsd.eval.privileged.setup import digest
 
 TIMING = ("early", "late")
 FIRST_CHUNK = {"one": "c", "delayed": "p", "redraw_one": "redraw_c", "redraw_delayed": "redraw"}
+CHANNELS = ("motion", "grip", "redraw_motion", "redraw_grip")
 
 
 def unit_for(row: dict, branch: int | None) -> workqueue.Unit:
@@ -113,12 +114,27 @@ def verify(info: dict, original: dict, j: int, uid: str) -> None:
         raise RuntimeError(f"Prefix mismatch {uid} at replan {j} for {mismatches}")
 
 
-def query(sock, pixels, robot, prompt, seed):
-    cluster.send(sock, [(pixels, robot, prompt, seed)])
+def predict(sock, observations, robot, prompt, seed):
+    cluster.send(sock, [(pixels, robot, prompt, seed) for pixels in observations])
     payload = cluster.receive(sock)
-    if payload is None or payload.shape != (1, 10, 14) or not np.isfinite(payload).all():
+    if payload is None or payload.shape != (len(observations), 10, 14) or not np.isfinite(payload).all():
         raise RuntimeError("Invalid policy response")
+    return payload
+
+
+def query(sock, pixels, robot, prompt, seed):
+    payload = predict(sock, [pixels], robot, prompt, seed)
     return payload[0, :, :7], payload[0, :, 7:]
+
+
+def compose(view, candidates):
+    """Take the same channels in normalized and controller coordinates. Both predictions use the current state."""
+    if view not in CHANNELS or candidates.shape[-3:] != (2, 10, 14):
+        raise ValueError("Expected two full action chunks in P, C order")
+    motion = int(view.endswith("motion"))
+    result = candidates[..., motion, :, :].copy()
+    result[..., 6::7] = candidates[..., 1 - motion, :, 6::7]
+    return result[..., :7], result[..., 7:]
 
 
 def run_one(
@@ -150,6 +166,8 @@ def run_one(
     auxiliary = view if view in AXIAL else None
     with episode(root, plus, row, meta, seed, extra_view=auxiliary, query_rgb=query_rgb) as pair:
         actor = pair.actor
+        if view in CHANNELS and type(actor.env.robots[0].gripper).__name__ != "PandaGripper":
+            raise ValueError("The channel audit assumes a sign-controlled PandaGripper")
         monitor = None
         if row["track"] in TEXT_STUDIES and row["suite"] in {"libero_object", "libero_spatial"}:
             from ecsd.eval.privileged.stages import Progress
@@ -180,7 +198,11 @@ def run_one(
             if auxiliary:
                 pixels = pair.extra_pixels(p)
                 info["auxiliary"] = digest(pixels)
-            norm, actions = query(sock, pixels, info["robot"], prompt, key)
+            if view in CHANNELS:
+                info["candidates"] = predict(sock, [p, c], info["robot"], prompt, key)
+                norm, actions = compose(view, info["candidates"])
+            else:
+                norm, actions = query(sock, pixels, info["robot"], prompt, key)
             info.update(normalized=norm, actions=actions, used_seed=key)
             records.append(info)
             if control and not np.array_equal(actions, original["actions"][j]):

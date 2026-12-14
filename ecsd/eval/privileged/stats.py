@@ -284,6 +284,14 @@ def e2(paths):
         raise ValueError("Control continuation did not reproduce its source")
     rates, paired = [], []
     extra = [
+        ("fm30_p", "fm30_motion"),
+        ("fm30_p", "fm30_grip"),
+        ("fm30_motion", "fm30_c"),
+        ("fm30_grip", "fm30_c"),
+        ("fm30_redraw", "fm30_redraw_motion"),
+        ("fm30_redraw", "fm30_redraw_grip"),
+        ("fm30_redraw_motion", "fm30_redraw_c"),
+        ("fm30_redraw_grip", "fm30_redraw_c"),
         ("fm30_p", "fm30_one"),
         ("fm30_one", "fm30_c"),
         ("fm30_p", "fm30_delayed"),

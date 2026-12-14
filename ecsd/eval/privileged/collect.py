@@ -13,7 +13,7 @@ from ecsd.eval.privileged.audit import validate
 from ecsd.eval.privileged.geometry import AXIAL, split_rotation
 from ecsd.eval.privileged.manifest import SEED, TEXT_STUDIES, read, registry_files, seed_for, write_csv
 from ecsd.eval.privileged.retrieval import effective, routed
-from ecsd.eval.privileged.rollout import FIRST_CHUNK, TIMING, prompt_for, raw_file, result_file
+from ecsd.eval.privileged.rollout import CHANNELS, FIRST_CHUNK, TIMING, compose, prompt_for, raw_file, result_file
 from ecsd.eval.privileged.run import directory
 from ecsd.eval.privileged.stats import load_csv, rounded
 
@@ -57,6 +57,40 @@ def verify_first_chunk(trace, reference, branch):
         for k in ("terminal", "end_state", "success"):
             if not np.array_equal(trace[k], reference[k]):
                 raise ValueError(f"Different terminal {k}")
+
+
+def verify_channels(view, trace, sources, branch):
+    """Match the source of the arm motion up to the first different executed gripper sign."""
+    candidates = trace["candidates"]
+    normalized, commands = compose(view, candidates)
+    if not np.array_equal(trace["actions"], commands) or not np.array_equal(trace["normalized"], normalized):
+        raise ValueError("Wrong executed channels")
+    for i, source in enumerate(sources):
+        for field, data in (("actions", candidates[..., 7:]), ("normalized", candidates[..., :7])):
+            if not np.array_equal(data[0, i], source[field][0]):
+                raise ValueError(f"Unmatched initial {field}")
+    index = int(view.endswith("motion"))
+    source = sources[index]
+    start = branch * 5
+    steps = len(trace["measured"]) - 1 - start
+    signs = np.sign(candidates[:, :, :5, -1])
+    different = (signs[:, 0] != signs[:, 1]).ravel()[:steps]
+    switch = first(different)
+    n = len(commands) if switch is None else switch // 5 + 1
+    end = start + (steps if switch is None else switch) + 1
+    for field in ("physics", "controller", "state", "time", "rng", "wrist", "clean", "perturbed", "used_seed"):
+        if not np.array_equal(trace[field][:n], source[field][:n]):
+            raise ValueError(f"Changed state before first grip difference: {field}")
+    if not np.array_equal(candidates[:n, index, :, 7:], source["actions"][:n]):
+        raise ValueError("Changed motion source before first grip difference")
+    for field in ("measured", "contacts"):
+        if not np.array_equal(trace[field][:end], source[field][:end]):
+            raise ValueError(f"Changed physical prefix: {field}")
+    if switch is None:
+        for field in ("terminal", "end_state", "success"):
+            if not np.array_equal(trace[field], source[field]):
+                raise ValueError(f"Changed terminal without grip difference: {field}")
+    return switch, int(different.sum())
 
 
 def verify_switch(arm, trace, original):
@@ -207,6 +241,15 @@ def collect(args):
             with np.load(raw_file(dest, row, branch)) as f:
                 trace = dict(f)
             validate(row, out, trace)
+            if view in CHANNELS:
+                pair = ("redraw", "redraw_c") if view.startswith("redraw") else ("p", "c")
+                paths = [directory(args.root, phase, args.split, args.seed, model, v) for v in pair]
+                with np.load(raw_file(paths[0], row, branch)) as p, np.load(raw_file(paths[1], row, branch)) as c:
+                    switch, count = verify_channels(view, trace, (p, c), branch)
+                result[arm + "_first_sign_change"] = switch
+                result[arm + "_changed_signs"] = count
+                checked["channel_audits"] += 1
+                checked["same_sign_throughout"] += int(switch is None)
             if view in TIMING:
                 prefix = "p" if view == "late" else "c"
                 original = directory(args.root, phase, args.split, args.seed, model, prefix)

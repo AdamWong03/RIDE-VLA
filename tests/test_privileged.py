@@ -14,10 +14,11 @@ from ecsd.eval.privileged.branches import indices, select
 from ecsd.eval.privileged.census import extension
 from ecsd.eval.privileged.clocks import reversals
 from ecsd.eval.privileged.clocks import scores as clock_scores
-from ecsd.eval.privileged.collect import verify_first_chunk, verify_switch
+from ecsd.eval.privileged.collect import verify_channels, verify_first_chunk, verify_switch
 from ecsd.eval.privileged.factors import contrasts, summarize
 from ecsd.eval.privileged.geometry import camera_pose, split_rotation
 from ecsd.eval.privileged.goal_stats import condition, vacancy_table
+from ecsd.eval.privileged.groups import angle_contrasts, groups
 from ecsd.eval.privileged.manifest import SEED, describe, grouped_draw, read, seed_for, write_csv
 from ecsd.eval.privileged.movement import project
 from ecsd.eval.privileged.objects import PARK, classify, exchange, relocate_item, rows_for
@@ -25,7 +26,7 @@ from ecsd.eval.privileged.observe import hold_rgb, render_nominal
 from ecsd.eval.privileged.occupancy import nearest
 from ecsd.eval.privileged.profiles import landmarks, metric
 from ecsd.eval.privileged.retrieval import decide, digest, effective, jaccard, rank, routed
-from ecsd.eval.privileged.rollout import intervention, prompt_for, verify
+from ecsd.eval.privileged.rollout import compose, intervention, prompt_for, verify
 from ecsd.eval.privileged.signals import compare_on_fm_path, distribution, metrics, sign_gap
 from ecsd.eval.privileged.stages import markers
 from ecsd.eval.privileged.stats import Clusters, e2, records, reproducibility
@@ -62,6 +63,17 @@ def test_outer_angles_exclude_the_boundary_and_prior_samples():
     assert len(base) == 1
     assert [r["uid"] for r in full[1:]] == [2, 4]
     assert all(r["population"] == r["sample"] == 2 and r["split"] == "edge" for r in full[1:])
+
+
+def test_angle_contrast_requires_coverage_in_both_ranges_within_task():
+    base = {"suite": "s", "task": "a", "track": "camera", "twist_deg": -6, "subtype": "orbit_z"}
+    low = dict(base, swing_deg=45, fm30_p=1, fm30_c=0)
+    high = dict(base, swing_deg=46, fm30_p=0, fm30_c=1)
+    rows = [low, high, dict(high, task="b"), dict(high, task="c", subtype="orbit_2d")]
+    assert list(groups(low)) == ["orbit_z", "swing<=45", "twist<=6"]
+    results = list(angle_contrasts(rows, "primary"))
+    assert [r["tasks"] for r in results] == [1, 1]
+    assert [r["pp"] for r in results] == [200, 200]
 
 
 def test_systematic_draw_has_equal_inclusion_for_small_strata():
@@ -311,6 +323,36 @@ def test_only_the_second_action_may_differ_after_a_matched_chunk():
     last.update(terminal="ok", end_state=7, success=False)
     with pytest.raises(ValueError, match="terminal success"):
         verify_first_chunk(last, dict(last, success=True), 2)
+
+
+@pytest.mark.parametrize("view", ["motion", "grip", "redraw_motion", "redraw_grip"])
+def test_crossing_current_commands_cannot_diverge_before_a_changed_gripper_sign(view):
+    data = np.ones((2, 2, 10, 14))
+    data[:, 1] *= 2
+    # An opposite sign in the unexecuted tail must not trigger a switch.
+    data[:, 1, 7, -1] = -1
+    idx = int(view.endswith("motion"))
+    n, c = compose(view, data)
+    for group in (n, c):
+        assert np.all(group[:, :5, 6] == 2 - idx)
+        assert np.all(group[:, :, :6] == idx + 1)
+    base = {
+        k: np.arange(2)
+        for k in ("physics", "controller", "state", "time", "rng", "wrist", "clean", "perturbed", "used_seed")
+    }
+    base.update(measured=np.arange(16), contacts=np.arange(16), terminal=1, end_state=0, success=True)
+    sources = [dict(base, normalized=data[:, i, :, :7], actions=data[:, i, :, 7:]) for i in range(2)]
+    trace = dict(base, candidates=data, normalized=n, actions=c)
+    assert verify_channels(view, trace, sources, 1) == (None, 0)
+    trace["success"] = False
+    with pytest.raises(ValueError, match="Changed terminal"):
+        verify_channels(view, trace, sources, 1)
+    data[1, 0, 2, -1] = -1
+    trace["normalized"], trace["actions"] = compose(view, data)
+    assert verify_channels(view, trace, sources, 1) == (7, 1)
+    trace["wrist"] = np.array([0, 5])
+    with pytest.raises(ValueError, match="Changed state"):
+        verify_channels(view, trace, sources, 1)
 
 
 def test_first_and_later_success_interaction_uses_whole_paired_outcomes():

@@ -98,7 +98,7 @@ do
     views=(p c)
     if [[ "$name" == fm30 ]]
     then
-        views+=(one delayed redraw redraw_c redraw_one redraw_delayed)
+        views+=(one delayed redraw redraw_c redraw_one redraw_delayed motion grip redraw_motion redraw_grip)
     fi
     evaluate_frozen 0 "$name" --phase e2 --branches "$R/branches.csv" --views "${views[@]}" --workers 8 --graph
 done
@@ -117,7 +117,8 @@ python -m ecsd.eval.privileged.collect --root "$R" --docs "$J" --out "$R/primary
     --cameras "$R/cameras.csv" --arms fm10_p sd10_p fm20_p sd20_p fm30_p sd30_p fm20_c fm30_c
 python -m ecsd.eval.privileged.collect --root "$R" --docs "$J" --out "$R/e2.csv" \
     --branches "$R/branches.csv" --arms fm30_p fm30_c fm30_one fm30_redraw fm30_redraw_c released_p released_c \
-    sd30_p sd30_c fm30_delayed fm30_redraw_one fm30_redraw_delayed fm20_p fm20_c sd20_p sd20_c
+    sd30_p sd30_c fm30_delayed fm30_redraw_one fm30_redraw_delayed fm20_p fm20_c sd20_p sd20_c \
+    fm30_motion fm30_grip fm30_redraw_motion fm30_redraw_grip
 for name in fm30 released sd30 fm20 sd20
 do
     CUDA_VISIBLE_DEVICES=0 python -m ecsd.eval.privileged.fields --root "$R" --docs "$J" \
@@ -317,4 +318,18 @@ We retained both initial runs under `$R/technical/wrist_original` and re-evaluat
 ```bash
 python -m ecsd.eval.privileged.pixels --root "$R" --docs "$J" --uid libero_goal-0725 \
     --branch 20 --repeats 8 --out "$R/pixel_replay.csv"
+```
+
+### Descriptive subgroups
+
+Use raw, equal-weight counts within each subgroup. The separate primary/expanded success tables keep the original population weights. In the angle contrasts, for every base task represented on both sides of 45° compare the mean clean gain above and below the cutoff. Average these differences with equal task weights. Also restrict to orbits, excluding the distance-only and in-place rotations. Small groups can have degenerate empirical bootstrap distributions. These comparisons are exploratory. The task resampling interval for a complete inventory describes sensitivity to the task mix. It cannot describe randomness in unobserved policy draws.
+
+```bash
+python -m ecsd.eval.privileged.groups --docs "$J" --study e1 --out "$R/e1_groups.csv" \
+    --edge "$R/edge.csv" "$R/e1.csv" "$R/e1_reserve.csv"
+python -m ecsd.eval.privileged.groups --docs "$J" --study geometry --out "$R/geometry_groups.csv" \
+    "$R/geometry.csv" "$R/geometry_reserve.csv"
+python -m ecsd.eval.privileged.groups --docs "$J" --study layout --out "$R/layout_groups.csv" "$R/layout_outcomes.csv"
+python -m ecsd.eval.privileged.groups --docs "$J" --study language --out "$R/language_groups.csv" \
+    "$R/language_outcomes.csv" "$R/language_reserve.csv" "$R/language_rest.csv"
 ```
