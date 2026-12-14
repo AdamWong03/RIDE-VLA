@@ -36,6 +36,26 @@ MATCH = (
 )
 
 
+# The two policy-image hashes already include the wrist. Also compare the raw
+# wrist and scene images, sampling clock and sensor keys on every shared prefix.
+PREFIX = (
+    "physics",
+    "controller",
+    "state",
+    "time",
+    "camera_time",
+    "rng",
+    "robot",
+    "wrist",
+    "raw_clean",
+    "clean",
+    "perturbed",
+    "sensor_seed",
+    "action_seed",
+    "used_seed",
+)
+
+
 def first(mask):
     positions = np.flatnonzero(mask)
     return int(positions[0]) if len(positions) else None
@@ -50,7 +70,7 @@ def verify_first_chunk(trace, reference, branch):
     for k in ("measured", "contacts"):
         if not np.array_equal(trace[k][:end], reference[k][:end]):
             raise ValueError(f"Different first chunk {k}")
-    for k in ("physics", "controller", "rng", "perturbed", "clean", "time"):
+    for k in PREFIX:
         if not np.array_equal(trace[k][:2], reference[k][:2]):
             raise ValueError(f"Different post-chunk {k}")
     if len(trace["actions"]) == 1:
@@ -78,7 +98,7 @@ def verify_channels(view, trace, sources, branch):
     switch = first(different)
     n = len(commands) if switch is None else switch // 5 + 1
     end = start + (steps if switch is None else switch) + 1
-    for field in ("physics", "controller", "state", "time", "rng", "wrist", "clean", "perturbed", "used_seed"):
+    for field in PREFIX:
         if not np.array_equal(trace[field][:n], source[field][:n]):
             raise ValueError(f"Changed state before first grip difference: {field}")
     if not np.array_equal(candidates[:n, index, :, 7:], source["actions"][:n]):
@@ -101,7 +121,7 @@ def verify_switch(arm, trace, original):
     j = first(seen)
     n = len(seen) if j is None else j
     steps = len(trace["contacts"]) if j is None else int(trace["step"][j]) + 1
-    for k in ("state", "physics", "controller", "time", "rng", "clean", "perturbed", "robot", "action_seed"):
+    for k in PREFIX:
         if not np.array_equal(trace[k][: n + 1], original[k][: n + 1]):
             raise ValueError(f"Changed switching state: {k}")
     for k in ("actions", "normalized"):
@@ -262,6 +282,10 @@ def collect(args):
                 progress = markers(trace, out["steps"])
                 if progress["goal_met"] != int(out["success"]):
                     raise ValueError("Goal mismatch")
+                # Do not attribute a placement that was already true at reset to the policy.
+                alt = trace["alternatives"]
+                progress["initial_alternatives"] = int(alt[0].sum())
+                progress["new_alternative"] = int((alt[1:] & ~alt[:-1]).any())
                 stages.append({"uid": uid, "arm": arm, **progress})
             if view in AXIAL:
                 if len(trace["auxiliary"]) != out["replans"]:
@@ -280,17 +304,7 @@ def collect(args):
                 if trace[k][0] != out["start_" + k] or trace[k][0] != base[k][branch or 0]:
                     raise ValueError(("Unmatched branch", uid, branch, arm, k))
             if phase == "e2" and arm == "fm30_p":
-                for key in (
-                    "actions",
-                    "normalized",
-                    "state",
-                    "time",
-                    "controller",
-                    "rng",
-                    "perturbed",
-                    "clean",
-                    "physics",
-                ):
+                for key in ("actions", "normalized", *PREFIX):
                     if not np.array_equal(base[key][branch:], trace[key]):
                         raise ValueError(("Control divergence", uid, branch, key))
                 for key in ("terminal", "end_state", "measured", "contacts", "success"):

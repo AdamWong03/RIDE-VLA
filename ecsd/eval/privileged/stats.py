@@ -317,6 +317,28 @@ def transfer_between_seeds(rows, arms):
     return rounded(result)
 
 
+def branch_sensitivity(rows, before, after):
+    """Count distinct source histories and check the importance of any one base task."""
+    wins, losses = set(), set()
+    tasks = defaultdict(list)
+    for row, a, b in zip(rows, before, after, strict=True):
+        source = (row["seed"], row["uid"])
+        if a < b:
+            wins.add(source)
+        elif a > b:
+            losses.add(source)
+        tasks[row["suite"], row["task"]].append(int(b) - int(a))
+    total = sum(map(sum, tasks.values()))
+    net = [100 * (total - sum(d)) / (len(rows) - len(d)) for d in tasks.values() if len(rows) > len(d)]
+    return {
+        "episodes_won": len(wins),
+        "episodes_lost": len(losses),
+        "episodes_both_directions": len(wins & losses),
+        "delete_one_task_min_pp": min(net, default=None),
+        "delete_one_task_max_pp": max(net, default=None),
+    }
+
+
 def e2(paths):
     """Describe the selected sample separately for failures and matched successful controls."""
     arms = None
@@ -332,6 +354,10 @@ def e2(paths):
         raise ValueError("Control continuation did not reproduce its source")
     rates, paired = [], []
     extra = [
+        ("fm30_redraw", "fm30_redraw_text"),
+        ("fm30_redraw_c", "fm30_redraw_both"),
+        ("fm30_redraw_text", "fm30_redraw_both"),
+        ("fm30_redraw", "fm30_redraw_both"),
         ("fm20_redraw", "fm20_redraw_c"),
         ("released_redraw", "released_redraw_c"),
         ("fm30_redraw", "fm20_redraw"),
@@ -389,7 +415,15 @@ def e2(paths):
                 )
             for a, b in [*comparisons(arms), *extra]:
                 if a in arms and b in arms:
-                    paired.append({**header, "baseline": a, "intervention": b, **design.pair(data[a], data[b])})
+                    paired.append(
+                        {
+                            **header,
+                            "baseline": a,
+                            "intervention": b,
+                            **design.pair(data[a], data[b]),
+                            **branch_sensitivity(sample, data[a], data[b]),
+                        }
+                    )
     return rounded(rates), rounded(paired)
 
 

@@ -38,7 +38,7 @@ def prompt_for(prompt: str, row: dict, view: str) -> str:
         return row[view]
     if row.get("track") in TEXT_STUDIES:
         return row["canonical"] if view in {"c", "redraw_c"} else prompt
-    if view not in {"text", "both"}:
+    if view not in {"text", "both", "redraw_text", "redraw_both"}:
         return prompt
     suffix = " view " + row["view"].replace("_", " ") + " initstate 0"
     if row["noise"]:
@@ -50,7 +50,7 @@ def prompt_for(prompt: str, row: dict, view: str) -> str:
 
 def intervention(view, j, branch, seed, uid, *, touched=False):
     """Select the observation and action stream independently at an absolute replan index."""
-    clean = view in {"c", "both", "redraw_c"}
+    clean = view in {"c", "both", "redraw_c", "redraw_both"}
     if view in FIRST_CHUNK:
         if branch is None or j < branch:
             raise ValueError("Missing or invalid continuation point")
@@ -108,10 +108,17 @@ def issue(actor, actions, fingers, measured, contacts, monitor=None):
             return
 
 
+class ReplayPixelsError(RuntimeError):
+    """Only a render differs. No physical, controller, clock or RNG divergence is retried."""
+
+
 def verify(info: dict, original: dict, j: int, uid: str) -> None:
     mismatches = [key for key, x in info.items() if not np.array_equal(x, original[key][j])]
     if mismatches:
-        raise RuntimeError(f"Prefix mismatch {uid} at replan {j} for {mismatches}")
+        message = f"Prefix mismatch {uid} at replan {j} for {mismatches}"
+        if set(mismatches) <= {"clean", "perturbed", "wrist", "raw_clean"}:
+            raise ReplayPixelsError(message)
+        raise RuntimeError(message)
 
 
 def predict(sock, observations, robot, prompt, seed):
@@ -194,6 +201,9 @@ def run_one(
             clean, key = intervention(view, j, branch, seed, uid, touched=any(contacts))
             if view in TIMING:
                 info["chose_clean"] = clean
+                if view == "late" and clean and "switch_p" not in extra:
+                    # The pair at this decision predates any different policy action.
+                    extra.update(switch_p=p, switch_c=c)
             pixels = c if clean else p
             if auxiliary:
                 pixels = pair.extra_pixels(p)

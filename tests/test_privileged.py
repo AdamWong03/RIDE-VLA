@@ -14,11 +14,14 @@ from ecsd.eval.privileged.branches import indices, select
 from ecsd.eval.privileged.census import extension
 from ecsd.eval.privileged.clocks import reversals
 from ecsd.eval.privileged.clocks import scores as clock_scores
-from ecsd.eval.privileged.collect import verify_channels, verify_first_chunk, verify_switch
-from ecsd.eval.privileged.factors import contrasts, summarize
+from ecsd.eval.privileged.collect import PREFIX, verify_channels, verify_first_chunk, verify_switch
+from ecsd.eval.privileged.cost import job
+from ecsd.eval.privileged.factors import contrasts, overlap, summarize
 from ecsd.eval.privileged.geometry import camera_pose, split_rotation
 from ecsd.eval.privileged.goal_stats import condition, vacancy_table
 from ecsd.eval.privileged.groups import angle_contrasts, groups
+from ecsd.eval.privileged.items import events as item_events
+from ecsd.eval.privileged.items import outcome as item_outcome
 from ecsd.eval.privileged.manifest import SEED, describe, grouped_draw, read, seed_for, write_csv
 from ecsd.eval.privileged.movement import project
 from ecsd.eval.privileged.objects import PARK, classify, exchange, relocate_item, rows_for
@@ -27,11 +30,20 @@ from ecsd.eval.privileged.occupancy import nearest
 from ecsd.eval.privileged.profiles import landmarks, metric
 from ecsd.eval.privileged.progression import points, scores, wire_images
 from ecsd.eval.privileged.retrieval import decide, digest, effective, jaccard, rank, routed
-from ecsd.eval.privileged.rollout import compose, intervention, prompt_for, verify
+from ecsd.eval.privileged.rollout import ReplayPixelsError, compose, intervention, prompt_for, verify
+from ecsd.eval.privileged.routing import consensus, decisions
 from ecsd.eval.privileged.signals import compare_on_fm_path, distribution, metrics, sign_gap
 from ecsd.eval.privileged.stages import markers
-from ecsd.eval.privileged.stats import Clusters, e2, records, reproducibility, transfer_between_seeds
+from ecsd.eval.privileged.stats import (
+    Clusters,
+    branch_sensitivity,
+    e2,
+    records,
+    reproducibility,
+    transfer_between_seeds,
+)
 from ecsd.eval.privileged.support import all_positions
+from ecsd.eval.privileged.touch import report
 from ecsd.eval.privileged.transfer import shifts
 from ecsd.eval.privileged.transitions import informative
 from ecsd.eval.privileged.utility import concentration
@@ -112,7 +124,7 @@ def test_only_observation_variants_and_explicit_text_intervention():
     prompt = name.replace("_", " ")
     for v in ("p", "c", "one", "redraw"):
         assert prompt_for(prompt, row, v) == prompt
-    for v in ("both", "text"):
+    for v in ("both", "text", "redraw_text", "redraw_both"):
         assert prompt_for(prompt, row, v) == "open drawer"
         with pytest.raises(ValueError, match="descriptor"):
             prompt_for("bring the cup into view", row, v)
@@ -147,6 +159,54 @@ def test_branch_paths_exclude_terminals_and_reject_drift():
     verify({"state": np.zeros(3), "controller": "b"}, original, 1, "example")
     with pytest.raises(RuntimeError, match="controller"):
         verify({"controller": "a"}, original, 1, "example")
+
+
+def test_only_an_isolated_render_mismatch_can_be_retried():
+    original = {"physics": ["a"], "wrist": ["b"]}
+    with pytest.raises(ReplayPixelsError):
+        verify({"physics": "a", "wrist": "c"}, original, 0, "example")
+    with pytest.raises(RuntimeError, match="physics") as caught:
+        verify({"physics": "d", "wrist": "c"}, original, 0, "example")
+    assert not isinstance(caught.value, ReplayPixelsError)
+
+
+def test_cost_includes_saved_continuations_from_interrupted_runs_only(tmp_path):
+    path = tmp_path / "continue_incomplete_a.log"
+    path.write_text(
+        "planned Namespace(model='fm30', views=['p', 'motion'], phase='e2', split='primary', seed=3, "
+        "gpu=0, workers=8) total 10 missing 8\nloading fm30 abc\norder and padding checks 123\n"
+        "ready fm30 40.0 s\nepisode 3 fm30 p s-1 2 19 5.67\nepisode 5 fm30 motion s-1 2 25 1.23\nTraceback\n"
+    )
+    row = job(path, {"fm30": {"sha256": "abc"}})
+    assert row["episodes"] == 2
+    assert row["steps_including_replay"] == 44
+    assert row["saved_queries"] == 8
+    assert row["wall_s"] is None
+
+
+def test_contact_rule_uses_fixed_ratio_and_keeps_missing_queries_in_the_denominator():
+    rows = [
+        {
+            "p": p,
+            "late": late,
+            "ratio": ratio,
+            "paired_mse": ratio,
+            "track": "camera",
+            "suite": "s",
+            "task": "a",
+            "population": 4,
+        }
+        for p, late, ratio in ((0, 1, 2.0), (1, 0, 1.0), (0, 1, 0.5), (1, 1, None))
+    ]
+    pairs, ranks = report(rows)
+    assert ranks[1]["pp"] == 50
+    assert ranks[1]["eligible_failures"] == 2
+    assert pairs[1]["n"] == 4
+    assert pairs[1]["available"] == 3
+    assert pairs[1]["selected"] == 1
+    assert pairs[1]["win"] == 1
+    assert pairs[1]["loss"] == 0
+    assert pairs[2]["win"] == pairs[2]["loss"] == 1
 
 
 def test_selection_never_reuses_controls_or_crosses_track():
@@ -273,10 +333,21 @@ def test_repeated_branches_do_not_inflate_task_or_episode_count(tmp_path):
     assert rates[0]["episodes"] == pairs[0]["tasks"] == 1
     assert pairs[0]["n"] == 2
     assert pairs[0]["rescue_pct"] == 50
+    assert pairs[0]["episodes_won"] == 1
+    assert pairs[0]["delete_one_task_min_pp"] is None
     rows[1]["fm30_p"] = 1
     write_csv(path, rows)
     with pytest.raises(ValueError, match="Control"):
         e2([path])
+
+
+def test_one_history_can_have_opposing_flips_and_two_wins():
+    rows = [{"seed": 9, "uid": u, "suite": "s", "task": u} for u in "aabb"]
+    v = branch_sensitivity(rows, [0, 0, 1, 0], [1, 1, 0, 1])
+    assert v["episodes_won"] == 2
+    assert v["episodes_lost"] == v["episodes_both_directions"] == 1
+    assert v["delete_one_task_min_pp"] == 0
+    assert v["delete_one_task_max_pp"] == 100
 
 
 def test_goals_are_balanced_over_the_same_physical_scene():
@@ -303,6 +374,8 @@ def test_fresh_action_continuations_stay_matched_after_an_identical_prefix():
         assert intervention("delayed", j, 12, SEED, "a") == (j > 12, key)
         assert intervention("redraw", j, 12, SEED, "a") == (False, fresh)
         assert intervention("redraw_c", j, 12, SEED, "a") == (True, fresh)
+        assert intervention("redraw_text", j, 12, SEED, "a") == (False, fresh)
+        assert intervention("redraw_both", j, 12, SEED, "a") == (True, fresh)
         assert intervention("redraw_one", j, 12, SEED, "a") == (j == 12, fresh)
         assert intervention("redraw_delayed", j, 12, SEED, "a") == (j > 12, fresh)
     with pytest.raises(ValueError, match="continuation"):
@@ -310,13 +383,12 @@ def test_fresh_action_continuations_stay_matched_after_an_identical_prefix():
 
 
 def test_only_the_second_action_may_differ_after_a_matched_chunk():
-    reference = {
-        k: np.arange(3)
-        for k in ("normalized", "actions", "used_seed", "physics", "controller", "rng", "perturbed", "clean", "time")
-    }
+    reference = {k: np.arange(3) for k in ("normalized", "actions", *PREFIX)}
     reference.update(measured=np.arange(26), contacts=np.arange(26))
     trace = dict(reference, actions=np.array([0, 8, 9]), physics=np.array([0, 1, 99]))
     verify_first_chunk(trace, reference, 2)
+    with pytest.raises(ValueError, match="post-chunk wrist"):
+        verify_first_chunk(dict(trace, wrist=np.array([0, 2, 2])), reference, 2)
     trace["physics"][1] = 42
     with pytest.raises(ValueError, match="post-chunk physics"):
         verify_first_chunk(trace, reference, 2)
@@ -337,10 +409,7 @@ def test_crossing_current_commands_cannot_diverge_before_a_changed_gripper_sign(
     for group in (n, c):
         assert np.all(group[:, :5, 6] == 2 - idx)
         assert np.all(group[:, :, :6] == idx + 1)
-    base = {
-        k: np.arange(2)
-        for k in ("physics", "controller", "state", "time", "rng", "wrist", "clean", "perturbed", "used_seed")
-    }
+    base = {k: np.arange(2) for k in PREFIX}
     base.update(measured=np.arange(16), contacts=np.arange(16), terminal=1, end_state=0, success=True)
     sources = [dict(base, normalized=data[:, i, :, :7], actions=data[:, i, :, 7:]) for i in range(2)]
     trace = dict(base, candidates=data, normalized=n, actions=c)
@@ -690,22 +759,7 @@ def test_holding_unqueried_rgb_keeps_sensor_metadata_and_restores_the_callbacks(
 
 
 def test_switch_uses_the_first_contact_even_if_already_released_at_replan():
-    trace = {
-        k: np.arange(3)
-        for k in (
-            "state",
-            "physics",
-            "controller",
-            "time",
-            "rng",
-            "clean",
-            "perturbed",
-            "robot",
-            "action_seed",
-            "actions",
-            "normalized",
-        )
-    }
+    trace = {k: np.arange(3) for k in (*PREFIX, "actions", "normalized")}
     trace.update(step=np.array([0, 5, 10]), contacts=np.zeros(16), measured=np.arange(16))
     trace["contacts"][3] = 1
     base = {k: v.copy() for k, v in trace.items()}
@@ -719,3 +773,78 @@ def test_switch_uses_the_first_contact_even_if_already_released_at_replan():
     trace["state"][1] = 300
     with pytest.raises(ValueError, match="switching state"):
         verify_switch("late", trace, base)
+
+
+def test_language_fallback_does_not_consult_the_reference_or_success():
+    assert consensus(2, -1)
+    assert consensus(-1, 2)
+    assert not consensus(2, 1)
+    assert not consensus(0, -1)
+    meta = {"uid": "x", "split": "primary", "canonical": "a"}
+    guesses = [dict(meta, gte="a", second="b", choice="a", ab=3.0, ba=1.0)]
+    row = dict(
+        meta,
+        fm30_choice_source="c",
+        sd30_choice_source="c",
+        fm30_choice=1,
+        fm30_c=1,
+        fm30_p=0,
+        sd30_choice=0,
+        sd30_c=0,
+        sd30_p=1,
+    )
+    assert [x["guarded"] for x in decisions([row], guesses)] == [0, 1]
+    guesses[0].update(ba=-1.0)
+    assert [x["guarded"] for x in decisions([row], guesses)] == [1, 0]
+    with pytest.raises(ValueError, match="reuse"):
+        list(decisions([dict(row, sd30_c=1)], guesses))
+    row.update(fm30_choice_source="choice", sd30_choice_source="choice")
+    guesses[0].update(choice="b", ab=-1.0, ba=3.0)
+    assert [x["guarded"] for x in decisions([row], guesses)] == [1, 0]
+
+
+def test_item_failures_partition_actual_outcomes_without_conditioning_on_reaching():
+    row = {
+        "goal_met": "0",
+        "target": "bowl",
+        "first_contact": "tie",
+        "first_rise": "none",
+        "initial_alternatives": "0",
+        "rise_step": "",
+        "contact_step": "",
+        "new_alternative": "0",
+    }
+    assert item_outcome(row) == "untouched"
+    row["contact_step"] = "0"
+    assert item_outcome(row) == "touched"
+    assert item_events(row)["ever_touch_target"]
+    assert not item_events(row)["first_touch_target"]
+    assert item_events(row)["first_touch_tie"]
+    row.update(rise_step="32", first_rise="bowl")
+    assert item_events(row)["first_rise_target"]
+    assert item_outcome(row) == "raised"
+    row["new_alternative"] = "1"
+    assert item_outcome(row) == "alternative_placed"
+    row["goal_met"] = "1"
+    assert item_outcome(row) == "success"
+    with pytest.raises(ValueError, match="single placement"):
+        item_events(dict(row, target="bowl|other"))
+
+
+def test_overlap_distinguishes_one_history_from_two_branch_wins():
+    cell = {
+        "fm30_redraw": "0",
+        "fm30_redraw_c": "1",
+        "fm30_redraw_motion": "1",
+        "uid": "one",
+        "seed": "2",
+        "task": "x",
+        "suite": "s",
+        "original_success": "0",
+    }
+    rows = [cell, dict(cell, fm30_redraw_motion="0"), dict(cell, fm30_redraw="1")]
+    (item,) = overlap(rows, set(cell))
+    assert item["cell"] == "clean_only"
+    assert item["draw"] == "fresh"
+    assert item["branches"] == 2
+    assert item["episodes"] == item["successes"] == item["episodes_succeeded"] == 1

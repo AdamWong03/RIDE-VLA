@@ -98,7 +98,7 @@ do
     views=(p c)
     if [[ "$name" == fm30 ]]
     then
-        views+=(one delayed redraw redraw_c redraw_one redraw_delayed motion grip redraw_motion redraw_grip)
+        views+=(one delayed redraw redraw_c redraw_one redraw_delayed motion grip redraw_motion redraw_grip redraw_text redraw_both)
     fi
     evaluate_frozen 0 "$name" --phase e2 --branches "$R/branches.csv" --views "${views[@]}" --workers 8 --graph
 done
@@ -118,7 +118,7 @@ python -m ecsd.eval.privileged.collect --root "$R" --docs "$J" --out "$R/primary
 python -m ecsd.eval.privileged.collect --root "$R" --docs "$J" --out "$R/e2.csv" \
     --branches "$R/branches.csv" --arms fm30_p fm30_c fm30_one fm30_redraw fm30_redraw_c released_p released_c \
     sd30_p sd30_c fm30_delayed fm30_redraw_one fm30_redraw_delayed fm20_p fm20_c sd20_p sd20_c \
-    fm30_motion fm30_grip fm30_redraw_motion fm30_redraw_grip
+    fm30_motion fm30_grip fm30_redraw_motion fm30_redraw_grip fm30_redraw_text fm30_redraw_both
 for name in fm30 released sd30 fm20 sd20
 do
     CUDA_VISIBLE_DEVICES=0 python -m ecsd.eval.privileged.fields --root "$R" --docs "$J" \
@@ -151,13 +151,15 @@ do
     evaluate_frozen 0 "$name" --views p c --workers 8 --graph --query-rgb --seed 20261216
     evaluate_frozen 0 "$name" --views p c --workers 8 --graph --query-rgb --split reserve
 done
+evaluate_frozen 0 fm30 --views late --workers 8 --graph --query-rgb --split reserve
+evaluate_frozen 0 fm30 --views text both --workers 8 --graph --query-rgb --split reserve
 python -m ecsd.eval.privileged.collect --root "$R" --docs "$J" --out "$R/e1.csv" --cameras "$R/cameras.csv" \
     --arms fm10_p sd10_p fm20_p sd20_p fm30_p sd30_p fm10_c sd10_c fm20_c sd20_c fm30_c sd30_c \
     released_p released_c fm30_text fm30_both fm30_early fm30_late fm20_text fm20_both
 python -m ecsd.eval.privileged.collect --root "$R" --docs "$J" --out "$R/e1_second.csv" \
     --arms "${core[@]}" fm10_p fm10_c sd10_p sd10_c --seed 20261216
 python -m ecsd.eval.privileged.collect --root "$R" --docs "$J" --out "$R/e1_reserve.csv" \
-    --arms "${core[@]}" --split reserve --cameras "$R/cameras_reserve.csv"
+    --arms "${core[@]}" fm30_late fm30_text fm30_both --split reserve --cameras "$R/cameras_reserve.csv"
 python -m ecsd.eval.privileged.stats --docs "$R" --label e1 "$R/e1.csv"
 python -m ecsd.eval.privileged.stats --docs "$R" --label e1_second "$R/e1_second.csv"
 python -m ecsd.eval.privileged.stats --docs "$R" --label e1_reserve "$R/e1_reserve.csv"
@@ -165,6 +167,7 @@ python -m ecsd.eval.privileged.stats --docs "$R" --label repeat --repeats "$R/e1
 python -m ecsd.eval.privileged.stats --docs "$R" --label expanded "$R/e1.csv" "$R/e1_reserve.csv"
 python -m ecsd.eval.privileged.factors --docs "$R" --label e1 "$R/e1.csv"
 python -m ecsd.eval.privileged.factors --docs "$R" --label expanded "$R/e1.csv" "$R/e1_reserve.csv"
+python -m ecsd.eval.privileged.factors --docs "$R" --label e1_reserve "$R/e1_reserve.csv"
 ```
 
 The goal intervention has its own manifest. The nominal simulator is created from each scene's BDDL, using that task's unmodified recorded state. The original task predicate is evaluated as usual and checked against the all-item monitor on every step.
@@ -348,7 +351,7 @@ With `--repeats`, [the repeated-seed tables](repeat_repeats.csv) keep one row pe
 ```bash
 python -m ecsd.eval.privileged.branches --root "$R" --docs "$J" --split reserve --out "$R/branches_reserve.csv"
 evaluate_frozen 1 fm30 --phase e2 --branches "$R/branches_reserve.csv" --split reserve --workers 8 --graph --query-rgb \
-    --views p c one delayed redraw redraw_c redraw_one redraw_delayed
+    --views p c one delayed redraw redraw_c redraw_one redraw_delayed redraw_text redraw_both redraw_motion redraw_grip
 for name in fm20 released
 do
     evaluate_frozen 0 "$name" --phase e2 --branches "$R/branches_reserve.csv" --split reserve \
@@ -357,7 +360,7 @@ done
 python -m ecsd.eval.privileged.collect --root "$R" --docs "$J" --out "$R/e2_reserve.csv" \
     --branches "$R/branches_reserve.csv" --split reserve --arms fm30_p fm30_c fm30_one fm30_delayed \
     fm30_redraw fm30_redraw_c fm30_redraw_one fm30_redraw_delayed \
-    fm20_redraw fm20_redraw_c released_redraw released_redraw_c
+    fm30_redraw_text fm30_redraw_both fm30_redraw_motion fm30_redraw_grip fm20_redraw fm20_redraw_c released_redraw released_redraw_c
 python -m ecsd.eval.privileged.stats --docs "$R" --label e2_reserve --branches "$R/e2_reserve.csv"
 python -m ecsd.eval.privileged.factors --docs "$R" --label e2_reserve --study e2 "$R/e2_reserve.csv"
 python -m ecsd.eval.privileged.stats --docs "$R" --label e2_expanded --branches "$R/e2.csv" "$R/e2_reserve.csv"
@@ -374,3 +377,37 @@ CUDA_VISIBLE_DEVICES=1 MUJOCO_EGL_DEVICE_ID=1 EGL_DEVICE_ID=1 \
 The images live only in memory during the probe. The server retains predictions in normalized and controller coordinates. Each pair uses the same eight noise keys across both policies, both histories, both images and every landmark. The actual draw that produced the original trajectory is used only for checking the query. The column `at` is space separated. A record can represent more than one landmark. The labels `matched1` and `matched2` always refer to the timestamps of the successful member of the pair. The `own` labels use the episode's own duration. The fields ending in `mse` excluding `command_mse` and both additive variance components use the normalized continuous commands in the first five actions. `flip` uses the sign of the actual gripper command.
 
 The first direct in-process check of the landmark actions failed at the very first decision. The simulator returns CHW arrays with channel-last storage after a NumPy transpose. Our socket evaluator serializes them in C order. The two representations contain identical pixel values and have different strides. On the first state, using the original strides changed the largest command coordinate by 0.00469. A contiguous copy and the normal socket serialization both reproduced the original command exactly. The failed probe was discarded. The corrected probe explicitly matches socket storage and rejects any disagreement with the recorded FM30 command. It also runs a separate negative control with the original strides and the recorded noise on those same images. The negative-control commands never drive the simulator. The two primary experiments use the socket evaluator throughout. The field analysis separately checks the stored commands.
+
+### Late-switch value
+
+The `late` rollout stores its two images at the first eligible replan. Check the original and late trajectories up to the decision, verify the image hashes and reproduce both action chunks before scoring separate draws. Carry out the following on the server after both `p` and `late` have completed. To recompute only the statistics from the published rows, omit `--root "$R"`.
+
+```bash
+for split in primary reserve
+do
+    CUDA_VISIBLE_DEVICES=0 python -m ecsd.eval.privileged.touch --root "$R" --docs "$J" --split "$split"
+done
+```
+
+The interrupted SD20 continuation job stopped on a wrist-image mismatch on the same task and at the same replan 14 noted above. All 108 saved continuations were retained. Reissuing the identical command requested only 28 uncompleted units. Neither an incomplete replay nor a failed prefix contributes an outcome. Future continuations repeat from reset up to twice **only** for a pure image mismatch, recording each such retry. All state, hash and protocol assertions still apply. The job table counts successfully saved units from both invocations. An interrupted job has no recorded total wall time. Its query count is a lower bound for the saved units, including both candidates in each channel intervention. The simulator may already have processed part of an uncompleted unit.
+
+## Cost of wrong choices in the language intervention
+
+```bash
+python -m ecsd.eval.privileged.routing --docs "$J" "$J/language_outcomes.csv" "$J/language_reserve.csv" "$J/language_rest.csv"
+```
+
+`language_decisions.csv` reports raw counts by exact label match and strict agreement of the two candidate orders. The wins and losses compare unconditional choice against using the original wording. `language_routing.csv` evaluates the prompt rule including all IDs, first on separate samples and then on the census. The `guarded` option uses the two-way choice only when the two orderings prefer the same task, otherwise the original prompt. No task label goes into this rule. If a check is wanted before completing all three blocks, supply only the finished file(s).
+
+Compare which item moved and what was achieved on each side of the intervention. Every `*_stages.csv` is assembled during collection from the step-level traces in Object and Spatial. The definition of a new alternative placement requires a false-to-true transition for that individual item. A correct ending has priority over all intermediate events.
+
+```bash
+python -m ecsd.eval.privileged.items --docs "$J" --study language "$J/language_outcomes.csv" "$J/language_reserve.csv" "$J/language_rest.csv"
+python -m ecsd.eval.privileged.items --docs "$J" --study layout "$J/layout_outcomes.csv"
+```
+
+## Matched continuation checks
+
+The overlap rows count how often another intervention succeeded in the exact same clean-only or perturbed-only cells. A history can contribute twice. The paired tables additionally count distinct histories with any gain, loss, or both, and the range of net pp after dropping one entire base task at a time. Read these alongside the paired unconditional contrasts. A large fraction in an outcome-selected cell cannot establish an overall benefit.
+
+The continuation checks enforce matching of both policy input hashes, raw wrist and clean RGB, physical and controller fingerprints, state, clocks and RNG. The two records requiring a matched single-worker rerender in the channel study are documented in [the audit](audit.md) and [the branch log](channel_replay.csv). Each used a one-row branch list in an independent root pointing at the same E1 archive, with `--workers 1 --graph` and no `--query-rgb`. The initial and matched versions remain in `technical/wrist_original` and `technical/wrist_all`. In each case use the run matching the existing motion source up to the first executed gripper sign difference. The control and amount of agreement determine retention. The goal result is not a criterion.

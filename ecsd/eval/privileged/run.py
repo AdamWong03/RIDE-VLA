@@ -14,7 +14,7 @@ from pathlib import Path
 from ecsd.eval import cluster, workqueue
 from ecsd.eval.privileged.geometry import AXIAL
 from ecsd.eval.privileged.manifest import SEED, TEXT_STUDIES, read, registry_files
-from ecsd.eval.privileged.rollout import CHANNELS, FIRST_CHUNK, TIMING
+from ecsd.eval.privileged.rollout import CHANNELS, FIRST_CHUNK, TIMING, ReplayPixelsError
 from ecsd.eval.privileged.weights import MODELS
 
 PILOT = (0, 3, 6, 9)
@@ -23,6 +23,8 @@ VIEWS = (
     "c",
     "redraw",
     "redraw_c",
+    "redraw_text",
+    "redraw_both",
     "text",
     "both",
     "retrieved",
@@ -124,7 +126,14 @@ def client(args, path, rank):
                 if args.phase in OBJECT_PHASES:
                     result, trace = trial(**shared)
                 else:
-                    result, trace = run_one(**shared, view=view, branch=branch, source=source)
+                    for attempt in range(3):
+                        try:
+                            result, trace = run_one(**shared, view=view, branch=branch, source=source)
+                            break
+                        except ReplayPixelsError as exc:
+                            if attempt == 2:
+                                raise
+                            print("retry render", args.model, view, branch, attempt + 1, str(exc), flush=True)
                 save(dest, row, branch, result, trace)
                 print(
                     "episode",

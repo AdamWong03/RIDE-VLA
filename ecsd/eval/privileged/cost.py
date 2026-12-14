@@ -9,6 +9,7 @@ import re
 from pathlib import Path
 
 from ecsd.eval.privileged.manifest import write_csv
+from ecsd.eval.privileged.rollout import CHANNELS
 
 
 def match(text, pattern):
@@ -20,17 +21,28 @@ def match(text, pattern):
 
 def job(path, pins):
     text = path.read_text()
-    if not text.startswith("planned ") or not re.search(r"^complete \d+ wall_seconds", text, re.M):
+    interrupted = "_incomplete_" in path.stem
+    if not text.startswith("planned ") or not (interrupted or re.search(r"^complete \d+ wall_seconds", text, re.M)):
         return None
     header = text.splitlines()[0]
     phase, split, seed = match(header, r"phase='(\w+)', split='(\w+)', seed=(\d+)")
     model, views = match(header, r"model='(\w+)', views=(\[[^\]]+\])")
     gpu, workers = match(header, r"gpu=(\d+), workers=(\d+)")
     total, missing = map(int, match(header, r"total (\d+) missing (\d+)"))
-    completed, seconds = match(text, r"^complete (\d+) wall_seconds ([\d.]+)")
-    episodes = re.findall(r"^episode \d+ \w+ \w+ \S+ \w+ (\d+) [\d.]+$", text, re.M)
-    if total != int(completed) or missing != len(episodes):
-        raise ValueError(f"Check episode accounting in {path}")
+    episodes = re.findall(r"^episode \d+ \w+ (\w+) \S+ (\w+) (\d+) [\d.]+$", text, re.M)
+    saved_queries = sum(
+        ((int(steps) + 4) // 5 - (0 if branch == "None" else int(branch))) * (2 if view in CHANNELS else 1)
+        for view, branch, steps in episodes
+    )
+    if interrupted:
+        if len(episodes) > missing or "Traceback" not in text:
+            raise ValueError(f"Not an interrupted worker log: {path}")
+        seconds, queries = None, saved_queries
+    else:
+        completed, seconds = match(text, r"^complete (\d+) wall_seconds ([\d.]+)")
+        queries = int(match(text, r"^served (\d+) queries"))
+        if total != int(completed) or missing != len(episodes) or queries < saved_queries:
+            raise ValueError(f"Check episode accounting in {path}")
     loaded = re.findall(r"^loading \w+ (\w+)$", text, re.M)
     if loaded != [pins[model]["sha256"]]:
         raise ValueError("Wrong weights")
@@ -46,9 +58,12 @@ def job(path, pins):
         "graph": int("graph=True" in header),
         "query_rgb": int("query_rgb=True" in header),
         "state_swap_checked": int("state-only substitution identical 4" in text),
-        "episodes": missing,
-        "steps_including_replay": sum(int(x) for x in episodes),
-        "queries": match(text, r"^served (\d+) queries"),
+        "interrupted": int(interrupted),
+        "render_retries": len(re.findall("^retry render ", text, re.M)),
+        "episodes": len(episodes),
+        "steps_including_replay": sum(int(x) for _, _, x in episodes),
+        "queries": queries,
+        "saved_queries": saved_queries,
         "load_check_s": match(text, r"^ready \w+ ([\d.]+) s"),
         "wall_s": seconds,
         "sampler_check": match(text, r"^order and padding checks (\w+)$"),
@@ -121,7 +136,7 @@ def main():
     write_csv(args.docs / "cost.csv", runs)
     if args.verified:
         (args.docs / "checks.json").write_text(json.dumps(checks(args.root, args.verified), indent=2) + "\n")
-    print({k: sum(float(x[k]) for x in runs) for k in ("episodes", "queries", "steps_including_replay", "wall_s")})
+    print({k: sum(float(x[k] or 0) for x in runs) for k in ("episodes", "queries", "steps_including_replay", "wall_s")})
 
 
 if __name__ == "__main__":

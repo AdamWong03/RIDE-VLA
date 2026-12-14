@@ -28,6 +28,11 @@ def contrasts(y):
 
 def tables(arms, branches):
     if branches:
+        yield (
+            "omit_suffix",
+            "nominal_rgb",
+            ("fm30_redraw", "fm30_redraw_text", "fm30_redraw_c", "fm30_redraw_both"),
+        )
         for name in ("", "redraw"):
             control = name or "p"
             prefix = name + "_" if name else ""
@@ -98,6 +103,37 @@ def summarize(rows, arms, *, branches):
     return rounded(estimates), patterns
 
 
+def overlap(rows, arms):
+    """Report overlap on the actual clean wins and losses. These cells are outcome-selected."""
+    for draw, a, prefix in (("original", "fm30_p", "fm30_"), ("fresh", "fm30_redraw", "fm30_redraw_")):
+        b = prefix + "c"
+        if not {a, b} <= set(arms):
+            continue
+        for original in ("0", "1"):
+            group = [r for r in rows if r["original_success"] == original]
+            for va, vb in (("0", "1"), ("1", "0")):
+                cell = [r for r in group if (r[a], r[b]) == (va, vb)]
+                if not cell:
+                    continue
+                for name in ("one", "delayed", "motion", "grip", "text", "both"):
+                    key = prefix + name
+                    if key not in arms:
+                        continue
+                    yes = [r for r in cell if r[key] == "1"]
+                    yield {
+                        "original_success": original,
+                        "draw": draw,
+                        "cell": "clean_only" if vb == "1" else "perturbed_only",
+                        "branches": len(cell),
+                        "episodes": len({(r["seed"], r["uid"]) for r in cell}),
+                        "tasks": len({(r["suite"], r["task"]) for r in cell}),
+                        "arm": key,
+                        "successes": len(yes),
+                        "episodes_succeeded": len({(r["seed"], r["uid"]) for r in yes}),
+                        "tasks_succeeded": len({(r["suite"], r["task"]) for r in yes}),
+                    }
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--docs", required=True, type=Path)
@@ -111,6 +147,8 @@ def main():
         if len({(r["seed"], r["uid"], r["branch"]) for r in rows}) != len(rows):
             raise ValueError("Duplicate continuation")
         arms = set.intersection(*(set(r) for r in rows))
+        if cells := list(overlap(rows, arms)):
+            write_csv(args.docs / (args.label + "_overlap.csv"), cells)
     else:
         source = read(args.docs / registry_files(args.study)[0])
         if args.study == "geometry":

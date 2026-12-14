@@ -1,0 +1,151 @@
+"""Does view disagreement relative to resampling identify useful late switches?"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import time
+from pathlib import Path
+
+import numpy as np
+
+from ecsd.eval.privileged.collect import verify_switch
+from ecsd.eval.privileged.manifest import SEED, read, seed_for, write_csv
+from ecsd.eval.privileged.rollout import raw_file
+from ecsd.eval.privileged.run import directory
+from ecsd.eval.privileged.setup import digest
+from ecsd.eval.privileged.signals import distribution
+from ecsd.eval.privileged.stats import Clusters, load_csv, rounded
+
+
+def at_contact(policy, row, prompt, original, late):
+    step = verify_switch("late", late, original)
+    result = {
+        "uid": row["uid"],
+        "step": step,
+        "p": int(original["success"]),
+        "late": int(late["success"]),
+        "paired_mse": None,
+        "redraw_mse": None,
+        "ratio": None,
+    }
+    if step is None:
+        if result["p"] != result["late"] or "switch_p" in late:
+            raise ValueError("Switch without contact")
+        return result
+    j = step // 5
+    images = [late["switch_p"], late["switch_c"]]
+    for im, k in zip(images, ("perturbed", "clean"), strict=True):
+        if digest(im) != original[k][j]:
+            raise ValueError("Mismatched pre-switch image")
+    seeds = [int(original["action_seed"][j]), *(seed_for(SEED, row["uid"] + "|touch", "action", i) for i in range(8))]
+    requests = [(im, original["robot"][j], prompt, s) for s in seeds for im in images]
+    outputs = policy(requests).reshape(9, 2, 10, 14)
+    for i, source in enumerate((original, late)):
+        if not np.array_equal(outputs[0, i, :, :7], source["normalized"][j]) or not np.array_equal(
+            outputs[0, i, :, 7:], source["actions"][j]
+        ):
+            raise ValueError(("Mismatched contact action", row["uid"], step, i))
+    stats = distribution(outputs[1:, 0, :5, :6], outputs[1:, 1, :5, :6])
+    a, b = stats["paired_mse"], stats["redraw_mse"]
+    if b <= 0:
+        raise ValueError("Missing sampling variation")
+    result.update(paired_mse=a, redraw_mse=b, ratio=a / b)
+    return result
+
+
+def measure(args, rows):
+    from ecsd.eval.privileged.policy import Frozen
+
+    start = time.monotonic()
+    policy = Frozen("fm30", args.root / "load.lock", args.docs / "weights.json", graph=True)
+    catalog = json.loads((args.root / "catalog.json").read_text())
+    sources = [directory(args.root, "e1", args.split, SEED, "fm30", k) for k in ("p", "late")]
+    data = []
+    for row in rows:
+        a, b = [raw_file(s, row, None) for s in sources]
+        with np.load(a) as original, np.load(b) as late:
+            data.append(at_contact(policy, row, catalog[row["uid"]]["prompt"], dict(original), dict(late)))
+        if len(data) % 20 == 0:
+            print(len(data), "verified", round(time.monotonic() - start, 2), "s", flush=True)
+    print("complete", len(data), round(time.monotonic() - start, 2), "s", flush=True)
+    return data
+
+
+def rank_failures(rows, metric):
+    eligible = []
+    for r in rows:
+        if r["p"] or r[metric] is None:
+            continue
+        controls = [
+            x[metric]
+            for x in rows
+            if x["p"]
+            and x[metric] is not None
+            and (x["suite"], x["task"], x["track"]) == (r["suite"], r["task"], r["track"])
+        ]
+        if controls:
+            score = (1 + np.sign(r[metric] - np.array(controls)).mean()) / 2
+            eligible.append({**r, "score": score, "pairs": len(controls)})
+    if not eligible:
+        return None
+    clusters = Clusters(eligible, population=False)
+    return {
+        "metric": metric,
+        "eligible_failures": len(eligible),
+        "pairs": sum(r["pairs"] for r in eligible),
+        "tasks": clusters.clusters,
+        **clusters.estimate([r["score"] for r in eligible]),
+    }
+
+
+def report(rows):
+    pairs, ranks = [], []
+    for track in ("camera", "sensor", "combined"):
+        block = [r for r in rows if track == "combined" or r["track"] == track]
+        if not block:
+            continue
+        for metric in ("paired_mse", "ratio"):
+            if result := rank_failures(block, metric):
+                ranks.append({"track": track, **result})
+        clusters = Clusters(block, population=True)
+        p, late = np.array([[r["p"], r["late"]] for r in block]).T
+        switch = np.array([r["ratio"] is not None and r["ratio"] > 1 for r in block])
+        gated = np.where(switch, late, p)
+        for name, x, y in (("late-p", p, late), ("selective-p", p, gated), ("selective-late", late, gated)):
+            pairs.append(
+                {
+                    "track": track,
+                    "contrast": name,
+                    "available": sum(r["ratio"] is not None for r in block),
+                    "selected": int(switch.sum()),
+                    **clusters.pair(x, y),
+                }
+            )
+    return rounded(pairs), rounded(ranks)
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--docs", type=Path, required=True)
+    p.add_argument("--root", type=Path, help="Omit to recompute statistics from the stored scalar probes")
+    p.add_argument("--split", choices=("primary", "reserve"), required=True)
+    args = p.parse_args()
+    rows = [r for r in read(args.docs / "manifest.csv") if r["split"] == args.split]
+    base = "touch_" + args.split
+    path = args.docs / (base + ".csv")
+    if args.root:
+        write_csv(path, measure(args, rows))
+    data = load_csv(path)
+    if [r["uid"] for r in data] != [r["uid"] for r in rows]:
+        raise ValueError("Incomplete probe")
+    for r, s in zip(rows, data, strict=True):
+        r.update({k: int(s[k]) for k in ("p", "late")})
+        r.update({k: float(s[k]) if s[k] else None for k in ("paired_mse", "ratio")})
+    comparisons, ranks = report(rows)
+    write_csv(args.docs / (base + "_paired.csv"), comparisons)
+    write_csv(args.docs / (base + "_concordance.csv"), ranks)
+
+
+if __name__ == "__main__":
+    main()
