@@ -18,7 +18,7 @@ from ecsd.eval.privileged.collect import PREFIX, verify_channels, verify_first_c
 from ecsd.eval.privileged.cost import job
 from ecsd.eval.privileged.directions import at_switch, moments
 from ecsd.eval.privileged.directions import summarize as direction_table
-from ecsd.eval.privileged.factors import contrasts, overlap, summarize
+from ecsd.eval.privileged.factors import contrasts, overlap, suffix_change, summarize
 from ecsd.eval.privileged.geometry import camera_pose, split_rotation
 from ecsd.eval.privileged.goal_stats import condition, vacancy_table
 from ecsd.eval.privileged.groups import angle_contrasts, groups
@@ -453,6 +453,19 @@ def test_first_and_later_success_interaction_uses_whole_paired_outcomes():
     assert effects[-1]["pp"] == pytest.approx(-100 / 3)
     assert {x["outcomes_00_10_01_11"] for x in counts} == {"0001", "0011", "0110"}
     assert all(x["tasks"] == 1 for x in counts)
+
+
+def test_suffix_change_preserves_eight_way_pairing():
+    arms = [m + "_" + k for m in ("fm20", "fm30") for k in ("p", "text", "c", "both")]
+    rows = [
+        dict(suite="s", task="foo", track="camera", population=10, **dict(zip(arms, outcomes, strict=True)))
+        for outcomes in ("00010011", "01100001")
+    ]
+    # Differences are -1 and +3, both in the same task.
+    assert suffix_change(rows, arms) == [
+        {"track": "camera", "units": 2, "tasks": 1, "pp": 100.0, "lo": 100.0, "hi": 100.0}
+    ]
+    assert not suffix_change(rows, arms[:-1])
 
 
 def test_concentration_deletes_whole_tasks_and_leaves_empty_weights_undefined():
