@@ -135,6 +135,8 @@ def comparisons(arms):
         ("fm30_text", "fm30_both"),
         ("fm30_p", "fm30_both"),
         ("fm30_p", "fm30_redraw"),
+        ("fm30_p", "fm30_one"),
+        ("fm30_one", "fm30_c"),
     ):
         if left in arms and right in arms:
             yield left, right
@@ -178,6 +180,8 @@ def records(manifest, outcomes):
     arms = None
     for path in outcomes:
         rows = load_csv(path)
+        if not rows:
+            raise ValueError(f"Empty outcome block {path}")
         split, seed = rows[0]["split"], rows[0]["seed"]
         group = {row["uid"]: row for row in manifest if row["split"] == split}
         if (
@@ -196,16 +200,120 @@ def records(manifest, outcomes):
     return allrows, arms
 
 
+def branch_records(manifest, outcomes, selection):
+    """Join complete E2 continuations against the frozen, outcome-conditioned selection.
+
+    An episode can contribute two related branch states. Keep both, reject missing
+    continuations, and validate selection metadata before computing any success rate.
+    The same selection may be repeated under another evaluation seed only when the
+    recorded FM control still reproduces its original outcome.
+    """
+    selected = load_csv(selection)
+    if not selected:
+        raise ValueError("Empty branch selection")
+    indexed = {r["uid"]: r for r in manifest}
+    expected = {}
+    for row in selected:
+        uid = row["uid"]
+        if uid not in indexed:
+            raise ValueError(f"Unknown selected episode {uid}")
+        item = indexed[uid]
+        branch, replans, success = (int(row[k]) for k in ("branch", "replans", "original_success"))
+        if not 0 <= branch < replans or success not in (0, 1):
+            raise ValueError(f"Invalid branch selection for {uid}")
+        if any(row[k] != item[k] for k in ("suite", "task", "track")):
+            raise ValueError(f"Branch selection metadata differs for {uid}")
+        key = (uid, branch)
+        if key in expected:
+            raise ValueError(f"Repeated selected branch {key}")
+        expected[key] = {**item, **row, "branch": branch, "replans": replans, "original_success": success}
+    allrows, arms = [], None
+    for path in outcomes:
+        rows = load_csv(path)
+        if not rows:
+            raise ValueError(f"Empty outcome block {path}")
+        split, seed = rows[0]["split"], rows[0]["seed"]
+        group = {key: r for key, r in expected.items() if r["split"] == split}
+        keys = [(r["uid"], int(r["branch"])) for r in rows]
+        if (
+            not group or len(group) != len(rows) or set(group) != set(keys)
+            or any(r["split"] != split or r["seed"] != seed for r in rows)
+        ):
+            raise ValueError(f"Unpaired or incomplete branch block {path}")
+        block = [k for k in rows[0] if k + "_steps" in rows[0]]
+        if "fm30_p" not in block:
+            raise ValueError("E2 requires the replayed fm30_p control")
+        arms = block if arms is None else [k for k in arms if k in block]
+        for key, row in zip(keys, rows, strict=True):
+            reference = group[key]
+            for field in ("suite", "task", "track", "match_to", "replans", "original_success"):
+                if str(reference[field]) != row[field]:
+                    raise ValueError(f"Branch selection metadata differs for {key}: {field}")
+            if int(row["fm30_p"]) != reference["original_success"]:
+                raise ValueError(f"Replay control outcome differs for {key}")
+            for arm in block:
+                if row[arm] not in ("0", "1"):
+                    raise ValueError(f"Nonbinary outcome {arm}")
+            allrows.append({**row, **reference, "seed": seed})
+    if len({(r["seed"], r["uid"], r["branch"]) for r in allrows}) != len(allrows):
+        raise ValueError("Repeated seed and branch")
+    if not arms:
+        raise ValueError("No common arms")
+    return allrows, arms
+
+
+def e2(rows, arms, *, reps=REPS):
+    """Conditional branch outcomes; never population-weight or extrapolate to the benchmark.
+
+    All branch states, repeated evaluation seeds and matched success controls from
+    one base task stay in the same bootstrap cluster. Rates are over branch states,
+    not independent episodes; report both denominators explicitly.
+    """
+    rates, paired = [], []
+    for track in ("camera", "sensor", "combined"):
+        for cohort, original_success in (("original_failures", 0), ("matched_successes", 1)):
+            block = [r for r in rows if (track == "combined" or r["track"] == track)
+                     and int(r["original_success"]) == original_success]
+            if not block:
+                continue
+            design = Clusters(block, population=False, reps=reps)
+            data = {arm: np.array([int(r[arm]) for r in block]) for arm in arms}
+            if any(not np.isin(x, [0, 1]).all() for x in data.values()):
+                raise ValueError("Nonbinary branch outcome")
+            scope = {
+                "track": track, "cohort": cohort, "unit": "branch_state",
+                "episodes": len({(r["seed"], r["uid"]) for r in block}),
+                "unique_episodes": len({r["uid"] for r in block}),
+                "eval_seeds": len({r["seed"] for r in block}),
+            }
+            for arm, x in data.items():
+                rates.append({**scope, "arm": arm, **design.rate(x)})
+            for a, b in comparisons(arms):
+                paired.append({**scope, "baseline": a, "intervention": b, **design.pair(data[a], data[b])})
+    return rounded(rates), rounded(paired)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--docs", type=Path, required=True)
-    parser.add_argument("--label", default="e1")
+    parser.add_argument("--phase", choices=("e1", "e2"), default="e1")
+    parser.add_argument("--branches", type=Path, help="frozen selection CSV, required for E2")
+    parser.add_argument("--label", default=None)
     parser.add_argument("outcomes", nargs="+", type=Path)
     args = parser.parse_args()
-    rows, arms = records(read(args.docs / "manifest.csv"), args.outcomes)
-    rates, paired = e1(rows, arms)
-    write_csv(args.docs / f"{args.label}_rates.csv", rates)
-    write_csv(args.docs / f"{args.label}_paired.csv", paired)
+    if (args.phase == "e2") != (args.branches is not None):
+        parser.error("--branches is required for E2 and only used with --phase e2")
+    manifest = read(args.docs / "manifest.csv")
+    if args.phase == "e2":
+        rows, arms = branch_records(manifest, args.outcomes, args.branches)
+        rates, paired = e2(rows, arms)
+    else:
+        rows, arms = records(manifest, args.outcomes)
+        rates, paired = e1(rows, arms)
+    label = args.label or args.phase
+    write_csv(args.docs / f"{label}_rates.csv", rates)
+    if paired:
+        write_csv(args.docs / f"{label}_paired.csv", paired)
 
 
 if __name__ == "__main__":

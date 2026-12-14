@@ -1,31 +1,17 @@
-"""The AEFD trainer: demonstration flow matching plus shared-expert functional distillation.
+"""Paired flow-matching and action-output self-distillation for pi0.5.
 
-Method: docs/experiments/2026-12-02-aefd-final-method.md §2.
+Current research mainline: ``--task-warmup`` trains all student parameters from
+pi05_base, first on official demonstrations and then on paired observations.
+The EMA reference reads the clean observation under inference_mode; the student
+reads its perturbed counterpart. Both decodes share flow time and noise. FM
+supervises all 32 output channels, while SD supervises the seven control channels.
+The EMA also provides the evaluation weights. Its target coefficient is calibrated
+at the phase boundary, ramped, and optionally stopped by --sd-stop-step (default 0,
+full-duration SD). Stopping SD leaves FM, optimization and EMA updates running.
 
-    PYTHONPATH=$ECSD_REPO torchrun --nproc_per_node 8 -m ecsd.train --init CKPT/ \
-        --norm-stats norm_stats.json --data CACHE/ --out RUN/ --aefd-calibration RUN/grad_share.json
-
-One step, one flow state per row, two decodes of it through the *same* frozen action expert:
-
-* **student.** The student VLM reads the perturbed view -- clean rows read the identity render
-  instead -- and the frozen expert returns ``v_S = D0(E_theta(o), x_t, t)``. ``|v_S - u_t|^2`` is the
-  demonstration loss, unchanged, and the anchor of the run.
-* **reference.** The frozen pi0.5 VLM reads the clean view and the same expert returns
-  ``v_T = D0(E0(o_c), x_t, t)``, under ``inference_mode``: a target, not a graph.
-* **AEFD.** ``|P7(v_S) - sg(P7(v_T))|^2`` on the seven robot control channels, on perturbed rows
-  only. The expert is frozen, so the gradient lands on the student VLM -- which is the whole point:
-  the term is defined by which representation differences the expert that will be deployed can see.
-
-Loss: ``L = L_FM + weight * L_AEFD``. The weight comes from a VLM-scoped gradient-share calibration
-(``--calibrate-grad-share``) and is fixed for the run. ``--aefd-warmup`` exists but the recipe
-leaves it at 0: the learning rate already warms up over 500 steps, and the two gradients are
-aligned at step 0 (``cos = +0.53``, docs §6.1).
-
-Cost: two joint passes per step, the reference without a graph, and no action sampling anywhere on
-the training path -- no Euler loop, no noise seeds, no acceptance filter.
-
-No fallbacks: a batch without its paired view is the producer's bug and fails in
-``Inputs.observation``.
+Historical modes retain the frozen expert and fixed-checkpoint reference for
+reproduction. Those modes are not the current continuous EMA method. See README
+and the dated experiment records for the corresponding recipes and results.
 """
 from __future__ import annotations
 
@@ -71,8 +57,7 @@ log = logging.getLogger("ecsd.train")
 
 #: openpi's asset id for LIBERO; ``serve_policy.py`` looks for the norm stats under it
 ASSET_ID = "physical-intelligence/libero"
-#: the evaluation EMA's decay. The distillation reference is frozen, not averaged: averaging it is
-#: what let a teacher and a deployed expert drift apart (docs §1).
+#: Evaluation EMA decay; continuous mode also uses this average as its teacher.
 EMA = 0.999
 #: substrings of every parameter of the action expert -- its transformer, the two action
 #: projections, the time conditioning and pi0's state projection. ``action_time_mlp_*``, pi0's
@@ -117,6 +102,9 @@ def parse_args(argv=None):
                         "stream; the distillation weight is exactly zero over them")
     p.add_argument("--sd-ramp", type=int, default=2000,
                    help="steps after the task warmup over which lambda ramps 0 -> lambda_max")
+    p.add_argument("--sd-stop-step", type=int, default=0,
+                   help="continuous-mode development option: stop SD after this many completed "
+                        "optimizer updates; 0 retains full-duration SD. FM and evaluation EMA continue")
     p.add_argument("--sd-target-share", type=float, default=0.20,
                    help="continuous mode: target VLM gradient share (default 0.2), or 0 for FM only")
     p.add_argument("--sd-calibrate-batches", type=int, default=50,
@@ -212,6 +200,13 @@ def parse_args(argv=None):
         p.error("--calibrate-target must be strictly between 0 and 1")
     if args.calibrate_grad_share < 0:
         p.error("--calibrate-grad-share must be nonnegative")
+    if args.sd_stop_step < 0:
+        p.error("--sd-stop-step must be nonnegative")
+    if args.sd_stop_step and (
+        not args.task_warmup or args.sd_target_share <= 0
+        or not args.task_warmup < args.sd_stop_step < args.steps
+    ):
+        p.error("--sd-stop-step requires continuous SD and must lie strictly between task warmup and total steps")
     if args.task_warmup:
         # the continuous mode is one process with two streams: an official warmup and a paired
         # distillation phase. Each of these would silently mean something else in that shape.
@@ -321,14 +316,15 @@ def aefd_weight(step: int, *, weight: float, warmup: int) -> float:
     return weight * min(1.0, step / warmup) if warmup > 0 else weight
 
 
-def sd_weight(step: int, *, lam: float, task_warmup: int, ramp: int) -> float:
+def sd_weight(step: int, *, lam: float, task_warmup: int, ramp: int, stop_step: int = 0) -> float:
     """The distillation weight of the continuous schedule, offset by the task warmup.
 
     ``step`` counts *completed* optimizer steps, so the first paired update (``step == task_warmup``)
-    carries ``lam / ramp`` and full weight is reached ``ramp`` steps later. The step-zero ramp in
-    ``aefd_weight`` cannot express this: its origin is the start of the run, not the phase boundary.
+    carries ``lam / ramp`` and full weight is reached ``ramp`` steps later. With
+    ``stop_step=N``, update N may carry SD and update N+1 does not. Zero disables
+    the stop. ``aefd_weight`` instead measures its ramp from the start of the run.
     """
-    if step < task_warmup:
+    if step < task_warmup or (stop_step and step >= stop_step):
         return 0.0
     return lam * min(1.0, (step - task_warmup + 1) / max(1, ramp))
 
@@ -1071,7 +1067,7 @@ def save_ema(ema: EmaTeacher, out: Path, name: str, norm_stats, meta: dict, *,
 
 
 TRAINING_STATE_CONTRACT = ("init", "data", "norm_stats", "official_data", "steps", "task_warmup",
-                           "sd_ramp", "batch", "accum")
+                           "sd_ramp", "sd_stop_step", "batch", "accum")
 
 
 def training_state_contract(args) -> dict:
@@ -1315,6 +1311,26 @@ def ema_updates(teacher_ema, eval_ema) -> float:
 
 # ----------------------------------------------------------------------------- main
 
+def build_reference_model(config, weights, device):
+    """Load the extra SD model without shifting the FM/SD training random streams.
+
+    Checkpoint loading first initialises parameters on the target device. Those
+    discarded initial values must not change subsequent training noise. Preserve
+    Python and NumPy too, including when model loading raises.
+    """
+    device = torch.device(device)
+    devices = []
+    if device.type == "cuda":
+        devices = [device.index if device.index is not None else torch.cuda.current_device()]
+    python_state, numpy_state = random.getstate(), np.random.get_state()
+    try:
+        with torch.random.fork_rng(devices=devices):
+            return build_model(config, weights, device)
+    finally:
+        random.setstate(python_state)
+        np.random.set_state(numpy_state)
+
+
 def main(argv=None) -> int:
     args = parse_args(argv)
     refuse_unimplemented_resume(args)
@@ -1395,10 +1411,10 @@ def main(argv=None) -> int:
                 parameter.requires_grad_(False)
     reference_net = None
     if compute_aefd:
-        # the frozen reference is the checkpoint itself, not a moving average of the student, and it
-        # is the same expert's decode that the student is measured against. An FM-only arm never
-        # builds it: 7.2 GB and a load from shared storage that it would not use.
-        reference_net = VelocityNet(build_model(config, args.init, device),
+        # Initialise from the checkpoint; EMA mode subsequently refreshes this forward copy.
+        # FM-only does not build the reference. Isolate its discarded random initialization
+        # so selecting SD does not shift the student's subsequent random draws.
+        reference_net = VelocityNet(build_reference_model(config, args.init, device),
                                     image_keys=CAMERA_SLOTS).requires_grad_(False).eval()
         reference_net_model = reference_net.model
     # Evaluation EMA is saved by rank 0 only and never runs forward during training: keeping a
@@ -1459,6 +1475,7 @@ def main(argv=None) -> int:
             "online_aug_prob": args.online_aug_prob,
             "paraphrase_prob": args.paraphrase_prob, "clean_fm_prob": args.clean_fm_prob,
             "optimizer_precision": "fp32_master", "args": vars(args),
+            "reference_init_preserves_rng": True,
             "input_contract": {"discrete_state": bool(inputs.discrete_state),
                                "state": "raw_simulator", "state_normalization": "inputs_quantile_once",
                                "action_horizon": config.action_horizon,
@@ -1505,7 +1522,8 @@ def main(argv=None) -> int:
             weight = 0.0
         elif args.task_warmup:
             weight = 0.0 if not compute_aefd else sd_weight(
-                step, lam=lam_max, task_warmup=args.task_warmup, ramp=args.sd_ramp)
+                step, lam=lam_max, task_warmup=args.task_warmup, ramp=args.sd_ramp,
+                stop_step=args.sd_stop_step)
         else:
             weight = aefd_weight(step, weight=args.aefd_weight, warmup=args.aefd_warmup)
         t_compute = time.time()
@@ -1610,6 +1628,9 @@ def main(argv=None) -> int:
                                             lam_max=lam_max, optim=optim, teacher_ema=teacher_ema,
                                             args=args, world=world)
             continue
+        # After the optional SD window, retain the FM path and EMA updates but
+        # skip the reference forward entirely. The default (stop_step=0) is unchanged.
+        active_aefd = compute_aefd and not (args.sd_stop_step and step >= args.sd_stop_step)
         batch = next(batches)
         data_s = time.time() - t_data
         for micro in range(args.accum):
@@ -1623,13 +1644,13 @@ def main(argv=None) -> int:
             with no_sync(None if micro == args.accum - 1 else ddp_net):
                 t_core = time.time()
                 terms = step_terms(net, reference_net, student, inputs, batch, device,
-                                   compute_aefd=compute_aefd, clean_fm_prob=args.clean_fm_prob,
+                                   compute_aefd=active_aefd, clean_fm_prob=args.clean_fm_prob,
                                    online_aug_prob=args.online_aug_prob)
                 scaled = dataclasses.replace(
                     terms, demo_row=terms.demo_row.float() / args.accum,
                     aefd_row=terms.aefd_row.float() / args.accum)
                 micro_loss = (total_row_loss(scaled.demo_row, scaled.aefd_row, weight).mean()
-                              if compute_aefd else scaled.demo_row.mean())
+                              if active_aefd else scaled.demo_row.mean())
                 map_stage("forward", time.time() - t_core)
                 t_back = time.time()
                 micro_loss.backward()
@@ -1637,7 +1658,7 @@ def main(argv=None) -> int:
             demo_sum = scaled.demo_row if demo_sum is None else demo_sum + scaled.demo_row
             aefd_sum = scaled.aefd_row if aefd_sum is None else aefd_sum + scaled.aefd_row
             last = terms
-        loss = (total_row_loss(demo_sum, aefd_sum, weight).mean() if compute_aefd
+        loss = (total_row_loss(demo_sum, aefd_sum, weight).mean() if active_aefd
                 else demo_sum.mean())
         # the log is a property of the run, so both terms are averaged over ranks and reduced in
         # float32: a bf16 mean over 256 rows of eight ranks is a worse number than the loss deserves

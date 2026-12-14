@@ -15,7 +15,10 @@ def launch(tmp_path):
     scripts = tmp_path / "scripts"
     scripts.mkdir()
     for name in ("train.sh", "cluster_train.sh"):
-        shutil.copyfile(Path(__file__).resolve().parents[1] / "scripts" / name, scripts / name)
+        source = Path(__file__).resolve().parents[1] / "scripts" / name
+        if name == "cluster_train.sh" and not source.exists():
+            continue  # machine-local wrapper, not shipped in the repository
+        shutil.copyfile(source, scripts / name)
     base = tmp_path / "pi05_base_jax2pt"
     pairs = tmp_path / "official" / "pairs_v2"
     tokenizer = tmp_path / "big_vision" / "paligemma_tokenizer.model"
@@ -46,6 +49,8 @@ def launch(tmp_path):
     }
 
     def run(*options, script="train.sh", mode="continuous_ema", overrides=None, error=None):
+        if not (scripts / script).exists():
+            pytest.skip(f"Machine-local launcher {script} is not present")
         capture.unlink(missing_ok=True)
         result = subprocess.run(
             ["bash", str(scripts / script), mode, *options],
@@ -93,6 +98,8 @@ def test_cluster_forwards_the_control_flag_to_the_trainer(launch, tmp_path, seed
 
 def test_direct_defaults_environment_and_cli_precedence(launch):
     default = launch()
+    assert default.sd_stop_step == 0
+    assert launch(overrides={"SD_STOP_STEP": "20000"}).sd_stop_step == 20000
     assert default.sd_target_share == pytest.approx(0.2)
     assert default.seed == 42
     env = {"SD_TARGET_SHARE": "0", "SEED": "43"}

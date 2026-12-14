@@ -1,25 +1,29 @@
 # RIDE-VLA / AEFD
 
-Action-Expert Functional Distillation for pi0.5, built on the pinned OpenPI submodule.
+基于 OpenPI 的同状态观测自蒸馏研究。**当前主线是从 π0.5 Base 出发的全参数 continuous EMA；较早的冻结 Action Expert 配方是历史对照。**
 
-A mature VLA is `pi0 = D0 ∘ E0`: a vision-language prefix encoder and an action expert that turns
-that prefix into an action chunk. A frozen, LIBERO-finetuned `D0` decodes two observations of the
-same physical state — the clean one and a perturbed one — and the student encoder `E_theta` is
-trained until both decodes agree on the seven robot control channels. `D0` is frozen, so the
-gradient of that agreement reaches all 18 VLM layers and the vision tower, and it is also the
-expert that is deployed: one expert evaluates and generates, with no second model at inference.
+学生在扰动观测和改写指令上学习动作，EMA 教师读取同物理状态的干净观测和原指令。
+两者共享流时间与噪声，训练目标为：
 
 ```
-L = L_FM + λ · L_AEFD
-L_FM   = mean_32((v_S − u_t)²)                      every row, native 32-channel flow matching
-L_AEFD = mean_7((P7(v_S) − sg(P7(v_T)))²)           perturbed rows only, λ from a gradient calibration
+L = L_FM + λ(step) · L_SD
+L_FM = mean_32((v_student − (noise − action))²)
+L_SD = mean_7((v_student − stop_gradient(v_teacher))²)
 ```
 
-`v_S = D0(E_theta(o_p, l_p), x_t, t)`, `v_T = D0(E0(o_c, l_c), x_t, t)`. FM keeps action
-correctness; the distillation teaches the student to drive the deployed action generator under
-altered observations. Method, recipe and implementation contract:
-[docs/experiments/2026-12-02-aefd-final-method.md](docs/experiments/2026-12-02-aefd-final-method.md).
-Data, input/output contract and evaluation protocol: [docs/ECSD.md](docs/ECSD.md).
+前 10k 步使用官方 LIBERO 数据做 FM，后 20k 步使用 `pairs_v2`。
+VLM 与 Action Expert 均训练；教师每步用 FP32 EMA 更新。部署只使用一份 EMA 策略。
+蒸馏系数在 10k 边界校准，随后用 2k 步拉升；默认保持到训练结束。
+
+截至 2026-12-15，最终 EMA 的 LIBERO-Plus 计数为增强 FM **9077/10030（90.50%）**、
+SD **9073/10030（90.46%）**。尚未证明当前 SD 有稳定增益；也不能把区间包含零解释为等效。
+这些是已有单训练种子结果，不能用后续代码修复追溯性地升级其证据强度。
+
+- [当前状态、研发候选与执行入口](docs/experiments/2026-12-15-development-status.md)
+- [已完成的诊断与计数](docs/experiments/2026-12-15-distillation-diagnosis.md)
+- [已固定的配对闭环协议](docs/experiments/2026-12-15-privileged/protocol.md)
+- [历史冻结 Expert 方法](docs/experiments/2026-12-02-aefd-final-method.md)
+- [数据与输入输出约定](docs/ECSD.md)
 
 ## Environment and checks
 
@@ -45,7 +49,27 @@ replacements are installed by setup. Set `WITH_LIBERO=1` for simulator dependenc
 environment: evaluation loads the model in-process. The benchmark source and assets must be
 available separately via `LIBERO_HOME`/`PYTHONPATH`.
 
-## Data and training (8×A100 defaults)
+## 当前训练入口
+
+配置 `ECSD_INIT` 为 `pi05_base_jax2pt`、`ECSD_PAIRS` 为 `pairs_v2`，并设置
+`OFFICIAL_DATA`、`ECSD_NORM_STATS` 和 `ECSD_PARAPHRASES`。以下是启动命令示例，不表示已执行新实验。
+默认有效 batch 为 256，训练 30k 步，每个输出目录必须是新的。
+
+```bash
+bash scripts/train.sh continuous_ema --sd-target-share=0 --seed=42 --tag=_fm_new
+bash scripts/train.sh continuous_ema --sd-target-share=0.2 --seed=42 --tag=_sd_new
+
+# 待验证的有限时段候选；默认 SD_STOP_STEP=0 保持原配方。
+SD_STOP_STEP=20000 bash scripts/train.sh continuous_ema --sd-target-share=0.2 --seed=42 --tag=_sd_stop20_new
+```
+
+新代码隔离参考模型初始化的随机流；历史结果仍保留其随机流不完全配对的局限。
+`SD_STOP_STEP=20000` 表示第 20000 次更新仍可含 SD，第 20001 次起关闭 SD 和教师前向；
+FM、优化器与评测 EMA 继续。这个配置尚无训练或闭环结果。
+
+## 数据构建与历史 2×2 训练入口
+
+下面的 2×2 配方以成熟 LIBERO checkpoint 为起点，不能当作当前 continuous EMA 主线的启动命令。
 
 ```bash
 # Offline same-state pair cache: all six perturbation categories, LIBERO-plus-aligned camera
@@ -77,7 +101,7 @@ torchrun --nproc_per_node 8 -m ecsd.train \
   --aefd-calibration runs/calib_aefd/grad_share.json
 ```
 
-`--aefd-calibration` and `--aefd-weight` are mutually exclusive and one is required; an FM arm
+`--aefd-calibration` and `--aefd-weight` are mutually exclusive and one is required; a historical FM arm
 passes `--aefd-weight 0` and never builds the reference model. A calibration is a measurement of
 one configuration's gradients, so the trainer refuses a report measured under a different expert
 freeze or clean-row fraction, and it must be rerun when the checkpoint or the cache changes.
@@ -105,7 +129,7 @@ benchmark result.
 | `ecsd/data/pairset.py` | paired images, raw state, LeRobot-padded normalised action chunks, paraphrase bank |
 | `ecsd/model.py` | common model/input path, state normalised once, GPU online photometric/sensor augmentation |
 | `ecsd/flow.py` | the joint pass at a given flow state, and the Euler sampler |
-| `ecsd/train.py` | FM + seven-channel AEFD against the frozen reference, FP32 master AdamW, evaluation EMA, calibration |
+| `ecsd/train.py` | FM + seven-channel AEFD against a frozen or EMA reference, FP32 master AdamW, evaluation EMA, calibration |
 | `ecsd/eval/` | EGL-guarded evaluation client and resumable work queue |
 | `tools/` | alignment/render/numerical checks, checkpoint conversion, step-cost benchmark |
 | `tests/` | unit and regression tests |
