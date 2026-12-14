@@ -72,7 +72,21 @@ def render_nominal(env, reference: dict, render) -> np.ndarray:
 
 
 @contextlib.contextmanager
-def capture(env, reference: dict, camera_track: bool, *, extra_view=None):
+def hold_rgb(env):
+    """Retain only the unconsumed RGB between decisions. Keep the native sensor clock."""
+    sensors = [env.env._observables[k] for k in ("agentview_image", "robot0_eye_in_hand_image")]
+    saved = [(s, s._sensor) for s in sensors]
+    try:
+        for s, original in saved:
+            s._sensor = functools.wraps(original)(lambda cache, previous=s._current_observed_value: previous)
+        yield
+    finally:
+        for s, original in saved:
+            s._sensor = original
+
+
+@contextlib.contextmanager
+def capture(env, reference: dict, camera_track: bool, *, extra_view=None, query_rgb=False):
     """Observe at the native camera's substep. The cached RGB predates the end of env.step."""
     saved = {}
     step = env.step
@@ -82,6 +96,9 @@ def capture(env, reference: dict, camera_track: bool, *, extra_view=None):
         nonlocal count
         count += 1
         index = count - libero_env.NUM_STEPS_WAIT
+        if query_rgb and index > 0 and index % 5:
+            with hold_rgb(env):
+                return step(action)
         if index < 0 or index % 5:
             return step(action)
         saved.clear()
@@ -121,7 +138,7 @@ def capture(env, reference: dict, camera_track: bool, *, extra_view=None):
 
 
 @contextlib.contextmanager
-def episode(root: Path, plus: Path, row: dict, metadata: dict, seed: int, *, extra_view=None):
+def episode(root: Path, plus: Path, row: dict, metadata: dict, seed: int, *, extra_view=None, query_rgb=False):
     suite = row["suite"]
     env_seed = seed_for(seed, row["uid"], "env")
     t = metadata[row["uid"]]
@@ -136,7 +153,7 @@ def episode(root: Path, plus: Path, row: dict, metadata: dict, seed: int, *, ext
         # apply the identical transform only when queried, with its own per-replan seed.
         env.noise = 0
         actor = actors.Actor(env, t["prompt"], libero_env.max_steps_for(suite), np.array(t["state"]), env_seed)
-        with capture(env, ref, row["track"] == "camera", extra_view=extra_view) as saved:
+        with capture(env, ref, row["track"] == "camera", extra_view=extra_view, query_rgb=query_rgb) as saved:
             with contextlib.redirect_stdout(io.StringIO()):
                 actor.start()
             native = camera(env)

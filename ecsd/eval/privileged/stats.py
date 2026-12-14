@@ -137,12 +137,23 @@ def comparisons(arms):
         ("fm30_p", "fm30_redraw"),
         ("fm30_p", "fm30_retrieved"),
         ("fm30_retrieved", "fm30_c"),
+        ("fm30_p", "fm30_choice"),
+        ("fm30_retrieved", "fm30_choice"),
+        ("fm30_choice", "fm30_c"),
+        ("sd30_p", "sd30_choice"),
+        ("sd30_choice", "sd30_c"),
+        ("fm30_choice", "sd30_choice"),
         ("fm30_redraw", "fm30_redraw_c"),
         ("fm30_c", "fm30_redraw_c"),
         ("fm30_p", "fm30_swing"),
         ("fm30_p", "fm30_twist"),
         ("fm30_twist", "fm30_c"),
         ("fm30_swing", "fm30_c"),
+        ("fm30_p", "fm30_early"),
+        ("fm30_p", "fm30_late"),
+        ("fm30_early", "fm30_c"),
+        ("fm30_late", "fm30_c"),
+        ("fm30_early", "fm30_late"),
     ):
         if left in arms and right in arms:
             yield left, right
@@ -205,6 +216,50 @@ def records(manifest, outcomes):
     return allrows, arms
 
 
+def reproducibility(rows, arms):
+    """Estimate the second moment of ID-specific success gaps with independent evaluations."""
+    blocks = defaultdict(dict)
+    for r in rows:
+        blocks[r["seed"]][r["uid"]] = r
+    if len(blocks) != 2 or len({r["split"] for r in rows}) != 1:
+        raise ValueError("Expected two seeds of one split")
+    x, y = blocks.values()
+    if set(x) != set(y) or len(x) + len(y) != len(rows):
+        raise ValueError("Different or duplicated IDs")
+    summary = []
+    tracks = sorted({r["track"] for r in rows})
+    for track in [*tracks, "combined"] if len(tracks) > 1 else tracks:
+        uids = [uid for uid in x if track == "combined" or x[uid]["track"] == track]
+        design = Clusters([x[uid] for uid in uids], population=True)
+        for base, treatment in comparisons(arms):
+            a, b = [np.array([int(block[uid][treatment]) - int(block[uid][base]) for uid in uids]) for block in (x, y)]
+            product = a * b
+            result = {
+                "track": track,
+                "baseline": base,
+                "intervention": treatment,
+                "ids": len(uids),
+                "tasks": design.clusters,
+                "changed_first": int(np.count_nonzero(a)),
+                "changed_second": int(np.count_nonzero(b)),
+                "both_win": int(((a == 1) & (b == 1)).sum()),
+                "both_loss": int(((a == -1) & (b == -1)).sum()),
+                "opposite": int((product < 0).sum()),
+            }
+            for name, score in (
+                ("signed", (a + b) / 2),
+                ("discordance", (a * a + b * b) / 2),
+                ("second_moment", product),
+                ("conditional_variance", (a - b) ** 2 / 2),
+                ("win_on_other_seed", ((a > 0) * b + (b > 0) * a) / 2),
+            ):
+                values = design.mean(score)
+                result[name] = values[0]
+                result[name + "_lo"], result[name + "_hi"] = interval(values[1:])
+            summary.append(result)
+    return rounded(summary)
+
+
 def e2(paths):
     """Describe the selected sample separately for failures and matched successful controls."""
     arms = None
@@ -264,6 +319,7 @@ def main():
     parser.add_argument("--label", default="e1")
     parser.add_argument("--branches", action="store_true")
     parser.add_argument("--camera-only", action="store_true")
+    parser.add_argument("--repeats", action="store_true")
     parser.add_argument("--study", default="e1", choices=("e1", *TEXT_STUDIES))
     parser.add_argument("outcomes", nargs="+", type=Path)
     args = parser.parse_args()
@@ -275,6 +331,8 @@ def main():
             manifest = [r for r in manifest if r["track"] == "camera"]
         rows, arms = records(manifest, args.outcomes)
         rates, paired = e1(rows, arms)
+        if args.repeats:
+            write_csv(args.docs / f"{args.label}_repeats.csv", reproducibility(rows, arms))
     write_csv(args.docs / f"{args.label}_rates.csv", rates)
     write_csv(args.docs / f"{args.label}_paired.csv", paired)
 

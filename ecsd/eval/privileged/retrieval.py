@@ -54,14 +54,26 @@ def digest(text):
     return hashlib.sha256(text.encode()).hexdigest()
 
 
-def routed(root, rows, catalog):
-    guesses = {r["query_sha256"]: r["prediction"] for r in load_csv(root / "gte_text.csv")}
-    return [dict(row, retrieved=guesses[digest(catalog[row["uid"]]["prompt"])]) for row in rows]
+def routed(root, rows, catalog, *, choice=False):
+    methods = {"retrieved": "gte", **({"choice": "choice"} if choice else {})}
+    guesses = {
+        k: {r["query_sha256"]: r["prediction"] for r in load_csv(root / f"{name}_text.csv")}
+        for k, name in methods.items()
+    }
+    results = []
+    for row in rows:
+        key = digest(catalog[row["uid"]]["prompt"])
+        results.append({**row, **{k: g[key] for k, g in guesses.items()}})
+    return results
 
 
 def effective(row, view):
     """A cache hit requires an identical string at the same episode, policy and noise keys."""
-    return "c" if view == "retrieved" and row["retrieved"] == row["canonical"] else view
+    if view in {"retrieved", "choice"} and row[view] == row["canonical"]:
+        return "c"
+    if view == "choice" and row["choice"] == row["retrieved"]:
+        return "retrieved"
+    return view
 
 
 def jaccard(queries, candidates):
@@ -104,8 +116,8 @@ def fm_text(args):
     return embed
 
 
-def gte_text(args):
-    """Use built-in Qwen2 with an explicit bidirectional mask and stream one local shard at a time."""
+def qwen(folder, pins, *, bidirectional):
+    """Use built-in Transformers and stream one local shard at a time."""
     import torch
     from safetensors import safe_open
     from transformers import Qwen2Config, Qwen2Model, Qwen2TokenizerFast
@@ -113,16 +125,11 @@ def gte_text(args):
 
     from ecsd.eval.privileged.weights import sha
 
-    folder = args.gte
     config = Qwen2Config.from_pretrained(folder, local_files_only=True)
-    if config.is_causal or config.use_sliding_window:
-        raise ValueError("Expected the bidirectional GTE model")
+    if bool(getattr(config, "is_causal", True)) == bidirectional or config.use_sliding_window:
+        raise ValueError("Unexpected attention config")
     config._attn_implementation = "sdpa"
     tokenizer = Qwen2TokenizerFast.from_pretrained(folder, local_files_only=True, padding_side="right")
-    # This checkpoint's custom tokenizer appends EOS. The built-in Qwen2 tokenizer
-    # ignores add_eos_token, so request plain tokens and supply the terminator once.
-    if not json.loads((folder / "tokenizer_config.json").read_text())["add_eos_token"]:
-        raise ValueError("Expected GTE's EOS pooling contract")
     with torch.device("meta"):
         model = Qwen2Model(config)
     model.bfloat16().to_empty(device="cuda").eval().requires_grad_(False)
@@ -148,10 +155,20 @@ def gte_text(args):
         hashes[path.name] = sha(path)
     if remaining:
         raise ValueError("Missing parameters")
-    path = args.docs / "gte.json"
-    if path.exists() and json.loads(path.read_text()) != hashes:
+    if pins.exists() and json.loads(pins.read_text()) != hashes:
         raise ValueError("Text model has changed")
-    path.write_text(json.dumps(hashes, indent=2, sort_keys=True) + "\n")
+    pins.write_text(json.dumps(hashes, indent=2, sort_keys=True) + "\n")
+    return model, tokenizer
+
+
+def gte_text(args):
+    import torch
+
+    # This checkpoint's custom tokenizer appends EOS. The built-in Qwen2 tokenizer
+    # ignores add_eos_token, so request plain tokens and supply the terminator once.
+    if not json.loads((args.gte / "tokenizer_config.json").read_text())["add_eos_token"]:
+        raise ValueError("Expected GTE's EOS pooling contract")
+    model, tokenizer = qwen(args.gte, args.docs / "gte.json", bidirectional=True)
 
     def embed(texts):
         batch = tokenizer(
@@ -236,6 +253,66 @@ def rank(texts, bank, score):
     return rounded(rows)
 
 
+def decide(first, second, ab, ba):
+    """Express both binary log odds in the same order. Positive favors the first command."""
+    margin = 0.5 * (ab - ba)
+    if not np.isfinite(margin):
+        raise ValueError("Invalid log odds")
+    return {"prediction": first if margin >= 0 else second, "margin": margin, "ab": ab, "ba": ba}
+
+
+def choose(args, texts):
+    import torch
+    from safetensors import safe_open
+
+    def question(tokenizer, request, a, b):
+        return tokenizer.apply_chat_template(
+            [
+                {
+                    "role": "system",
+                    "content": "Identify which of two robot commands means the same thing as the request. "
+                    "Preserve the requested action, objects, attributes, spatial relations and destination. "
+                    "Ignore conversational context. Reply with just A or B.",
+                },
+                {"role": "user", "content": f"Request: {request}\nA: {a}\nB: {b}"},
+            ],
+            add_generation_prompt=True,
+            tokenize=False,
+        )
+
+    def score(batch):
+        tokens = tokenizer(batch, add_special_tokens=False, padding=True, return_tensors="pt").to("cuda")
+        x = model(input_ids=tokens.input_ids, attention_mask=tokens.attention_mask, use_cache=False)
+        last = x.last_hidden_state[torch.arange(len(batch), device="cuda"), tokens.attention_mask.sum(-1) - 1]
+        logits = last.float() @ head.T
+        return (logits[:, 0] - logits[:, 1]).cpu().tolist()
+
+    guesses = {r["query_sha256"]: r for r in load_csv(args.root / "gte_text.csv")}
+    results = []
+    with torch.inference_mode():
+        model, tokenizer = qwen(args.judge, args.docs / "judge.json", bidirectional=False)
+        query_ids = [tokenizer.encode(c, add_special_tokens=False) for c in ("A", "B")]
+        if [len(v) for v in query_ids] != [1, 1]:
+            raise ValueError("Expected one token per label")
+        filename = json.loads((args.judge / "model.safetensors.index.json").read_text())["weight_map"]["lm_head.weight"]
+        with safe_open(args.judge / filename, framework="pt", device="cpu") as f:
+            head = f.get_tensor("lm_head.weight")[[x[0] for x in query_ids]].float().to("cuda")
+        prompts = sorted(set(texts))
+        for i in range(0, len(prompts), 8):
+            batch, keys = [], []
+            for text in prompts[i : i + 8]:
+                key = digest(text)
+                first, second = guesses[key]["prediction"], guesses[key]["runner_up"]
+                keys.append((key, first, second))
+                batch.extend([question(tokenizer, text, first, second), question(tokenizer, text, second, first)])
+            scores = score(batch)
+            for (key, first, second), ab, ba in zip(keys, scores[::2], scores[1::2], strict=True):
+                results.append({"query_sha256": key, **decide(first, second, ab, ba)})
+            if i % 200 == 0:
+                print(len(results), "text pairs", flush=True)
+    return rounded(results)
+
+
 def score_predictions(args, catalog):
     source = json.loads((args.root / "catalog.json").read_text())
     canonical = {
@@ -243,7 +320,7 @@ def score_predictions(args, catalog):
         for r in read(args.docs / "manifest.csv")
     }
     split = {r["uid"]: r["split"] for r in read(args.docs / "language.csv")}
-    methods = ("jaccard", "fm30", "gte")
+    methods = ("jaccard", "fm30", "gte", "choice")
     guesses = {method: {r["query_sha256"]: r for r in load_csv(args.root / f"{method}_text.csv")} for method in methods}
     output = []
     for uid, record in sorted(catalog.items()):
@@ -255,6 +332,11 @@ def score_predictions(args, catalog):
             result = guesses[method][key]
             row[method] = result["prediction"]
             row[method + "_margin"] = result["margin"]
+        row["second"] = guesses["gte"][key]["runner_up"]
+        row["ab"] = guesses["choice"][key]["ab"]
+        row["ba"] = guesses["choice"][key]["ba"]
+        if row["choice"] not in (row["gte"], row["second"]):
+            raise ValueError("Unexpected selection")
         output.append(row)
     if len(output) != 1537:
         raise ValueError("Incomplete registry")
@@ -268,8 +350,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, required=True)
     parser.add_argument("--docs", type=Path, required=True)
-    parser.add_argument("--method", choices=("jaccard", "fm30", "gte", "score"), required=True)
+    parser.add_argument("--method", choices=("jaccard", "fm30", "gte", "choice", "score"), required=True)
     parser.add_argument("--gte", type=Path)
+    parser.add_argument("--judge", type=Path)
     args = parser.parse_args()
     catalog = json.loads((args.root / "language_catalog.json").read_text())
     if args.method == "score":
@@ -280,7 +363,8 @@ def main():
         raise ValueError("Wrong paraphrase bank")
     print("bank sha256", hashlib.sha256(BANK.read_bytes()).hexdigest())
     scores = jaccard if args.method == "jaccard" else lambda a, b: cosine(args, a, b)
-    rows = rank([x["prompt"] for x in catalog.values()], bank, scores)
+    texts = [x["prompt"] for x in catalog.values()]
+    rows = choose(args, texts) if args.method == "choice" else rank(texts, bank, scores)
     write_csv(args.root / f"{args.method}_text.csv", rows)
     print(len(rows), "distinct prompts")
 

@@ -950,3 +950,589 @@ order,split,sample,uid,suite,task_id,task,track,subtype,level,view,noise,canonic
 948,reserve,16,libero_object-1130,libero_object,1130,pick_up_the_salad_dressing_and_place_it_in_the_basket,language,3,3,0_0_100_0_0,0,pick up the salad dressing and place it in the basket,0,36
 949,reserve,16,libero_goal-1438,libero_goal,1438,put_the_bowl_on_the_plate,language,2,2,0_0_100_0_0,0,put the bowl on the plate,0,35
 950,reserve,16,libero_10-1192,libero_10,1192,KITCHEN_SCENE3_turn_on_the_stove_and_put_the_moka_pot_on_it,language,3,3,0_0_100_0_0,0,turn on the stove and put the moka pot on it,0,41
+951,rest,24,libero_goal-1340,libero_goal,1340,put_the_cream_cheese_in_the_bowl,language,5,5,0_0_100_0_0,0,put the cream cheese in the bowl,0,48
+952,rest,26,libero_goal-1477,libero_goal,1477,put_the_wine_bottle_on_the_rack,language,3,3,0_0_100_0_0,0,put the wine bottle on the rack,0,50
+953,rest,16,libero_goal-1419,libero_goal,1419,turn_on_the_stove,language,1,1,0_0_100_0_0,0,turn on the stove,0,40
+954,rest,26,libero_goal-1492,libero_goal,1492,put_the_wine_bottle_on_the_rack,language,5,5,0_0_100_0_0,0,put the wine bottle on the rack,0,50
+955,rest,18,libero_10-1262,libero_10,1262,LIVING_ROOM_SCENE5_put_the_white_mug_on_the_left_plate_and_put_the_yellow_and_white_mug_on_the_right_plate,language,3,3,0_0_100_0_0,0,put the white mug on the left plate and put the yellow and white mug on the right plate,0,42
+956,rest,17,libero_10-1391,libero_10,1391,LIVING_ROOM_SCENE1_put_both_the_alphabet_soup_and_the_cream_cheese_box_in_the_basket,language,3,3,0_0_100_0_0,0,put both the alphabet soup and the cream cheese box in the basket,0,41
+957,rest,19,libero_object-1381,libero_object,1381,pick_up_the_orange_juice_and_place_it_in_the_basket,language,5,5,0_0_100_0_0,0,pick up the orange juice and place it in the basket,0,43
+958,rest,8,libero_spatial-1185,libero_spatial,1185,pick_up_the_black_bowl_on_the_ramekin_and_place_it_on_the_plate,language,2,2,0_0_100_0_0,0,pick up the black bowl on the ramekin and place it on the plate,0,32
+959,rest,13,libero_object-1193,libero_object,1193,pick_up_the_ketchup_and_place_it_in_the_basket,language,1,1,0_0_100_0_0,0,pick up the ketchup and place it in the basket,0,37
+960,rest,23,libero_spatial-1342,libero_spatial,1342,pick_up_the_black_bowl_on_the_wooden_cabinet_and_place_it_on_the_plate,language,3,3,0_0_100_0_0,0,pick up the black bowl on the wooden cabinet and place it on the plate,0,47
+961,rest,22,libero_spatial-1214,libero_spatial,1214,pick_up_the_black_bowl_next_to_the_cookie_box_and_place_it_on_the_plate,language,1,1,0_0_100_0_0,0,pick up the black bowl next to the cookie box and place it on the plate,0,46
+962,rest,15,libero_goal-1307,libero_goal,1307,push_the_plate_to_the_front_of_the_stove,language,5,5,0_0_100_0_0,0,push the plate to the front of the stove,0,39
+963,rest,22,libero_spatial-1020,libero_spatial,1020,pick_up_the_black_bowl_between_the_plate_and_the_ramekin_and_place_it_on_the_plate,language,2,2,0_0_100_0_0,0,pick up the black bowl between the plate and the ramekin and place it on the plate,0,46
+964,rest,18,libero_object-1267,libero_object,1267,pick_up_the_milk_and_place_it_in_the_basket,language,5,5,0_0_100_0_0,0,pick up the milk and place it in the basket,0,42
+965,rest,16,libero_goal-1414,libero_goal,1414,turn_on_the_stove,language,4,4,0_0_100_0_0,0,turn on the stove,0,40
+966,rest,18,libero_spatial-1106,libero_spatial,1106,pick_up_the_black_bowl_on_the_cookie_box_and_place_it_on_the_plate,language,4,4,0_0_100_0_0,0,pick up the black bowl on the cookie box and place it on the plate,0,42
+967,rest,22,libero_spatial-0990,libero_spatial,990,pick_up_the_black_bowl_between_the_plate_and_the_ramekin_and_place_it_on_the_plate,language,4,4,0_0_100_0_0,0,pick up the black bowl between the plate and the ramekin and place it on the plate,0,46
+968,rest,18,libero_10-1279,libero_10,1279,LIVING_ROOM_SCENE5_put_the_white_mug_on_the_left_plate_and_put_the_yellow_and_white_mug_on_the_right_plate,language,3,3,0_0_100_0_0,0,put the white mug on the left plate and put the yellow and white mug on the right plate,0,42
+969,rest,22,libero_spatial-1247,libero_spatial,1247,pick_up_the_black_bowl_next_to_the_cookie_box_and_place_it_on_the_plate,language,1,1,0_0_100_0_0,0,pick up the black bowl next to the cookie box and place it on the plate,0,46
+970,rest,24,libero_goal-1377,libero_goal,1377,put_the_cream_cheese_in_the_bowl,language,3,3,0_0_100_0_0,0,put the cream cheese in the bowl,0,48
+971,rest,22,libero_goal-1116,libero_goal,1116,open_the_middle_drawer_of_the_cabinet,language,5,5,0_0_100_0_0,0,open the middle drawer of the cabinet,0,46
+972,rest,12,libero_object-1220,libero_object,1220,pick_up_the_tomato_sauce_and_place_it_in_the_basket,language,4,4,0_0_100_0_0,0,pick up the tomato sauce and place it in the basket,0,36
+973,rest,22,libero_spatial-0997,libero_spatial,997,pick_up_the_black_bowl_between_the_plate_and_the_ramekin_and_place_it_on_the_plate,language,3,3,0_0_100_0_0,0,pick up the black bowl between the plate and the ramekin and place it on the plate,0,46
+974,rest,13,libero_object-1188,libero_object,1188,pick_up_the_ketchup_and_place_it_in_the_basket,language,2,2,0_0_100_0_0,0,pick up the ketchup and place it in the basket,0,37
+975,rest,20,libero_goal-1280,libero_goal,1280,put_the_bowl_on_top_of_the_cabinet,language,1,1,0_0_100_0_0,0,put the bowl on top of the cabinet,0,44
+976,rest,12,libero_object-1103,libero_object,1103,pick_up_the_salad_dressing_and_place_it_in_the_basket,language,2,2,0_0_100_0_0,0,pick up the salad dressing and place it in the basket,0,36
+977,rest,19,libero_object-1395,libero_object,1395,pick_up_the_orange_juice_and_place_it_in_the_basket,language,5,5,0_0_100_0_0,0,pick up the orange juice and place it in the basket,0,43
+978,rest,23,libero_10-1254,libero_10,1254,KITCHEN_SCENE4_put_the_black_bowl_in_the_bottom_drawer_of_the_cabinet_and_close_it,language,4,4,0_0_100_0_0,0,put the black bowl in the bottom drawer of the cabinet and close it,0,47
+979,rest,26,libero_goal-1216,libero_goal,1216,open_the_top_drawer_and_put_the_bowl_inside,language,5,5,0_0_100_0_0,0,open the top drawer and put the bowl inside,0,50
+980,rest,26,libero_goal-1205,libero_goal,1205,open_the_top_drawer_and_put_the_bowl_inside,language,5,5,0_0_100_0_0,0,open the top drawer and put the bowl inside,0,50
+981,rest,26,libero_goal-1238,libero_goal,1238,open_the_top_drawer_and_put_the_bowl_inside,language,5,5,0_0_100_0_0,0,open the top drawer and put the bowl inside,0,50
+982,rest,15,libero_goal-1189,libero_goal,1189,put_the_wine_bottle_on_top_of_the_cabinet,language,1,1,0_0_100_0_0,0,put the wine bottle on top of the cabinet,0,39
+983,rest,17,libero_10-1402,libero_10,1402,LIVING_ROOM_SCENE1_put_both_the_alphabet_soup_and_the_cream_cheese_box_in_the_basket,language,1,1,0_0_100_0_0,0,put both the alphabet soup and the cream cheese box in the basket,0,41
+984,rest,23,libero_10-1235,libero_10,1235,KITCHEN_SCENE4_put_the_black_bowl_in_the_bottom_drawer_of_the_cabinet_and_close_it,language,5,5,0_0_100_0_0,0,put the black bowl in the bottom drawer of the cabinet and close it,0,47
+985,rest,22,libero_spatial-0998,libero_spatial,998,pick_up_the_black_bowl_between_the_plate_and_the_ramekin_and_place_it_on_the_plate,language,1,1,0_0_100_0_0,0,pick up the black bowl between the plate and the ramekin and place it on the plate,0,46
+986,rest,26,libero_goal-1500,libero_goal,1500,put_the_wine_bottle_on_the_rack,language,5,5,0_0_100_0_0,0,put the wine bottle on the rack,0,50
+987,rest,22,libero_goal-1104,libero_goal,1104,open_the_middle_drawer_of_the_cabinet,language,4,4,0_0_100_0_0,0,open the middle drawer of the cabinet,0,46
+988,rest,21,libero_spatial-1290,libero_spatial,1290,pick_up_the_black_bowl_next_to_the_plate_and_place_it_on_the_plate,language,2,2,0_0_100_0_0,0,pick up the black bowl next to the plate and place it on the plate,0,45
+989,rest,22,libero_spatial-1028,libero_spatial,1028,pick_up_the_black_bowl_between_the_plate_and_the_ramekin_and_place_it_on_the_plate,language,3,3,0_0_100_0_0,0,pick up the black bowl between the plate and the ramekin and place it on the plate,0,46
+990,rest,18,libero_object-1269,libero_object,1269,pick_up_the_milk_and_place_it_in_the_basket,language,1,1,0_0_100_0_0,0,pick up the milk and place it in the basket,0,42
+991,rest,13,libero_spatial-1144,libero_spatial,1144,pick_up_the_black_bowl_in_the_top_drawer_of_the_wooden_cabinet_and_place_it_on_the_plate,language,5,5,0_0_100_0_0,0,pick up the black bowl in the top drawer of the wooden cabinet and place it on the plate,0,37
+992,rest,18,libero_spatial-1099,libero_spatial,1099,pick_up_the_black_bowl_on_the_cookie_box_and_place_it_on_the_plate,language,3,3,0_0_100_0_0,0,pick up the black bowl on the cookie box and place it on the plate,0,42
+993,rest,21,libero_10-1121,libero_10,1121,LIVING_ROOM_SCENE2_put_both_the_alphabet_soup_and_the_tomato_sauce_in_the_basket,language,1,1,0_0_100_0_0,0,put both the alphabet soup and the tomato sauce in the basket,0,45
+994,rest,20,libero_goal-1259,libero_goal,1259,put_the_bowl_on_top_of_the_cabinet,language,2,2,0_0_100_0_0,0,put the bowl on top of the cabinet,0,44
+995,rest,23,libero_spatial-1349,libero_spatial,1349,pick_up_the_black_bowl_on_the_wooden_cabinet_and_place_it_on_the_plate,language,5,5,0_0_100_0_0,0,pick up the black bowl on the wooden cabinet and place it on the plate,0,47
+996,rest,25,libero_object-1346,libero_object,1346,pick_up_the_chocolate_pudding_and_place_it_in_the_basket,language,3,3,0_0_100_0_0,0,pick up the chocolate pudding and place it in the basket,0,49
+997,rest,21,libero_spatial-1303,libero_spatial,1303,pick_up_the_black_bowl_next_to_the_plate_and_place_it_on_the_plate,language,2,2,0_0_100_0_0,0,pick up the black bowl next to the plate and place it on the plate,0,45
+998,rest,22,libero_spatial-1240,libero_spatial,1240,pick_up_the_black_bowl_next_to_the_cookie_box_and_place_it_on_the_plate,language,1,1,0_0_100_0_0,0,pick up the black bowl next to the cookie box and place it on the plate,0,46
+999,rest,11,libero_goal-1429,libero_goal,1429,put_the_bowl_on_the_plate,language,5,5,0_0_100_0_0,0,put the bowl on the plate,0,35
+1000,rest,4,libero_10-1325,libero_10,1325,STUDY_SCENE1_pick_up_the_book_and_place_it_in_the_back_compartment_of_the_caddy,language,5,5,0_0_100_0_0,0,pick up the book and place it in the back compartment of the caddy,0,28
+1001,rest,21,libero_10-1128,libero_10,1128,LIVING_ROOM_SCENE2_put_both_the_alphabet_soup_and_the_tomato_sauce_in_the_basket,language,3,3,0_0_100_0_0,0,put both the alphabet soup and the tomato sauce in the basket,0,45
+1002,rest,24,libero_goal-1359,libero_goal,1359,put_the_cream_cheese_in_the_bowl,language,5,5,0_0_100_0_0,0,put the cream cheese in the bowl,0,48
+1003,rest,18,libero_10-1474,libero_10,1474,KITCHEN_SCENE6_put_the_yellow_and_white_mug_in_the_microwave_and_close_it,language,3,3,0_0_100_0_0,0,put the yellow and white mug in the microwave and close it,0,42
+1004,rest,18,libero_spatial-1095,libero_spatial,1095,pick_up_the_black_bowl_on_the_cookie_box_and_place_it_on_the_plate,language,2,2,0_0_100_0_0,0,pick up the black bowl on the cookie box and place it on the plate,0,42
+1005,rest,22,libero_10-1344,libero_10,1344,LIVING_ROOM_SCENE6_put_the_white_mug_on_the_plate_and_put_the_chocolate_pudding_to_the_right_of_the_plate,language,1,1,0_0_100_0_0,0,put the white mug on the plate and put the chocolate pudding to the right of the plate,0,46
+1006,rest,26,libero_goal-1236,libero_goal,1236,open_the_top_drawer_and_put_the_bowl_inside,language,5,5,0_0_100_0_0,0,open the top drawer and put the bowl inside,0,50
+1007,rest,22,libero_spatial-1007,libero_spatial,1007,pick_up_the_black_bowl_between_the_plate_and_the_ramekin_and_place_it_on_the_plate,language,4,4,0_0_100_0_0,0,pick up the black bowl between the plate and the ramekin and place it on the plate,0,46
+1008,rest,25,libero_object-1334,libero_object,1334,pick_up_the_chocolate_pudding_and_place_it_in_the_basket,language,1,1,0_0_100_0_0,0,pick up the chocolate pudding and place it in the basket,0,49
+1009,rest,18,libero_spatial-1110,libero_spatial,1110,pick_up_the_black_bowl_on_the_cookie_box_and_place_it_on_the_plate,language,5,5,0_0_100_0_0,0,pick up the black bowl on the cookie box and place it on the plate,0,42
+1010,rest,18,libero_10-1264,libero_10,1264,LIVING_ROOM_SCENE5_put_the_white_mug_on_the_left_plate_and_put_the_yellow_and_white_mug_on_the_right_plate,language,4,4,0_0_100_0_0,0,put the white mug on the left plate and put the yellow and white mug on the right plate,0,42
+1011,rest,12,libero_object-1126,libero_object,1126,pick_up_the_salad_dressing_and_place_it_in_the_basket,language,1,1,0_0_100_0_0,0,pick up the salad dressing and place it in the basket,0,36
+1012,rest,12,libero_object-1120,libero_object,1120,pick_up_the_salad_dressing_and_place_it_in_the_basket,language,1,1,0_0_100_0_0,0,pick up the salad dressing and place it in the basket,0,36
+1013,rest,19,libero_object-1360,libero_object,1360,pick_up_the_orange_juice_and_place_it_in_the_basket,language,5,5,0_0_100_0_0,0,pick up the orange juice and place it in the basket,0,43
+1014,rest,23,libero_spatial-1371,libero_spatial,1371,pick_up_the_black_bowl_on_the_wooden_cabinet_and_place_it_on_the_plate,language,2,2,0_0_100_0_0,0,pick up the black bowl on the wooden cabinet and place it on the plate,0,47
+1015,rest,21,libero_10-1136,libero_10,1136,LIVING_ROOM_SCENE2_put_both_the_alphabet_soup_and_the_tomato_sauce_in_the_basket,language,1,1,0_0_100_0_0,0,put both the alphabet soup and the tomato sauce in the basket,0,45
+1016,rest,16,libero_goal-1415,libero_goal,1415,turn_on_the_stove,language,4,4,0_0_100_0_0,0,turn on the stove,0,40
+1017,rest,17,libero_10-1174,libero_10,1174,KITCHEN_SCENE3_turn_on_the_stove_and_put_the_moka_pot_on_it,language,4,4,0_0_100_0_0,0,turn on the stove and put the moka pot on it,0,41
+1018,rest,18,libero_10-1297,libero_10,1297,LIVING_ROOM_SCENE5_put_the_white_mug_on_the_left_plate_and_put_the_yellow_and_white_mug_on_the_right_plate,language,3,3,0_0_100_0_0,0,put the white mug on the left plate and put the yellow and white mug on the right plate,0,42
+1019,rest,2,libero_object-1152,libero_object,1152,pick_up_the_bbq_sauce_and_place_it_in_the_basket,language,5,5,0_0_100_0_0,0,pick up the bbq sauce and place it in the basket,0,26
+1020,rest,20,libero_goal-1255,libero_goal,1255,put_the_bowl_on_top_of_the_cabinet,language,5,5,0_0_100_0_0,0,put the bowl on top of the cabinet,0,44
+1021,rest,17,libero_10-1199,libero_10,1199,KITCHEN_SCENE3_turn_on_the_stove_and_put_the_moka_pot_on_it,language,4,4,0_0_100_0_0,0,turn on the stove and put the moka pot on it,0,41
+1022,rest,26,libero_goal-1230,libero_goal,1230,open_the_top_drawer_and_put_the_bowl_inside,language,5,5,0_0_100_0_0,0,open the top drawer and put the bowl inside,0,50
+1023,rest,22,libero_10-1336,libero_10,1336,LIVING_ROOM_SCENE6_put_the_white_mug_on_the_plate_and_put_the_chocolate_pudding_to_the_right_of_the_plate,language,2,2,0_0_100_0_0,0,put the white mug on the plate and put the chocolate pudding to the right of the plate,0,46
+1024,rest,18,libero_object-1265,libero_object,1265,pick_up_the_milk_and_place_it_in_the_basket,language,3,3,0_0_100_0_0,0,pick up the milk and place it in the basket,0,42
+1025,rest,26,libero_goal-1463,libero_goal,1463,put_the_wine_bottle_on_the_rack,language,1,1,0_0_100_0_0,0,put the wine bottle on the rack,0,50
+1026,rest,26,libero_goal-1494,libero_goal,1494,put_the_wine_bottle_on_the_rack,language,5,5,0_0_100_0_0,0,put the wine bottle on the rack,0,50
+1027,rest,6,libero_10-1415,libero_10,1415,KITCHEN_SCENE8_put_both_moka_pots_on_the_stove,language,5,5,0_0_100_0_0,0,put both moka pots on the stove,0,30
+1028,rest,21,libero_10-1131,libero_10,1131,LIVING_ROOM_SCENE2_put_both_the_alphabet_soup_and_the_tomato_sauce_in_the_basket,language,3,3,0_0_100_0_0,0,put both the alphabet soup and the tomato sauce in the basket,0,45
+1029,rest,21,libero_spatial-1289,libero_spatial,1289,pick_up_the_black_bowl_next_to_the_plate_and_place_it_on_the_plate,language,2,2,0_0_100_0_0,0,pick up the black bowl next to the plate and place it on the plate,0,45
+1030,rest,22,libero_spatial-1016,libero_spatial,1016,pick_up_the_black_bowl_between_the_plate_and_the_ramekin_and_place_it_on_the_plate,language,4,4,0_0_100_0_0,0,pick up the black bowl between the plate and the ramekin and place it on the plate,0,46
+1031,rest,15,libero_goal-1323,libero_goal,1323,push_the_plate_to_the_front_of_the_stove,language,5,5,0_0_100_0_0,0,push the plate to the front of the stove,0,39
+1032,rest,17,libero_10-1410,libero_10,1410,LIVING_ROOM_SCENE1_put_both_the_alphabet_soup_and_the_cream_cheese_box_in_the_basket,language,1,1,0_0_100_0_0,0,put both the alphabet soup and the cream cheese box in the basket,0,41
+1033,rest,22,libero_spatial-1212,libero_spatial,1212,pick_up_the_black_bowl_next_to_the_cookie_box_and_place_it_on_the_plate,language,4,4,0_0_100_0_0,0,pick up the black bowl next to the cookie box and place it on the plate,0,46
+1034,rest,18,libero_10-1290,libero_10,1290,LIVING_ROOM_SCENE5_put_the_white_mug_on_the_left_plate_and_put_the_yellow_and_white_mug_on_the_right_plate,language,2,2,0_0_100_0_0,0,put the white mug on the left plate and put the yellow and white mug on the right plate,0,42
+1035,rest,25,libero_object-1338,libero_object,1338,pick_up_the_chocolate_pudding_and_place_it_in_the_basket,language,1,1,0_0_100_0_0,0,pick up the chocolate pudding and place it in the basket,0,49
+1036,rest,18,libero_10-1468,libero_10,1468,KITCHEN_SCENE6_put_the_yellow_and_white_mug_in_the_microwave_and_close_it,language,2,2,0_0_100_0_0,0,put the yellow and white mug in the microwave and close it,0,42
+1037,rest,25,libero_object-1327,libero_object,1327,pick_up_the_chocolate_pudding_and_place_it_in_the_basket,language,3,3,0_0_100_0_0,0,pick up the chocolate pudding and place it in the basket,0,49
+1038,rest,12,libero_object-1123,libero_object,1123,pick_up_the_salad_dressing_and_place_it_in_the_basket,language,3,3,0_0_100_0_0,0,pick up the salad dressing and place it in the basket,0,36
+1039,rest,21,libero_spatial-1314,libero_spatial,1314,pick_up_the_black_bowl_next_to_the_plate_and_place_it_on_the_plate,language,4,4,0_0_100_0_0,0,pick up the black bowl next to the plate and place it on the plate,0,45
+1040,rest,22,libero_spatial-1208,libero_spatial,1208,pick_up_the_black_bowl_next_to_the_cookie_box_and_place_it_on_the_plate,language,1,1,0_0_100_0_0,0,pick up the black bowl next to the cookie box and place it on the plate,0,46
+1041,rest,12,libero_object-1204,libero_object,1204,pick_up_the_tomato_sauce_and_place_it_in_the_basket,language,1,1,0_0_100_0_0,0,pick up the tomato sauce and place it in the basket,0,36
+1042,rest,23,libero_spatial-1369,libero_spatial,1369,pick_up_the_black_bowl_on_the_wooden_cabinet_and_place_it_on_the_plate,language,2,2,0_0_100_0_0,0,pick up the black bowl on the wooden cabinet and place it on the plate,0,47
+1043,rest,22,libero_10-1332,libero_10,1332,LIVING_ROOM_SCENE6_put_the_white_mug_on_the_plate_and_put_the_chocolate_pudding_to_the_right_of_the_plate,language,4,4,0_0_100_0_0,0,put the white mug on the plate and put the chocolate pudding to the right of the plate,0,46
+1044,rest,21,libero_spatial-1315,libero_spatial,1315,pick_up_the_black_bowl_next_to_the_plate_and_place_it_on_the_plate,language,3,3,0_0_100_0_0,0,pick up the black bowl next to the plate and place it on the plate,0,45
+1045,rest,24,libero_goal-1349,libero_goal,1349,put_the_cream_cheese_in_the_bowl,language,5,5,0_0_100_0_0,0,put the cream cheese in the bowl,0,48
+1046,rest,26,libero_goal-1246,libero_goal,1246,open_the_top_drawer_and_put_the_bowl_inside,language,5,5,0_0_100_0_0,0,open the top drawer and put the bowl inside,0,50
+1047,rest,19,libero_object-1359,libero_object,1359,pick_up_the_orange_juice_and_place_it_in_the_basket,language,4,4,0_0_100_0_0,0,pick up the orange juice and place it in the basket,0,43
+1048,rest,22,libero_spatial-1223,libero_spatial,1223,pick_up_the_black_bowl_next_to_the_cookie_box_and_place_it_on_the_plate,language,1,1,0_0_100_0_0,0,pick up the black bowl next to the cookie box and place it on the plate,0,46
+1049,rest,25,libero_object-1352,libero_object,1352,pick_up_the_chocolate_pudding_and_place_it_in_the_basket,language,1,1,0_0_100_0_0,0,pick up the chocolate pudding and place it in the basket,0,49
+1050,rest,25,libero_object-1341,libero_object,1341,pick_up_the_chocolate_pudding_and_place_it_in_the_basket,language,4,4,0_0_100_0_0,0,pick up the chocolate pudding and place it in the basket,0,49
+1051,rest,12,libero_object-1121,libero_object,1121,pick_up_the_salad_dressing_and_place_it_in_the_basket,language,3,3,0_0_100_0_0,0,pick up the salad dressing and place it in the basket,0,36
+1052,rest,15,libero_goal-1182,libero_goal,1182,put_the_wine_bottle_on_top_of_the_cabinet,language,5,5,0_0_100_0_0,0,put the wine bottle on top of the cabinet,0,39
+1053,rest,18,libero_10-1453,libero_10,1453,KITCHEN_SCENE6_put_the_yellow_and_white_mug_in_the_microwave_and_close_it,language,4,4,0_0_100_0_0,0,put the yellow and white mug in the microwave and close it,0,42
+1054,rest,12,libero_object-1115,libero_object,1115,pick_up_the_salad_dressing_and_place_it_in_the_basket,language,1,1,0_0_100_0_0,0,pick up the salad dressing and place it in the basket,0,36
+1055,rest,12,libero_object-1105,libero_object,1105,pick_up_the_salad_dressing_and_place_it_in_the_basket,language,1,1,0_0_100_0_0,0,pick up the salad dressing and place it in the basket,0,36
+1056,rest,17,libero_10-1191,libero_10,1191,KITCHEN_SCENE3_turn_on_the_stove_and_put_the_moka_pot_on_it,language,4,4,0_0_100_0_0,0,turn on the stove and put the moka pot on it,0,41
+1057,rest,4,libero_object-1235,libero_object,1235,pick_up_the_butter_and_place_it_in_the_basket,language,3,3,0_0_100_0_0,0,pick up the butter and place it in the basket,0,28
+1058,rest,13,libero_spatial-1151,libero_spatial,1151,pick_up_the_black_bowl_in_the_top_drawer_of_the_wooden_cabinet_and_place_it_on_the_plate,language,3,3,0_0_100_0_0,0,pick up the black bowl in the top drawer of the wooden cabinet and place it on the plate,0,37
+1059,rest,17,libero_10-1189,libero_10,1189,KITCHEN_SCENE3_turn_on_the_stove_and_put_the_moka_pot_on_it,language,3,3,0_0_100_0_0,0,turn on the stove and put the moka pot on it,0,41
+1060,rest,12,libero_object-1207,libero_object,1207,pick_up_the_tomato_sauce_and_place_it_in_the_basket,language,3,3,0_0_100_0_0,0,pick up the tomato sauce and place it in the basket,0,36
+1061,rest,13,libero_spatial-1153,libero_spatial,1153,pick_up_the_black_bowl_in_the_top_drawer_of_the_wooden_cabinet_and_place_it_on_the_plate,language,1,1,0_0_100_0_0,0,pick up the black bowl in the top drawer of the wooden cabinet and place it on the plate,0,37
+1062,rest,11,libero_goal-1455,libero_goal,1455,put_the_bowl_on_the_plate,language,4,4,0_0_100_0_0,0,put the bowl on the plate,0,35
+1063,rest,26,libero_goal-1467,libero_goal,1467,put_the_wine_bottle_on_the_rack,language,3,3,0_0_100_0_0,0,put the wine bottle on the rack,0,50
+1064,rest,24,libero_goal-1341,libero_goal,1341,put_the_cream_cheese_in_the_bowl,language,5,5,0_0_100_0_0,0,put the cream cheese in the bowl,0,48
+1065,rest,17,libero_10-1203,libero_10,1203,KITCHEN_SCENE3_turn_on_the_stove_and_put_the_moka_pot_on_it,language,4,4,0_0_100_0_0,0,turn on the stove and put the moka pot on it,0,41
+1066,rest,12,libero_object-1222,libero_object,1222,pick_up_the_tomato_sauce_and_place_it_in_the_basket,language,2,2,0_0_100_0_0,0,pick up the tomato sauce and place it in the basket,0,36
+1067,rest,21,libero_spatial-1295,libero_spatial,1295,pick_up_the_black_bowl_next_to_the_plate_and_place_it_on_the_plate,language,1,1,0_0_100_0_0,0,pick up the black bowl next to the plate and place it on the plate,0,45
+1068,rest,13,libero_object-1187,libero_object,1187,pick_up_the_ketchup_and_place_it_in_the_basket,language,3,3,0_0_100_0_0,0,pick up the ketchup and place it in the basket,0,37
+1069,rest,18,libero_object-1281,libero_object,1281,pick_up_the_milk_and_place_it_in_the_basket,language,2,2,0_0_100_0_0,0,pick up the milk and place it in the basket,0,42
+1070,rest,18,libero_10-1457,libero_10,1457,KITCHEN_SCENE6_put_the_yellow_and_white_mug_in_the_microwave_and_close_it,language,4,4,0_0_100_0_0,0,put the yellow and white mug in the microwave and close it,0,42
+1071,rest,18,libero_spatial-1102,libero_spatial,1102,pick_up_the_black_bowl_on_the_cookie_box_and_place_it_on_the_plate,language,3,3,0_0_100_0_0,0,pick up the black bowl on the cookie box and place it on the plate,0,42
+1072,rest,2,libero_object-1155,libero_object,1155,pick_up_the_bbq_sauce_and_place_it_in_the_basket,language,2,2,0_0_100_0_0,0,pick up the bbq sauce and place it in the basket,0,26
+1073,rest,16,libero_goal-1391,libero_goal,1391,turn_on_the_stove,language,5,5,0_0_100_0_0,0,turn on the stove,0,40
+1074,rest,8,libero_spatial-1173,libero_spatial,1173,pick_up_the_black_bowl_on_the_ramekin_and_place_it_on_the_plate,language,5,5,0_0_100_0_0,0,pick up the black bowl on the ramekin and place it on the plate,0,32
+1075,rest,4,libero_spatial-1089,libero_spatial,1089,pick_up_the_black_bowl_from_table_center_and_place_it_on_the_plate,language,5,5,0_0_100_0_0,0,pick up the black bowl from table center and place it on the plate,0,28
+1076,rest,22,libero_goal-1100,libero_goal,1100,open_the_middle_drawer_of_the_cabinet,language,4,4,0_0_100_0_0,0,open the middle drawer of the cabinet,0,46
+1077,rest,15,libero_goal-1201,libero_goal,1201,put_the_wine_bottle_on_top_of_the_cabinet,language,2,2,0_0_100_0_0,0,put the wine bottle on top of the cabinet,0,39
+1078,rest,13,libero_object-1195,libero_object,1195,pick_up_the_ketchup_and_place_it_in_the_basket,language,4,4,0_0_100_0_0,0,pick up the ketchup and place it in the basket,0,37
+1079,rest,15,libero_goal-1325,libero_goal,1325,push_the_plate_to_the_front_of_the_stove,language,2,2,0_0_100_0_0,0,push the plate to the front of the stove,0,39
+1080,rest,17,libero_10-1380,libero_10,1380,LIVING_ROOM_SCENE1_put_both_the_alphabet_soup_and_the_cream_cheese_box_in_the_basket,language,3,3,0_0_100_0_0,0,put both the alphabet soup and the cream cheese box in the basket,0,41
+1081,rest,22,libero_10-1366,libero_10,1366,LIVING_ROOM_SCENE6_put_the_white_mug_on_the_plate_and_put_the_chocolate_pudding_to_the_right_of_the_plate,language,2,2,0_0_100_0_0,0,put the white mug on the plate and put the chocolate pudding to the right of the plate,0,46
+1082,rest,22,libero_spatial-0999,libero_spatial,999,pick_up_the_black_bowl_between_the_plate_and_the_ramekin_and_place_it_on_the_plate,language,2,2,0_0_100_0_0,0,pick up the black bowl between the plate and the ramekin and place it on the plate,0,46
+1083,rest,15,libero_goal-1183,libero_goal,1183,put_the_wine_bottle_on_top_of_the_cabinet,language,4,4,0_0_100_0_0,0,put the wine bottle on top of the cabinet,0,39
+1084,rest,23,libero_10-1247,libero_10,1247,KITCHEN_SCENE4_put_the_black_bowl_in_the_bottom_drawer_of_the_cabinet_and_close_it,language,4,4,0_0_100_0_0,0,put the black bowl in the bottom drawer of the cabinet and close it,0,47
+1085,rest,22,libero_goal-1123,libero_goal,1123,open_the_middle_drawer_of_the_cabinet,language,5,5,0_0_100_0_0,0,open the middle drawer of the cabinet,0,46
+1086,rest,18,libero_10-1444,libero_10,1444,KITCHEN_SCENE6_put_the_yellow_and_white_mug_in_the_microwave_and_close_it,language,4,4,0_0_100_0_0,0,put the yellow and white mug in the microwave and close it,0,42
+1087,rest,22,libero_spatial-1003,libero_spatial,1003,pick_up_the_black_bowl_between_the_plate_and_the_ramekin_and_place_it_on_the_plate,language,2,2,0_0_100_0_0,0,pick up the black bowl between the plate and the ramekin and place it on the plate,0,46
+1088,rest,25,libero_object-1318,libero_object,1318,pick_up_the_chocolate_pudding_and_place_it_in_the_basket,language,3,3,0_0_100_0_0,0,pick up the chocolate pudding and place it in the basket,0,49
+1089,rest,26,libero_goal-1507,libero_goal,1507,put_the_wine_bottle_on_the_rack,language,2,2,0_0_100_0_0,0,put the wine bottle on the rack,0,50
+1090,rest,24,libero_goal-1378,libero_goal,1378,put_the_cream_cheese_in_the_bowl,language,2,2,0_0_100_0_0,0,put the cream cheese in the bowl,0,48
+1091,rest,11,libero_goal-1447,libero_goal,1447,put_the_bowl_on_the_plate,language,1,1,0_0_100_0_0,0,put the bowl on the plate,0,35
+1092,rest,21,libero_10-1118,libero_10,1118,LIVING_ROOM_SCENE2_put_both_the_alphabet_soup_and_the_tomato_sauce_in_the_basket,language,3,3,0_0_100_0_0,0,put both the alphabet soup and the tomato sauce in the basket,0,45
+1093,rest,12,libero_object-1118,libero_object,1118,pick_up_the_salad_dressing_and_place_it_in_the_basket,language,4,4,0_0_100_0_0,0,pick up the salad dressing and place it in the basket,0,36
+1094,rest,4,libero_object-1249,libero_object,1249,pick_up_the_butter_and_place_it_in_the_basket,language,2,2,0_0_100_0_0,0,pick up the butter and place it in the basket,0,28
+1095,rest,13,libero_object-1191,libero_object,1191,pick_up_the_ketchup_and_place_it_in_the_basket,language,2,2,0_0_100_0_0,0,pick up the ketchup and place it in the basket,0,37
+1096,rest,17,libero_10-1206,libero_10,1206,KITCHEN_SCENE3_turn_on_the_stove_and_put_the_moka_pot_on_it,language,5,5,0_0_100_0_0,0,turn on the stove and put the moka pot on it,0,41
+1097,rest,13,libero_spatial-1160,libero_spatial,1160,pick_up_the_black_bowl_in_the_top_drawer_of_the_wooden_cabinet_and_place_it_on_the_plate,language,2,2,0_0_100_0_0,0,pick up the black bowl in the top drawer of the wooden cabinet and place it on the plate,0,37
+1098,rest,18,libero_object-1274,libero_object,1274,pick_up_the_milk_and_place_it_in_the_basket,language,1,1,0_0_100_0_0,0,pick up the milk and place it in the basket,0,42
+1099,rest,17,libero_10-1171,libero_10,1171,KITCHEN_SCENE3_turn_on_the_stove_and_put_the_moka_pot_on_it,language,4,4,0_0_100_0_0,0,turn on the stove and put the moka pot on it,0,41
+1100,rest,24,libero_goal-1348,libero_goal,1348,put_the_cream_cheese_in_the_bowl,language,3,3,0_0_100_0_0,0,put the cream cheese in the bowl,0,48
+1101,rest,23,libero_spatial-1364,libero_spatial,1364,pick_up_the_black_bowl_on_the_wooden_cabinet_and_place_it_on_the_plate,language,5,5,0_0_100_0_0,0,pick up the black bowl on the wooden cabinet and place it on the plate,0,47
+1102,rest,18,libero_spatial-1111,libero_spatial,1111,pick_up_the_black_bowl_on_the_cookie_box_and_place_it_on_the_plate,language,2,2,0_0_100_0_0,0,pick up the black bowl on the cookie box and place it on the plate,0,42
+1103,rest,24,libero_goal-1370,libero_goal,1370,put_the_cream_cheese_in_the_bowl,language,5,5,0_0_100_0_0,0,put the cream cheese in the bowl,0,48
+1104,rest,4,libero_10-1306,libero_10,1306,STUDY_SCENE1_pick_up_the_book_and_place_it_in_the_back_compartment_of_the_caddy,language,1,1,0_0_100_0_0,0,pick up the book and place it in the back compartment of the caddy,0,28
+1105,rest,13,libero_spatial-1137,libero_spatial,1137,pick_up_the_black_bowl_in_the_top_drawer_of_the_wooden_cabinet_and_place_it_on_the_plate,language,1,1,0_0_100_0_0,0,pick up the black bowl in the top drawer of the wooden cabinet and place it on the plate,0,37
+1106,rest,12,libero_object-1230,libero_object,1230,pick_up_the_tomato_sauce_and_place_it_in_the_basket,language,5,5,0_0_100_0_0,0,pick up the tomato sauce and place it in the basket,0,36
+1107,rest,21,libero_10-1126,libero_10,1126,LIVING_ROOM_SCENE2_put_both_the_alphabet_soup_and_the_tomato_sauce_in_the_basket,language,5,5,0_0_100_0_0,0,put both the alphabet soup and the tomato sauce in the basket,0,45
+1108,rest,17,libero_10-1389,libero_10,1389,LIVING_ROOM_SCENE1_put_both_the_alphabet_soup_and_the_cream_cheese_box_in_the_basket,language,2,2,0_0_100_0_0,0,put both the alphabet soup and the cream cheese box in the basket,0,41
+1109,rest,11,libero_goal-1436,libero_goal,1436,put_the_bowl_on_the_plate,language,5,5,0_0_100_0_0,0,put the bowl on the plate,0,35
+1110,rest,10,libero_object-1094,libero_object,1094,pick_up_the_cream_cheese_and_place_it_in_the_basket,language,5,5,0_0_100_0_0,0,pick up the cream cheese and place it in the basket,0,34
+1111,rest,18,libero_10-1286,libero_10,1286,LIVING_ROOM_SCENE5_put_the_white_mug_on_the_left_plate_and_put_the_yellow_and_white_mug_on_the_right_plate,language,2,2,0_0_100_0_0,0,put the white mug on the left plate and put the yellow and white mug on the right plate,0,42
+1112,rest,26,libero_goal-1227,libero_goal,1227,open_the_top_drawer_and_put_the_bowl_inside,language,4,4,0_0_100_0_0,0,open the top drawer and put the bowl inside,0,50
+1113,rest,16,libero_goal-1408,libero_goal,1408,turn_on_the_stove,language,2,2,0_0_100_0_0,0,turn on the stove,0,40
+1114,rest,11,libero_goal-1433,libero_goal,1433,put_the_bowl_on_the_plate,language,1,1,0_0_100_0_0,0,put the bowl on the plate,0,35
+1115,rest,17,libero_10-1376,libero_10,1376,LIVING_ROOM_SCENE1_put_both_the_alphabet_soup_and_the_cream_cheese_box_in_the_basket,language,1,1,0_0_100_0_0,0,put both the alphabet soup and the cream cheese box in the basket,0,41
+1116,rest,24,libero_goal-1344,libero_goal,1344,put_the_cream_cheese_in_the_bowl,language,4,4,0_0_100_0_0,0,put the cream cheese in the bowl,0,48
+1117,rest,8,libero_spatial-1197,libero_spatial,1197,pick_up_the_black_bowl_on_the_ramekin_and_place_it_on_the_plate,language,4,4,0_0_100_0_0,0,pick up the black bowl on the ramekin and place it on the plate,0,32
+1118,rest,24,libero_goal-1380,libero_goal,1380,put_the_cream_cheese_in_the_bowl,language,3,3,0_0_100_0_0,0,put the cream cheese in the bowl,0,48
+1119,rest,8,libero_spatial-1182,libero_spatial,1182,pick_up_the_black_bowl_on_the_ramekin_and_place_it_on_the_plate,language,4,4,0_0_100_0_0,0,pick up the black bowl on the ramekin and place it on the plate,0,32
+1120,rest,22,libero_goal-1137,libero_goal,1137,open_the_middle_drawer_of_the_cabinet,language,4,4,0_0_100_0_0,0,open the middle drawer of the cabinet,0,46
+1121,rest,22,libero_10-1361,libero_10,1361,LIVING_ROOM_SCENE6_put_the_white_mug_on_the_plate_and_put_the_chocolate_pudding_to_the_right_of_the_plate,language,5,5,0_0_100_0_0,0,put the white mug on the plate and put the chocolate pudding to the right of the plate,0,46
+1122,rest,17,libero_10-1175,libero_10,1175,KITCHEN_SCENE3_turn_on_the_stove_and_put_the_moka_pot_on_it,language,3,3,0_0_100_0_0,0,turn on the stove and put the moka pot on it,0,41
+1123,rest,22,libero_10-1341,libero_10,1341,LIVING_ROOM_SCENE6_put_the_white_mug_on_the_plate_and_put_the_chocolate_pudding_to_the_right_of_the_plate,language,4,4,0_0_100_0_0,0,put the white mug on the plate and put the chocolate pudding to the right of the plate,0,46
+1124,rest,21,libero_10-1132,libero_10,1132,LIVING_ROOM_SCENE2_put_both_the_alphabet_soup_and_the_tomato_sauce_in_the_basket,language,2,2,0_0_100_0_0,0,put both the alphabet soup and the tomato sauce in the basket,0,45
+1125,rest,24,libero_goal-1346,libero_goal,1346,put_the_cream_cheese_in_the_bowl,language,5,5,0_0_100_0_0,0,put the cream cheese in the bowl,0,48
+1126,rest,18,libero_object-1277,libero_object,1277,pick_up_the_milk_and_place_it_in_the_basket,language,5,5,0_0_100_0_0,0,pick up the milk and place it in the basket,0,42
+1127,rest,22,libero_10-1339,libero_10,1339,LIVING_ROOM_SCENE6_put_the_white_mug_on_the_plate_and_put_the_chocolate_pudding_to_the_right_of_the_plate,language,4,4,0_0_100_0_0,0,put the white mug on the plate and put the chocolate pudding to the right of the plate,0,46
+1128,rest,23,libero_spatial-1352,libero_spatial,1352,pick_up_the_black_bowl_on_the_wooden_cabinet_and_place_it_on_the_plate,language,5,5,0_0_100_0_0,0,pick up the black bowl on the wooden cabinet and place it on the plate,0,47
+1129,rest,23,libero_10-1225,libero_10,1225,KITCHEN_SCENE4_put_the_black_bowl_in_the_bottom_drawer_of_the_cabinet_and_close_it,language,4,4,0_0_100_0_0,0,put the black bowl in the bottom drawer of the cabinet and close it,0,47
+1130,rest,22,libero_spatial-1221,libero_spatial,1221,pick_up_the_black_bowl_next_to_the_cookie_box_and_place_it_on_the_plate,language,4,4,0_0_100_0_0,0,pick up the black bowl next to the cookie box and place it on the plate,0,46
+1131,rest,10,libero_object-1088,libero_object,1088,pick_up_the_cream_cheese_and_place_it_in_the_basket,language,3,3,0_0_100_0_0,0,pick up the cream cheese and place it in the basket,0,34
+1132,rest,18,libero_spatial-1113,libero_spatial,1113,pick_up_the_black_bowl_on_the_cookie_box_and_place_it_on_the_plate,language,2,2,0_0_100_0_0,0,pick up the black bowl on the cookie box and place it on the plate,0,42
+1133,rest,22,libero_spatial-1241,libero_spatial,1241,pick_up_the_black_bowl_next_to_the_cookie_box_and_place_it_on_the_plate,language,4,4,0_0_100_0_0,0,pick up the black bowl next to the cookie box and place it on the plate,0,46
+1134,rest,25,libero_object-1305,libero_object,1305,pick_up_the_chocolate_pudding_and_place_it_in_the_basket,language,2,2,0_0_100_0_0,0,pick up the chocolate pudding and place it in the basket,0,49
+1135,rest,17,libero_10-1392,libero_10,1392,LIVING_ROOM_SCENE1_put_both_the_alphabet_soup_and_the_cream_cheese_box_in_the_basket,language,2,2,0_0_100_0_0,0,put both the alphabet soup and the cream cheese box in the basket,0,41
+1136,rest,10,libero_object-1099,libero_object,1099,pick_up_the_cream_cheese_and_place_it_in_the_basket,language,5,5,0_0_100_0_0,0,pick up the cream cheese and place it in the basket,0,34
+1137,rest,21,libero_10-1117,libero_10,1117,LIVING_ROOM_SCENE2_put_both_the_alphabet_soup_and_the_tomato_sauce_in_the_basket,language,2,2,0_0_100_0_0,0,put both the alphabet soup and the tomato sauce in the basket,0,45
+1138,rest,25,libero_object-1323,libero_object,1323,pick_up_the_chocolate_pudding_and_place_it_in_the_basket,language,4,4,0_0_100_0_0,0,pick up the chocolate pudding and place it in the basket,0,49
+1139,rest,23,libero_10-1218,libero_10,1218,KITCHEN_SCENE4_put_the_black_bowl_in_the_bottom_drawer_of_the_cabinet_and_close_it,language,4,4,0_0_100_0_0,0,put the black bowl in the bottom drawer of the cabinet and close it,0,47
+1140,rest,20,libero_goal-1277,libero_goal,1277,put_the_bowl_on_top_of_the_cabinet,language,5,5,0_0_100_0_0,0,put the bowl on top of the cabinet,0,44
+1141,rest,19,libero_object-1394,libero_object,1394,pick_up_the_orange_juice_and_place_it_in_the_basket,language,4,4,0_0_100_0_0,0,pick up the orange juice and place it in the basket,0,43
+1142,rest,18,libero_object-1279,libero_object,1279,pick_up_the_milk_and_place_it_in_the_basket,language,4,4,0_0_100_0_0,0,pick up the milk and place it in the basket,0,42
+1143,rest,11,libero_goal-1441,libero_goal,1441,put_the_bowl_on_the_plate,language,5,5,0_0_100_0_0,0,put the bowl on the plate,0,35
+1144,rest,26,libero_goal-1489,libero_goal,1489,put_the_wine_bottle_on_the_rack,language,5,5,0_0_100_0_0,0,put the wine bottle on the rack,0,50
+1145,rest,17,libero_10-1180,libero_10,1180,KITCHEN_SCENE3_turn_on_the_stove_and_put_the_moka_pot_on_it,language,4,4,0_0_100_0_0,0,turn on the stove and put the moka pot on it,0,41
+1146,rest,22,libero_goal-1125,libero_goal,1125,open_the_middle_drawer_of_the_cabinet,language,2,2,0_0_100_0_0,0,open the middle drawer of the cabinet,0,46
+1147,rest,20,libero_goal-1264,libero_goal,1264,put_the_bowl_on_top_of_the_cabinet,language,5,5,0_0_100_0_0,0,put the bowl on top of the cabinet,0,44
+1148,rest,21,libero_10-1139,libero_10,1139,LIVING_ROOM_SCENE2_put_both_the_alphabet_soup_and_the_tomato_sauce_in_the_basket,language,1,1,0_0_100_0_0,0,put both the alphabet soup and the tomato sauce in the basket,0,45
+1149,rest,24,libero_goal-1360,libero_goal,1360,put_the_cream_cheese_in_the_bowl,language,5,5,0_0_100_0_0,0,put the cream cheese in the bowl,0,48
+1150,rest,23,libero_10-1226,libero_10,1226,KITCHEN_SCENE4_put_the_black_bowl_in_the_bottom_drawer_of_the_cabinet_and_close_it,language,4,4,0_0_100_0_0,0,put the black bowl in the bottom drawer of the cabinet and close it,0,47
+1151,rest,26,libero_goal-1231,libero_goal,1231,open_the_top_drawer_and_put_the_bowl_inside,language,5,5,0_0_100_0_0,0,open the top drawer and put the bowl inside,0,50
+1152,rest,18,libero_spatial-1104,libero_spatial,1104,pick_up_the_black_bowl_on_the_cookie_box_and_place_it_on_the_plate,language,4,4,0_0_100_0_0,0,pick up the black bowl on the cookie box and place it on the plate,0,42
+1153,rest,8,libero_spatial-1061,libero_spatial,1061,pick_up_the_black_bowl_next_to_the_ramekin_and_place_it_on_the_plate,language,1,1,0_0_100_0_0,0,pick up the black bowl next to the ramekin and place it on the plate,0,32
+1154,rest,26,libero_goal-1502,libero_goal,1502,put_the_wine_bottle_on_the_rack,language,5,5,0_0_100_0_0,0,put the wine bottle on the rack,0,50
+1155,rest,22,libero_spatial-1218,libero_spatial,1218,pick_up_the_black_bowl_next_to_the_cookie_box_and_place_it_on_the_plate,language,1,1,0_0_100_0_0,0,pick up the black bowl next to the cookie box and place it on the plate,0,46
+1156,rest,15,libero_goal-1171,libero_goal,1171,put_the_wine_bottle_on_top_of_the_cabinet,language,5,5,0_0_100_0_0,0,put the wine bottle on top of the cabinet,0,39
+1157,rest,21,libero_10-1146,libero_10,1146,LIVING_ROOM_SCENE2_put_both_the_alphabet_soup_and_the_tomato_sauce_in_the_basket,language,5,5,0_0_100_0_0,0,put both the alphabet soup and the tomato sauce in the basket,0,45
+1158,rest,19,libero_object-1356,libero_object,1356,pick_up_the_orange_juice_and_place_it_in_the_basket,language,2,2,0_0_100_0_0,0,pick up the orange juice and place it in the basket,0,43
+1159,rest,25,libero_object-1328,libero_object,1328,pick_up_the_chocolate_pudding_and_place_it_in_the_basket,language,2,2,0_0_100_0_0,0,pick up the chocolate pudding and place it in the basket,0,49
+1160,rest,17,libero_10-1396,libero_10,1396,LIVING_ROOM_SCENE1_put_both_the_alphabet_soup_and_the_cream_cheese_box_in_the_basket,language,4,4,0_0_100_0_0,0,put both the alphabet soup and the cream cheese box in the basket,0,41
+1161,rest,23,libero_spatial-1341,libero_spatial,1341,pick_up_the_black_bowl_on_the_wooden_cabinet_and_place_it_on_the_plate,language,1,1,0_0_100_0_0,0,pick up the black bowl on the wooden cabinet and place it on the plate,0,47
+1162,rest,23,libero_spatial-1344,libero_spatial,1344,pick_up_the_black_bowl_on_the_wooden_cabinet_and_place_it_on_the_plate,language,3,3,0_0_100_0_0,0,pick up the black bowl on the wooden cabinet and place it on the plate,0,47
+1163,rest,22,libero_spatial-1004,libero_spatial,1004,pick_up_the_black_bowl_between_the_plate_and_the_ramekin_and_place_it_on_the_plate,language,1,1,0_0_100_0_0,0,pick up the black bowl between the plate and the ramekin and place it on the plate,0,46
+1164,rest,23,libero_spatial-1346,libero_spatial,1346,pick_up_the_black_bowl_on_the_wooden_cabinet_and_place_it_on_the_plate,language,2,2,0_0_100_0_0,0,pick up the black bowl on the wooden cabinet and place it on the plate,0,47
+1165,rest,18,libero_spatial-1118,libero_spatial,1118,pick_up_the_black_bowl_on_the_cookie_box_and_place_it_on_the_plate,language,1,1,0_0_100_0_0,0,pick up the black bowl on the cookie box and place it on the plate,0,42
+1166,rest,15,libero_goal-1326,libero_goal,1326,push_the_plate_to_the_front_of_the_stove,language,3,3,0_0_100_0_0,0,push the plate to the front of the stove,0,39
+1167,rest,18,libero_10-1258,libero_10,1258,LIVING_ROOM_SCENE5_put_the_white_mug_on_the_left_plate_and_put_the_yellow_and_white_mug_on_the_right_plate,language,2,2,0_0_100_0_0,0,put the white mug on the left plate and put the yellow and white mug on the right plate,0,42
+1168,rest,22,libero_10-1333,libero_10,1333,LIVING_ROOM_SCENE6_put_the_white_mug_on_the_plate_and_put_the_chocolate_pudding_to_the_right_of_the_plate,language,4,4,0_0_100_0_0,0,put the white mug on the plate and put the chocolate pudding to the right of the plate,0,46
+1169,rest,22,libero_goal-1140,libero_goal,1140,open_the_middle_drawer_of_the_cabinet,language,5,5,0_0_100_0_0,0,open the middle drawer of the cabinet,0,46
+1170,rest,15,libero_goal-1166,libero_goal,1166,put_the_wine_bottle_on_top_of_the_cabinet,language,5,5,0_0_100_0_0,0,put the wine bottle on top of the cabinet,0,39
+1171,rest,17,libero_10-1207,libero_10,1207,KITCHEN_SCENE3_turn_on_the_stove_and_put_the_moka_pot_on_it,language,3,3,0_0_100_0_0,0,turn on the stove and put the moka pot on it,0,41
+1172,rest,24,libero_goal-1355,libero_goal,1355,put_the_cream_cheese_in_the_bowl,language,5,5,0_0_100_0_0,0,put the cream cheese in the bowl,0,48
+1173,rest,11,libero_goal-1450,libero_goal,1450,put_the_bowl_on_the_plate,language,1,1,0_0_100_0_0,0,put the bowl on the plate,0,35
+1174,rest,20,libero_goal-1279,libero_goal,1279,put_the_bowl_on_top_of_the_cabinet,language,5,5,0_0_100_0_0,0,put the bowl on top of the cabinet,0,44
+1175,rest,11,libero_goal-1427,libero_goal,1427,put_the_bowl_on_the_plate,language,5,5,0_0_100_0_0,0,put the bowl on the plate,0,35
+1176,rest,25,libero_object-1313,libero_object,1313,pick_up_the_chocolate_pudding_and_place_it_in_the_basket,language,2,2,0_0_100_0_0,0,pick up the chocolate pudding and place it in the basket,0,49
+1177,rest,20,libero_goal-1296,libero_goal,1296,put_the_bowl_on_top_of_the_cabinet,language,2,2,0_0_100_0_0,0,put the bowl on top of the cabinet,0,44
+1178,rest,26,libero_goal-1209,libero_goal,1209,open_the_top_drawer_and_put_the_bowl_inside,language,5,5,0_0_100_0_0,0,open the top drawer and put the bowl inside,0,50
+1179,rest,21,libero_spatial-1296,libero_spatial,1296,pick_up_the_black_bowl_next_to_the_plate_and_place_it_on_the_plate,language,1,1,0_0_100_0_0,0,pick up the black bowl next to the plate and place it on the plate,0,45
+1180,rest,10,libero_object-1070,libero_object,1070,pick_up_the_cream_cheese_and_place_it_in_the_basket,language,1,1,0_0_100_0_0,0,pick up the cream cheese and place it in the basket,0,34
+1181,rest,23,libero_spatial-1372,libero_spatial,1372,pick_up_the_black_bowl_on_the_wooden_cabinet_and_place_it_on_the_plate,language,2,2,0_0_100_0_0,0,pick up the black bowl on the wooden cabinet and place it on the plate,0,47
+1182,rest,11,libero_spatial-1271,libero_spatial,1271,pick_up_the_black_bowl_on_the_stove_and_place_it_on_the_plate,language,2,2,0_0_100_0_0,0,pick up the black bowl on the stove and place it on the plate,0,35
+1183,rest,16,libero_goal-1404,libero_goal,1404,turn_on_the_stove,language,1,1,0_0_100_0_0,0,turn on the stove,0,40
+1184,rest,22,libero_goal-1108,libero_goal,1108,open_the_middle_drawer_of_the_cabinet,language,5,5,0_0_100_0_0,0,open the middle drawer of the cabinet,0,46
+1185,rest,4,libero_spatial-1087,libero_spatial,1087,pick_up_the_black_bowl_from_table_center_and_place_it_on_the_plate,language,1,1,0_0_100_0_0,0,pick up the black bowl from table center and place it on the plate,0,28
+1186,rest,25,libero_object-1307,libero_object,1307,pick_up_the_chocolate_pudding_and_place_it_in_the_basket,language,3,3,0_0_100_0_0,0,pick up the chocolate pudding and place it in the basket,0,49
+1187,rest,21,libero_spatial-1300,libero_spatial,1300,pick_up_the_black_bowl_next_to_the_plate_and_place_it_on_the_plate,language,2,2,0_0_100_0_0,0,pick up the black bowl next to the plate and place it on the plate,0,45
+1188,rest,11,libero_spatial-1268,libero_spatial,1268,pick_up_the_black_bowl_on_the_stove_and_place_it_on_the_plate,language,1,1,0_0_100_0_0,0,pick up the black bowl on the stove and place it on the plate,0,35
+1189,rest,26,libero_goal-1234,libero_goal,1234,open_the_top_drawer_and_put_the_bowl_inside,language,5,5,0_0_100_0_0,0,open the top drawer and put the bowl inside,0,50
+1190,rest,18,libero_object-1289,libero_object,1289,pick_up_the_milk_and_place_it_in_the_basket,language,4,4,0_0_100_0_0,0,pick up the milk and place it in the basket,0,42
+1191,rest,19,libero_object-1364,libero_object,1364,pick_up_the_orange_juice_and_place_it_in_the_basket,language,2,2,0_0_100_0_0,0,pick up the orange juice and place it in the basket,0,43
+1192,rest,26,libero_goal-1203,libero_goal,1203,open_the_top_drawer_and_put_the_bowl_inside,language,3,3,0_0_100_0_0,0,open the top drawer and put the bowl inside,0,50
+1193,rest,24,libero_goal-1382,libero_goal,1382,put_the_cream_cheese_in_the_bowl,language,4,4,0_0_100_0_0,0,put the cream cheese in the bowl,0,48
+1194,rest,12,libero_object-1116,libero_object,1116,pick_up_the_salad_dressing_and_place_it_in_the_basket,language,4,4,0_0_100_0_0,0,pick up the salad dressing and place it in the basket,0,36
+1195,rest,21,libero_spatial-1297,libero_spatial,1297,pick_up_the_black_bowl_next_to_the_plate_and_place_it_on_the_plate,language,1,1,0_0_100_0_0,0,pick up the black bowl next to the plate and place it on the plate,0,45
+1196,rest,26,libero_goal-1459,libero_goal,1459,put_the_wine_bottle_on_the_rack,language,1,1,0_0_100_0_0,0,put the wine bottle on the rack,0,50
+1197,rest,18,libero_10-1267,libero_10,1267,LIVING_ROOM_SCENE5_put_the_white_mug_on_the_left_plate_and_put_the_yellow_and_white_mug_on_the_right_plate,language,1,1,0_0_100_0_0,0,put the white mug on the left plate and put the yellow and white mug on the right plate,0,42
+1198,rest,26,libero_goal-1472,libero_goal,1472,put_the_wine_bottle_on_the_rack,language,2,2,0_0_100_0_0,0,put the wine bottle on the rack,0,50
+1199,rest,17,libero_10-1383,libero_10,1383,LIVING_ROOM_SCENE1_put_both_the_alphabet_soup_and_the_cream_cheese_box_in_the_basket,language,1,1,0_0_100_0_0,0,put both the alphabet soup and the cream cheese box in the basket,0,41
+1200,rest,13,libero_object-1173,libero_object,1173,pick_up_the_ketchup_and_place_it_in_the_basket,language,1,1,0_0_100_0_0,0,pick up the ketchup and place it in the basket,0,37
+1201,rest,15,libero_goal-1185,libero_goal,1185,put_the_wine_bottle_on_top_of_the_cabinet,language,3,3,0_0_100_0_0,0,put the wine bottle on top of the cabinet,0,39
+1202,rest,18,libero_spatial-1126,libero_spatial,1126,pick_up_the_black_bowl_on_the_cookie_box_and_place_it_on_the_plate,language,3,3,0_0_100_0_0,0,pick up the black bowl on the cookie box and place it on the plate,0,42
+1203,rest,22,libero_goal-1127,libero_goal,1127,open_the_middle_drawer_of_the_cabinet,language,5,5,0_0_100_0_0,0,open the middle drawer of the cabinet,0,46
+1204,rest,26,libero_goal-1245,libero_goal,1245,open_the_top_drawer_and_put_the_bowl_inside,language,5,5,0_0_100_0_0,0,open the top drawer and put the bowl inside,0,50
+1205,rest,22,libero_10-1346,libero_10,1346,LIVING_ROOM_SCENE6_put_the_white_mug_on_the_plate_and_put_the_chocolate_pudding_to_the_right_of_the_plate,language,3,3,0_0_100_0_0,0,put the white mug on the plate and put the chocolate pudding to the right of the plate,0,46
+1206,rest,13,libero_object-1192,libero_object,1192,pick_up_the_ketchup_and_place_it_in_the_basket,language,1,1,0_0_100_0_0,0,pick up the ketchup and place it in the basket,0,37
+1207,rest,11,libero_spatial-1254,libero_spatial,1254,pick_up_the_black_bowl_on_the_stove_and_place_it_on_the_plate,language,1,1,0_0_100_0_0,0,pick up the black bowl on the stove and place it on the plate,0,35
+1208,rest,11,libero_spatial-1248,libero_spatial,1248,pick_up_the_black_bowl_on_the_stove_and_place_it_on_the_plate,language,4,4,0_0_100_0_0,0,pick up the black bowl on the stove and place it on the plate,0,35
+1209,rest,26,libero_goal-1218,libero_goal,1218,open_the_top_drawer_and_put_the_bowl_inside,language,5,5,0_0_100_0_0,0,open the top drawer and put the bowl inside,0,50
+1210,rest,21,libero_10-1115,libero_10,1115,LIVING_ROOM_SCENE2_put_both_the_alphabet_soup_and_the_tomato_sauce_in_the_basket,language,2,2,0_0_100_0_0,0,put both the alphabet soup and the tomato sauce in the basket,0,45
+1211,rest,23,libero_spatial-1356,libero_spatial,1356,pick_up_the_black_bowl_on_the_wooden_cabinet_and_place_it_on_the_plate,language,5,5,0_0_100_0_0,0,pick up the black bowl on the wooden cabinet and place it on the plate,0,47
+1212,rest,18,libero_10-1460,libero_10,1460,KITCHEN_SCENE6_put_the_yellow_and_white_mug_in_the_microwave_and_close_it,language,3,3,0_0_100_0_0,0,put the yellow and white mug in the microwave and close it,0,42
+1213,rest,18,libero_spatial-1107,libero_spatial,1107,pick_up_the_black_bowl_on_the_cookie_box_and_place_it_on_the_plate,language,2,2,0_0_100_0_0,0,pick up the black bowl on the cookie box and place it on the plate,0,42
+1214,rest,26,libero_goal-1212,libero_goal,1212,open_the_top_drawer_and_put_the_bowl_inside,language,5,5,0_0_100_0_0,0,open the top drawer and put the bowl inside,0,50
+1215,rest,18,libero_10-1452,libero_10,1452,KITCHEN_SCENE6_put_the_yellow_and_white_mug_in_the_microwave_and_close_it,language,4,4,0_0_100_0_0,0,put the yellow and white mug in the microwave and close it,0,42
+1216,rest,26,libero_goal-1483,libero_goal,1483,put_the_wine_bottle_on_the_rack,language,2,2,0_0_100_0_0,0,put the wine bottle on the rack,0,50
+1217,rest,23,libero_10-1230,libero_10,1230,KITCHEN_SCENE4_put_the_black_bowl_in_the_bottom_drawer_of_the_cabinet_and_close_it,language,4,4,0_0_100_0_0,0,put the black bowl in the bottom drawer of the cabinet and close it,0,47
+1218,rest,22,libero_10-1329,libero_10,1329,LIVING_ROOM_SCENE6_put_the_white_mug_on_the_plate_and_put_the_chocolate_pudding_to_the_right_of_the_plate,language,4,4,0_0_100_0_0,0,put the white mug on the plate and put the chocolate pudding to the right of the plate,0,46
+1219,rest,13,libero_spatial-1154,libero_spatial,1154,pick_up_the_black_bowl_in_the_top_drawer_of_the_wooden_cabinet_and_place_it_on_the_plate,language,4,4,0_0_100_0_0,0,pick up the black bowl in the top drawer of the wooden cabinet and place it on the plate,0,37
+1220,rest,15,libero_goal-1187,libero_goal,1187,put_the_wine_bottle_on_top_of_the_cabinet,language,5,5,0_0_100_0_0,0,put the wine bottle on top of the cabinet,0,39
+1221,rest,8,libero_spatial-1187,libero_spatial,1187,pick_up_the_black_bowl_on_the_ramekin_and_place_it_on_the_plate,language,1,1,0_0_100_0_0,0,pick up the black bowl on the ramekin and place it on the plate,0,32
+1222,rest,15,libero_goal-1172,libero_goal,1172,put_the_wine_bottle_on_top_of_the_cabinet,language,2,2,0_0_100_0_0,0,put the wine bottle on top of the cabinet,0,39
+1223,rest,26,libero_goal-1503,libero_goal,1503,put_the_wine_bottle_on_the_rack,language,2,2,0_0_100_0_0,0,put the wine bottle on the rack,0,50
+1224,rest,18,libero_10-1289,libero_10,1289,LIVING_ROOM_SCENE5_put_the_white_mug_on_the_left_plate_and_put_the_yellow_and_white_mug_on_the_right_plate,language,2,2,0_0_100_0_0,0,put the white mug on the left plate and put the yellow and white mug on the right plate,0,42
+1225,rest,26,libero_goal-1240,libero_goal,1240,open_the_top_drawer_and_put_the_bowl_inside,language,4,4,0_0_100_0_0,0,open the top drawer and put the bowl inside,0,50
+1226,rest,10,libero_object-1076,libero_object,1076,pick_up_the_cream_cheese_and_place_it_in_the_basket,language,5,5,0_0_100_0_0,0,pick up the cream cheese and place it in the basket,0,34
+1227,rest,22,libero_goal-1118,libero_goal,1118,open_the_middle_drawer_of_the_cabinet,language,5,5,0_0_100_0_0,0,open the middle drawer of the cabinet,0,46
+1228,rest,13,libero_spatial-1134,libero_spatial,1134,pick_up_the_black_bowl_in_the_top_drawer_of_the_wooden_cabinet_and_place_it_on_the_plate,language,5,5,0_0_100_0_0,0,pick up the black bowl in the top drawer of the wooden cabinet and place it on the plate,0,37
+1229,rest,18,libero_10-1284,libero_10,1284,LIVING_ROOM_SCENE5_put_the_white_mug_on_the_left_plate_and_put_the_yellow_and_white_mug_on_the_right_plate,language,2,2,0_0_100_0_0,0,put the white mug on the left plate and put the yellow and white mug on the right plate,0,42
+1230,rest,25,libero_object-1351,libero_object,1351,pick_up_the_chocolate_pudding_and_place_it_in_the_basket,language,1,1,0_0_100_0_0,0,pick up the chocolate pudding and place it in the basket,0,49
+1231,rest,23,libero_spatial-1348,libero_spatial,1348,pick_up_the_black_bowl_on_the_wooden_cabinet_and_place_it_on_the_plate,language,5,5,0_0_100_0_0,0,pick up the black bowl on the wooden cabinet and place it on the plate,0,47
+1232,rest,26,libero_goal-1475,libero_goal,1475,put_the_wine_bottle_on_the_rack,language,4,4,0_0_100_0_0,0,put the wine bottle on the rack,0,50
+1233,rest,26,libero_goal-1474,libero_goal,1474,put_the_wine_bottle_on_the_rack,language,4,4,0_0_100_0_0,0,put the wine bottle on the rack,0,50
+1234,rest,21,libero_spatial-1291,libero_spatial,1291,pick_up_the_black_bowl_next_to_the_plate_and_place_it_on_the_plate,language,1,1,0_0_100_0_0,0,pick up the black bowl next to the plate and place it on the plate,0,45
+1235,rest,16,libero_goal-1405,libero_goal,1405,turn_on_the_stove,language,4,4,0_0_100_0_0,0,turn on the stove,0,40
+1236,rest,20,libero_goal-1289,libero_goal,1289,put_the_bowl_on_top_of_the_cabinet,language,5,5,0_0_100_0_0,0,put the bowl on top of the cabinet,0,44
+1237,rest,15,libero_goal-1335,libero_goal,1335,push_the_plate_to_the_front_of_the_stove,language,1,1,0_0_100_0_0,0,push the plate to the front of the stove,0,39
+1238,rest,22,libero_10-1367,libero_10,1367,LIVING_ROOM_SCENE6_put_the_white_mug_on_the_plate_and_put_the_chocolate_pudding_to_the_right_of_the_plate,language,2,2,0_0_100_0_0,0,put the white mug on the plate and put the chocolate pudding to the right of the plate,0,46
+1239,rest,20,libero_goal-1266,libero_goal,1266,put_the_bowl_on_top_of_the_cabinet,language,3,3,0_0_100_0_0,0,put the bowl on top of the cabinet,0,44
+1240,rest,15,libero_goal-1198,libero_goal,1198,put_the_wine_bottle_on_top_of_the_cabinet,language,5,5,0_0_100_0_0,0,put the wine bottle on top of the cabinet,0,39
+1241,rest,12,libero_object-1125,libero_object,1125,pick_up_the_salad_dressing_and_place_it_in_the_basket,language,2,2,0_0_100_0_0,0,pick up the salad dressing and place it in the basket,0,36
+1242,rest,26,libero_goal-1237,libero_goal,1237,open_the_top_drawer_and_put_the_bowl_inside,language,1,1,0_0_100_0_0,0,open the top drawer and put the bowl inside,0,50
+1243,rest,25,libero_object-1329,libero_object,1329,pick_up_the_chocolate_pudding_and_place_it_in_the_basket,language,4,4,0_0_100_0_0,0,pick up the chocolate pudding and place it in the basket,0,49
+1244,rest,23,libero_10-1245,libero_10,1245,KITCHEN_SCENE4_put_the_black_bowl_in_the_bottom_drawer_of_the_cabinet_and_close_it,language,4,4,0_0_100_0_0,0,put the black bowl in the bottom drawer of the cabinet and close it,0,47
+1245,rest,8,libero_spatial-1045,libero_spatial,1045,pick_up_the_black_bowl_next_to_the_ramekin_and_place_it_on_the_plate,language,5,5,0_0_100_0_0,0,pick up the black bowl next to the ramekin and place it on the plate,0,32
+1246,rest,13,libero_object-1176,libero_object,1176,pick_up_the_ketchup_and_place_it_in_the_basket,language,3,3,0_0_100_0_0,0,pick up the ketchup and place it in the basket,0,37
+1247,rest,18,libero_10-1459,libero_10,1459,KITCHEN_SCENE6_put_the_yellow_and_white_mug_in_the_microwave_and_close_it,language,5,5,0_0_100_0_0,0,put the yellow and white mug in the microwave and close it,0,42
+1248,rest,12,libero_object-1229,libero_object,1229,pick_up_the_tomato_sauce_and_place_it_in_the_basket,language,3,3,0_0_100_0_0,0,pick up the tomato sauce and place it in the basket,0,36
+1249,rest,26,libero_goal-1213,libero_goal,1213,open_the_top_drawer_and_put_the_bowl_inside,language,4,4,0_0_100_0_0,0,open the top drawer and put the bowl inside,0,50
+1250,rest,25,libero_object-1311,libero_object,1311,pick_up_the_chocolate_pudding_and_place_it_in_the_basket,language,1,1,0_0_100_0_0,0,pick up the chocolate pudding and place it in the basket,0,49
+1251,rest,20,libero_goal-1275,libero_goal,1275,put_the_bowl_on_top_of_the_cabinet,language,4,4,0_0_100_0_0,0,put the bowl on top of the cabinet,0,44
+1252,rest,23,libero_10-1216,libero_10,1216,KITCHEN_SCENE4_put_the_black_bowl_in_the_bottom_drawer_of_the_cabinet_and_close_it,language,4,4,0_0_100_0_0,0,put the black bowl in the bottom drawer of the cabinet and close it,0,47
+1253,rest,25,libero_object-1343,libero_object,1343,pick_up_the_chocolate_pudding_and_place_it_in_the_basket,language,3,3,0_0_100_0_0,0,pick up the chocolate pudding and place it in the basket,0,49
+1254,rest,4,libero_10-1321,libero_10,1321,STUDY_SCENE1_pick_up_the_book_and_place_it_in_the_back_compartment_of_the_caddy,language,2,2,0_0_100_0_0,0,pick up the book and place it in the back compartment of the caddy,0,28
+1255,rest,12,libero_object-1200,libero_object,1200,pick_up_the_tomato_sauce_and_place_it_in_the_basket,language,4,4,0_0_100_0_0,0,pick up the tomato sauce and place it in the basket,0,36
+1256,rest,21,libero_10-1112,libero_10,1112,LIVING_ROOM_SCENE2_put_both_the_alphabet_soup_and_the_tomato_sauce_in_the_basket,language,4,4,0_0_100_0_0,0,put both the alphabet soup and the tomato sauce in the basket,0,45
+1257,rest,22,libero_10-1365,libero_10,1365,LIVING_ROOM_SCENE6_put_the_white_mug_on_the_plate_and_put_the_chocolate_pudding_to_the_right_of_the_plate,language,3,3,0_0_100_0_0,0,put the white mug on the plate and put the chocolate pudding to the right of the plate,0,46
+1258,rest,20,libero_goal-1265,libero_goal,1265,put_the_bowl_on_top_of_the_cabinet,language,4,4,0_0_100_0_0,0,put the bowl on top of the cabinet,0,44
+1259,rest,22,libero_goal-1141,libero_goal,1141,open_the_middle_drawer_of_the_cabinet,language,3,3,0_0_100_0_0,0,open the middle drawer of the cabinet,0,46
+1260,rest,6,libero_10-1420,libero_10,1420,KITCHEN_SCENE8_put_both_moka_pots_on_the_stove,language,4,4,0_0_100_0_0,0,put both moka pots on the stove,0,30
+1261,rest,11,libero_spatial-1256,libero_spatial,1256,pick_up_the_black_bowl_on_the_stove_and_place_it_on_the_plate,language,3,3,0_0_100_0_0,0,pick up the black bowl on the stove and place it on the plate,0,35
+1262,rest,25,libero_object-1317,libero_object,1317,pick_up_the_chocolate_pudding_and_place_it_in_the_basket,language,3,3,0_0_100_0_0,0,pick up the chocolate pudding and place it in the basket,0,49
+1263,rest,8,libero_spatial-1186,libero_spatial,1186,pick_up_the_black_bowl_on_the_ramekin_and_place_it_on_the_plate,language,2,2,0_0_100_0_0,0,pick up the black bowl on the ramekin and place it on the plate,0,32
+1264,rest,23,libero_spatial-1335,libero_spatial,1335,pick_up_the_black_bowl_on_the_wooden_cabinet_and_place_it_on_the_plate,language,1,1,0_0_100_0_0,0,pick up the black bowl on the wooden cabinet and place it on the plate,0,47
+1265,rest,18,libero_10-1479,libero_10,1479,KITCHEN_SCENE6_put_the_yellow_and_white_mug_in_the_microwave_and_close_it,language,5,5,0_0_100_0_0,0,put the yellow and white mug in the microwave and close it,0,42
+1266,rest,18,libero_10-1477,libero_10,1477,KITCHEN_SCENE6_put_the_yellow_and_white_mug_in_the_microwave_and_close_it,language,4,4,0_0_100_0_0,0,put the yellow and white mug in the microwave and close it,0,42
+1267,rest,21,libero_spatial-1309,libero_spatial,1309,pick_up_the_black_bowl_next_to_the_plate_and_place_it_on_the_plate,language,4,4,0_0_100_0_0,0,pick up the black bowl next to the plate and place it on the plate,0,45
+1268,rest,25,libero_object-1315,libero_object,1315,pick_up_the_chocolate_pudding_and_place_it_in_the_basket,language,3,3,0_0_100_0_0,0,pick up the chocolate pudding and place it in the basket,0,49
+1269,rest,10,libero_object-1098,libero_object,1098,pick_up_the_cream_cheese_and_place_it_in_the_basket,language,3,3,0_0_100_0_0,0,pick up the cream cheese and place it in the basket,0,34
+1270,rest,22,libero_spatial-1206,libero_spatial,1206,pick_up_the_black_bowl_next_to_the_cookie_box_and_place_it_on_the_plate,language,1,1,0_0_100_0_0,0,pick up the black bowl next to the cookie box and place it on the plate,0,46
+1271,rest,10,libero_object-1074,libero_object,1074,pick_up_the_cream_cheese_and_place_it_in_the_basket,language,3,3,0_0_100_0_0,0,pick up the cream cheese and place it in the basket,0,34
+1272,rest,13,libero_spatial-1142,libero_spatial,1142,pick_up_the_black_bowl_in_the_top_drawer_of_the_wooden_cabinet_and_place_it_on_the_plate,language,5,5,0_0_100_0_0,0,pick up the black bowl in the top drawer of the wooden cabinet and place it on the plate,0,37
+1273,rest,15,libero_goal-1306,libero_goal,1306,push_the_plate_to_the_front_of_the_stove,language,5,5,0_0_100_0_0,0,push the plate to the front of the stove,0,39
+1274,rest,26,libero_goal-1480,libero_goal,1480,put_the_wine_bottle_on_the_rack,language,5,5,0_0_100_0_0,0,put the wine bottle on the rack,0,50
+1275,rest,17,libero_10-1406,libero_10,1406,LIVING_ROOM_SCENE1_put_both_the_alphabet_soup_and_the_cream_cheese_box_in_the_basket,language,1,1,0_0_100_0_0,0,put both the alphabet soup and the cream cheese box in the basket,0,41
+1276,rest,19,libero_object-1365,libero_object,1365,pick_up_the_orange_juice_and_place_it_in_the_basket,language,3,3,0_0_100_0_0,0,pick up the orange juice and place it in the basket,0,43
+1277,rest,22,libero_spatial-1001,libero_spatial,1001,pick_up_the_black_bowl_between_the_plate_and_the_ramekin_and_place_it_on_the_plate,language,3,3,0_0_100_0_0,0,pick up the black bowl between the plate and the ramekin and place it on the plate,0,46
+1278,rest,13,libero_object-1196,libero_object,1196,pick_up_the_ketchup_and_place_it_in_the_basket,language,4,4,0_0_100_0_0,0,pick up the ketchup and place it in the basket,0,37
+1279,rest,20,libero_goal-1288,libero_goal,1288,put_the_bowl_on_top_of_the_cabinet,language,5,5,0_0_100_0_0,0,put the bowl on top of the cabinet,0,44
+1280,rest,8,libero_spatial-1046,libero_spatial,1046,pick_up_the_black_bowl_next_to_the_ramekin_and_place_it_on_the_plate,language,4,4,0_0_100_0_0,0,pick up the black bowl next to the ramekin and place it on the plate,0,32
+1281,rest,20,libero_goal-1276,libero_goal,1276,put_the_bowl_on_top_of_the_cabinet,language,4,4,0_0_100_0_0,0,put the bowl on top of the cabinet,0,44
+1282,rest,8,libero_spatial-1033,libero_spatial,1033,pick_up_the_black_bowl_next_to_the_ramekin_and_place_it_on_the_plate,language,2,2,0_0_100_0_0,0,pick up the black bowl next to the ramekin and place it on the plate,0,32
+1283,rest,22,libero_goal-1122,libero_goal,1122,open_the_middle_drawer_of_the_cabinet,language,4,4,0_0_100_0_0,0,open the middle drawer of the cabinet,0,46
+1284,rest,23,libero_spatial-1328,libero_spatial,1328,pick_up_the_black_bowl_on_the_wooden_cabinet_and_place_it_on_the_plate,language,2,2,0_0_100_0_0,0,pick up the black bowl on the wooden cabinet and place it on the plate,0,47
+1285,rest,15,libero_goal-1300,libero_goal,1300,push_the_plate_to_the_front_of_the_stove,language,5,5,0_0_100_0_0,0,push the plate to the front of the stove,0,39
+1286,rest,17,libero_10-1177,libero_10,1177,KITCHEN_SCENE3_turn_on_the_stove_and_put_the_moka_pot_on_it,language,3,3,0_0_100_0_0,0,turn on the stove and put the moka pot on it,0,41
+1287,rest,21,libero_spatial-1302,libero_spatial,1302,pick_up_the_black_bowl_next_to_the_plate_and_place_it_on_the_plate,language,3,3,0_0_100_0_0,0,pick up the black bowl next to the plate and place it on the plate,0,45
+1288,rest,18,libero_object-1290,libero_object,1290,pick_up_the_milk_and_place_it_in_the_basket,language,3,3,0_0_100_0_0,0,pick up the milk and place it in the basket,0,42
+1289,rest,21,libero_10-1122,libero_10,1122,LIVING_ROOM_SCENE2_put_both_the_alphabet_soup_and_the_tomato_sauce_in_the_basket,language,5,5,0_0_100_0_0,0,put both the alphabet soup and the tomato sauce in the basket,0,45
+1290,rest,22,libero_10-1370,libero_10,1370,LIVING_ROOM_SCENE6_put_the_white_mug_on_the_plate_and_put_the_chocolate_pudding_to_the_right_of_the_plate,language,5,5,0_0_100_0_0,0,put the white mug on the plate and put the chocolate pudding to the right of the plate,0,46
+1291,rest,6,libero_10-1438,libero_10,1438,KITCHEN_SCENE8_put_both_moka_pots_on_the_stove,language,4,4,0_0_100_0_0,0,put both moka pots on the stove,0,30
+1292,rest,21,libero_10-1125,libero_10,1125,LIVING_ROOM_SCENE2_put_both_the_alphabet_soup_and_the_tomato_sauce_in_the_basket,language,5,5,0_0_100_0_0,0,put both the alphabet soup and the tomato sauce in the basket,0,45
+1293,rest,18,libero_spatial-1094,libero_spatial,1094,pick_up_the_black_bowl_on_the_cookie_box_and_place_it_on_the_plate,language,4,4,0_0_100_0_0,0,pick up the black bowl on the cookie box and place it on the plate,0,42
+1294,rest,22,libero_spatial-1238,libero_spatial,1238,pick_up_the_black_bowl_next_to_the_cookie_box_and_place_it_on_the_plate,language,2,2,0_0_100_0_0,0,pick up the black bowl next to the cookie box and place it on the plate,0,46
+1295,rest,26,libero_goal-1473,libero_goal,1473,put_the_wine_bottle_on_the_rack,language,3,3,0_0_100_0_0,0,put the wine bottle on the rack,0,50
+1296,rest,21,libero_spatial-1298,libero_spatial,1298,pick_up_the_black_bowl_next_to_the_plate_and_place_it_on_the_plate,language,2,2,0_0_100_0_0,0,pick up the black bowl next to the plate and place it on the plate,0,45
+1297,rest,26,libero_goal-1228,libero_goal,1228,open_the_top_drawer_and_put_the_bowl_inside,language,5,5,0_0_100_0_0,0,open the top drawer and put the bowl inside,0,50
+1298,rest,26,libero_goal-1476,libero_goal,1476,put_the_wine_bottle_on_the_rack,language,2,2,0_0_100_0_0,0,put the wine bottle on the rack,0,50
+1299,rest,15,libero_goal-1180,libero_goal,1180,put_the_wine_bottle_on_top_of_the_cabinet,language,1,1,0_0_100_0_0,0,put the wine bottle on top of the cabinet,0,39
+1300,rest,25,libero_object-1326,libero_object,1326,pick_up_the_chocolate_pudding_and_place_it_in_the_basket,language,1,1,0_0_100_0_0,0,pick up the chocolate pudding and place it in the basket,0,49
+1301,rest,23,libero_10-1219,libero_10,1219,KITCHEN_SCENE4_put_the_black_bowl_in_the_bottom_drawer_of_the_cabinet_and_close_it,language,4,4,0_0_100_0_0,0,put the black bowl in the bottom drawer of the cabinet and close it,0,47
+1302,rest,26,libero_goal-1506,libero_goal,1506,put_the_wine_bottle_on_the_rack,language,3,3,0_0_100_0_0,0,put the wine bottle on the rack,0,50
+1303,rest,11,libero_goal-1448,libero_goal,1448,put_the_bowl_on_the_plate,language,2,2,0_0_100_0_0,0,put the bowl on the plate,0,35
+1304,rest,23,libero_spatial-1339,libero_spatial,1339,pick_up_the_black_bowl_on_the_wooden_cabinet_and_place_it_on_the_plate,language,1,1,0_0_100_0_0,0,pick up the black bowl on the wooden cabinet and place it on the plate,0,47
+1305,rest,22,libero_spatial-1210,libero_spatial,1210,pick_up_the_black_bowl_next_to_the_cookie_box_and_place_it_on_the_plate,language,4,4,0_0_100_0_0,0,pick up the black bowl next to the cookie box and place it on the plate,0,46
+1306,rest,12,libero_object-1213,libero_object,1213,pick_up_the_tomato_sauce_and_place_it_in_the_basket,language,1,1,0_0_100_0_0,0,pick up the tomato sauce and place it in the basket,0,36
+1307,rest,24,libero_goal-1383,libero_goal,1383,put_the_cream_cheese_in_the_bowl,language,5,5,0_0_100_0_0,0,put the cream cheese in the bowl,0,48
+1308,rest,22,libero_goal-1126,libero_goal,1126,open_the_middle_drawer_of_the_cabinet,language,3,3,0_0_100_0_0,0,open the middle drawer of the cabinet,0,46
+1309,rest,15,libero_goal-1190,libero_goal,1190,put_the_wine_bottle_on_top_of_the_cabinet,language,4,4,0_0_100_0_0,0,put the wine bottle on top of the cabinet,0,39
+1310,rest,23,libero_spatial-1338,libero_spatial,1338,pick_up_the_black_bowl_on_the_wooden_cabinet_and_place_it_on_the_plate,language,1,1,0_0_100_0_0,0,pick up the black bowl on the wooden cabinet and place it on the plate,0,47
+1311,rest,26,libero_goal-1247,libero_goal,1247,open_the_top_drawer_and_put_the_bowl_inside,language,4,4,0_0_100_0_0,0,open the top drawer and put the bowl inside,0,50
+1312,rest,23,libero_10-1238,libero_10,1238,KITCHEN_SCENE4_put_the_black_bowl_in_the_bottom_drawer_of_the_cabinet_and_close_it,language,3,3,0_0_100_0_0,0,put the black bowl in the bottom drawer of the cabinet and close it,0,47
+1313,rest,17,libero_10-1386,libero_10,1386,LIVING_ROOM_SCENE1_put_both_the_alphabet_soup_and_the_cream_cheese_box_in_the_basket,language,1,1,0_0_100_0_0,0,put both the alphabet soup and the cream cheese box in the basket,0,41
+1314,rest,22,libero_spatial-1013,libero_spatial,1013,pick_up_the_black_bowl_between_the_plate_and_the_ramekin_and_place_it_on_the_plate,language,3,3,0_0_100_0_0,0,pick up the black bowl between the plate and the ramekin and place it on the plate,0,46
+1315,rest,17,libero_10-1172,libero_10,1172,KITCHEN_SCENE3_turn_on_the_stove_and_put_the_moka_pot_on_it,language,3,3,0_0_100_0_0,0,turn on the stove and put the moka pot on it,0,41
+1316,rest,16,libero_goal-1384,libero_goal,1384,turn_on_the_stove,language,3,3,0_0_100_0_0,0,turn on the stove,0,40
+1317,rest,24,libero_goal-1357,libero_goal,1357,put_the_cream_cheese_in_the_bowl,language,5,5,0_0_100_0_0,0,put the cream cheese in the bowl,0,48
+1318,rest,19,libero_object-1369,libero_object,1369,pick_up_the_orange_juice_and_place_it_in_the_basket,language,2,2,0_0_100_0_0,0,pick up the orange juice and place it in the basket,0,43
+1319,rest,21,libero_spatial-1317,libero_spatial,1317,pick_up_the_black_bowl_next_to_the_plate_and_place_it_on_the_plate,language,4,4,0_0_100_0_0,0,pick up the black bowl next to the plate and place it on the plate,0,45
+1320,rest,16,libero_goal-1390,libero_goal,1390,turn_on_the_stove,language,1,1,0_0_100_0_0,0,turn on the stove,0,40
+1321,rest,19,libero_object-1384,libero_object,1384,pick_up_the_orange_juice_and_place_it_in_the_basket,language,3,3,0_0_100_0_0,0,pick up the orange juice and place it in the basket,0,43
+1322,rest,23,libero_10-1237,libero_10,1237,KITCHEN_SCENE4_put_the_black_bowl_in_the_bottom_drawer_of_the_cabinet_and_close_it,language,4,4,0_0_100_0_0,0,put the black bowl in the bottom drawer of the cabinet and close it,0,47
+1323,rest,11,libero_goal-1426,libero_goal,1426,put_the_bowl_on_the_plate,language,2,2,0_0_100_0_0,0,put the bowl on the plate,0,35
+1324,rest,26,libero_goal-1250,libero_goal,1250,open_the_top_drawer_and_put_the_bowl_inside,language,5,5,0_0_100_0_0,0,open the top drawer and put the bowl inside,0,50
+1325,rest,18,libero_object-1296,libero_object,1296,pick_up_the_milk_and_place_it_in_the_basket,language,1,1,0_0_100_0_0,0,pick up the milk and place it in the basket,0,42
+1326,rest,13,libero_object-1175,libero_object,1175,pick_up_the_ketchup_and_place_it_in_the_basket,language,4,4,0_0_100_0_0,0,pick up the ketchup and place it in the basket,0,37
+1327,rest,8,libero_spatial-1035,libero_spatial,1035,pick_up_the_black_bowl_next_to_the_ramekin_and_place_it_on_the_plate,language,3,3,0_0_100_0_0,0,pick up the black bowl next to the ramekin and place it on the plate,0,32
+1328,rest,26,libero_goal-1251,libero_goal,1251,open_the_top_drawer_and_put_the_bowl_inside,language,3,3,0_0_100_0_0,0,open the top drawer and put the bowl inside,0,50
+1329,rest,17,libero_10-1397,libero_10,1397,LIVING_ROOM_SCENE1_put_both_the_alphabet_soup_and_the_cream_cheese_box_in_the_basket,language,1,1,0_0_100_0_0,0,put both the alphabet soup and the cream cheese box in the basket,0,41
+1330,rest,19,libero_object-1355,libero_object,1355,pick_up_the_orange_juice_and_place_it_in_the_basket,language,1,1,0_0_100_0_0,0,pick up the orange juice and place it in the basket,0,43
+1331,rest,18,libero_10-1293,libero_10,1293,LIVING_ROOM_SCENE5_put_the_white_mug_on_the_left_plate_and_put_the_yellow_and_white_mug_on_the_right_plate,language,1,1,0_0_100_0_0,0,put the white mug on the left plate and put the yellow and white mug on the right plate,0,42
+1332,rest,13,libero_spatial-1152,libero_spatial,1152,pick_up_the_black_bowl_in_the_top_drawer_of_the_wooden_cabinet_and_place_it_on_the_plate,language,1,1,0_0_100_0_0,0,pick up the black bowl in the top drawer of the wooden cabinet and place it on the plate,0,37
+1333,rest,22,libero_spatial-1203,libero_spatial,1203,pick_up_the_black_bowl_next_to_the_cookie_box_and_place_it_on_the_plate,language,4,4,0_0_100_0_0,0,pick up the black bowl next to the cookie box and place it on the plate,0,46
+1334,rest,22,libero_spatial-1026,libero_spatial,1026,pick_up_the_black_bowl_between_the_plate_and_the_ramekin_and_place_it_on_the_plate,language,3,3,0_0_100_0_0,0,pick up the black bowl between the plate and the ramekin and place it on the plate,0,46
+1335,rest,17,libero_10-1412,libero_10,1412,LIVING_ROOM_SCENE1_put_both_the_alphabet_soup_and_the_cream_cheese_box_in_the_basket,language,5,5,0_0_100_0_0,0,put both the alphabet soup and the cream cheese box in the basket,0,41
+1336,rest,18,libero_spatial-1093,libero_spatial,1093,pick_up_the_black_bowl_on_the_cookie_box_and_place_it_on_the_plate,language,5,5,0_0_100_0_0,0,pick up the black bowl on the cookie box and place it on the plate,0,42
+1337,rest,26,libero_goal-1207,libero_goal,1207,open_the_top_drawer_and_put_the_bowl_inside,language,3,3,0_0_100_0_0,0,open the top drawer and put the bowl inside,0,50
+1338,rest,25,libero_object-1312,libero_object,1312,pick_up_the_chocolate_pudding_and_place_it_in_the_basket,language,3,3,0_0_100_0_0,0,pick up the chocolate pudding and place it in the basket,0,49
+1339,rest,15,libero_goal-1298,libero_goal,1298,push_the_plate_to_the_front_of_the_stove,language,5,5,0_0_100_0_0,0,push the plate to the front of the stove,0,39
+1340,rest,19,libero_object-1363,libero_object,1363,pick_up_the_orange_juice_and_place_it_in_the_basket,language,1,1,0_0_100_0_0,0,pick up the orange juice and place it in the basket,0,43
+1341,rest,18,libero_10-1268,libero_10,1268,LIVING_ROOM_SCENE5_put_the_white_mug_on_the_left_plate_and_put_the_yellow_and_white_mug_on_the_right_plate,language,2,2,0_0_100_0_0,0,put the white mug on the left plate and put the yellow and white mug on the right plate,0,42
+1342,rest,19,libero_object-1388,libero_object,1388,pick_up_the_orange_juice_and_place_it_in_the_basket,language,1,1,0_0_100_0_0,0,pick up the orange juice and place it in the basket,0,43
+1343,rest,4,libero_spatial-1072,libero_spatial,1072,pick_up_the_black_bowl_from_table_center_and_place_it_on_the_plate,language,3,3,0_0_100_0_0,0,pick up the black bowl from table center and place it on the plate,0,28
+1344,rest,22,libero_spatial-1231,libero_spatial,1231,pick_up_the_black_bowl_next_to_the_cookie_box_and_place_it_on_the_plate,language,1,1,0_0_100_0_0,0,pick up the black bowl next to the cookie box and place it on the plate,0,46
+1345,rest,24,libero_goal-1356,libero_goal,1356,put_the_cream_cheese_in_the_bowl,language,4,4,0_0_100_0_0,0,put the cream cheese in the bowl,0,48
+1346,rest,15,libero_goal-1179,libero_goal,1179,put_the_wine_bottle_on_top_of_the_cabinet,language,5,5,0_0_100_0_0,0,put the wine bottle on top of the cabinet,0,39
+1347,rest,21,libero_10-1107,libero_10,1107,LIVING_ROOM_SCENE2_put_both_the_alphabet_soup_and_the_tomato_sauce_in_the_basket,language,2,2,0_0_100_0_0,0,put both the alphabet soup and the tomato sauce in the basket,0,45
+1348,rest,24,libero_goal-1373,libero_goal,1373,put_the_cream_cheese_in_the_bowl,language,5,5,0_0_100_0_0,0,put the cream cheese in the bowl,0,48
+1349,rest,18,libero_spatial-1097,libero_spatial,1097,pick_up_the_black_bowl_on_the_cookie_box_and_place_it_on_the_plate,language,3,3,0_0_100_0_0,0,pick up the black bowl on the cookie box and place it on the plate,0,42
+1350,rest,15,libero_goal-1176,libero_goal,1176,put_the_wine_bottle_on_top_of_the_cabinet,language,3,3,0_0_100_0_0,0,put the wine bottle on top of the cabinet,0,39
+1351,rest,11,libero_spatial-1282,libero_spatial,1282,pick_up_the_black_bowl_on_the_stove_and_place_it_on_the_plate,language,2,2,0_0_100_0_0,0,pick up the black bowl on the stove and place it on the plate,0,35
+1352,rest,22,libero_spatial-0986,libero_spatial,986,pick_up_the_black_bowl_between_the_plate_and_the_ramekin_and_place_it_on_the_plate,language,2,2,0_0_100_0_0,0,pick up the black bowl between the plate and the ramekin and place it on the plate,0,46
+1353,rest,18,libero_spatial-1115,libero_spatial,1115,pick_up_the_black_bowl_on_the_cookie_box_and_place_it_on_the_plate,language,1,1,0_0_100_0_0,0,pick up the black bowl on the cookie box and place it on the plate,0,42
+1354,rest,11,libero_spatial-1250,libero_spatial,1250,pick_up_the_black_bowl_on_the_stove_and_place_it_on_the_plate,language,4,4,0_0_100_0_0,0,pick up the black bowl on the stove and place it on the plate,0,35
+1355,rest,22,libero_spatial-1209,libero_spatial,1209,pick_up_the_black_bowl_next_to_the_cookie_box_and_place_it_on_the_plate,language,4,4,0_0_100_0_0,0,pick up the black bowl next to the cookie box and place it on the plate,0,46
+1356,rest,21,libero_10-1105,libero_10,1105,LIVING_ROOM_SCENE2_put_both_the_alphabet_soup_and_the_tomato_sauce_in_the_basket,language,1,1,0_0_100_0_0,0,put both the alphabet soup and the tomato sauce in the basket,0,45
+1357,rest,19,libero_object-1377,libero_object,1377,pick_up_the_orange_juice_and_place_it_in_the_basket,language,1,1,0_0_100_0_0,0,pick up the orange juice and place it in the basket,0,43
+1358,rest,19,libero_object-1387,libero_object,1387,pick_up_the_orange_juice_and_place_it_in_the_basket,language,5,5,0_0_100_0_0,0,pick up the orange juice and place it in the basket,0,43
+1359,rest,12,libero_object-1227,libero_object,1227,pick_up_the_tomato_sauce_and_place_it_in_the_basket,language,1,1,0_0_100_0_0,0,pick up the tomato sauce and place it in the basket,0,36
+1360,rest,17,libero_10-1382,libero_10,1382,LIVING_ROOM_SCENE1_put_both_the_alphabet_soup_and_the_cream_cheese_box_in_the_basket,language,1,1,0_0_100_0_0,0,put both the alphabet soup and the cream cheese box in the basket,0,41
+1361,rest,26,libero_goal-1229,libero_goal,1229,open_the_top_drawer_and_put_the_bowl_inside,language,5,5,0_0_100_0_0,0,open the top drawer and put the bowl inside,0,50
+1362,rest,25,libero_object-1331,libero_object,1331,pick_up_the_chocolate_pudding_and_place_it_in_the_basket,language,4,4,0_0_100_0_0,0,pick up the chocolate pudding and place it in the basket,0,49
+1363,rest,18,libero_10-1467,libero_10,1467,KITCHEN_SCENE6_put_the_yellow_and_white_mug_in_the_microwave_and_close_it,language,3,3,0_0_100_0_0,0,put the yellow and white mug in the microwave and close it,0,42
+1364,rest,4,libero_object-1257,libero_object,1257,pick_up_the_butter_and_place_it_in_the_basket,language,1,1,0_0_100_0_0,0,pick up the butter and place it in the basket,0,28
+1365,rest,18,libero_object-1299,libero_object,1299,pick_up_the_milk_and_place_it_in_the_basket,language,5,5,0_0_100_0_0,0,pick up the milk and place it in the basket,0,42
+1366,rest,23,libero_10-1250,libero_10,1250,KITCHEN_SCENE4_put_the_black_bowl_in_the_bottom_drawer_of_the_cabinet_and_close_it,language,5,5,0_0_100_0_0,0,put the black bowl in the bottom drawer of the cabinet and close it,0,47
+1367,rest,15,libero_goal-1170,libero_goal,1170,put_the_wine_bottle_on_top_of_the_cabinet,language,2,2,0_0_100_0_0,0,put the wine bottle on top of the cabinet,0,39
+1368,rest,18,libero_10-1261,libero_10,1261,LIVING_ROOM_SCENE5_put_the_white_mug_on_the_left_plate_and_put_the_yellow_and_white_mug_on_the_right_plate,language,3,3,0_0_100_0_0,0,put the white mug on the left plate and put the yellow and white mug on the right plate,0,42
+1369,rest,13,libero_spatial-1168,libero_spatial,1168,pick_up_the_black_bowl_in_the_top_drawer_of_the_wooden_cabinet_and_place_it_on_the_plate,language,1,1,0_0_100_0_0,0,pick up the black bowl in the top drawer of the wooden cabinet and place it on the plate,0,37
+1370,rest,23,libero_10-1229,libero_10,1229,KITCHEN_SCENE4_put_the_black_bowl_in_the_bottom_drawer_of_the_cabinet_and_close_it,language,5,5,0_0_100_0_0,0,put the black bowl in the bottom drawer of the cabinet and close it,0,47
+1371,rest,23,libero_spatial-1374,libero_spatial,1374,pick_up_the_black_bowl_on_the_wooden_cabinet_and_place_it_on_the_plate,language,2,2,0_0_100_0_0,0,pick up the black bowl on the wooden cabinet and place it on the plate,0,47
+1372,rest,12,libero_object-1113,libero_object,1113,pick_up_the_salad_dressing_and_place_it_in_the_basket,language,3,3,0_0_100_0_0,0,pick up the salad dressing and place it in the basket,0,36
+1373,rest,6,libero_10-1439,libero_10,1439,KITCHEN_SCENE8_put_both_moka_pots_on_the_stove,language,3,3,0_0_100_0_0,0,put both moka pots on the stove,0,30
+1374,rest,22,libero_goal-1101,libero_goal,1101,open_the_middle_drawer_of_the_cabinet,language,3,3,0_0_100_0_0,0,open the middle drawer of the cabinet,0,46
+1375,rest,18,libero_10-1446,libero_10,1446,KITCHEN_SCENE6_put_the_yellow_and_white_mug_in_the_microwave_and_close_it,language,3,3,0_0_100_0_0,0,put the yellow and white mug in the microwave and close it,0,42
+1376,rest,15,libero_goal-1318,libero_goal,1318,push_the_plate_to_the_front_of_the_stove,language,5,5,0_0_100_0_0,0,push the plate to the front of the stove,0,39
+1377,rest,26,libero_goal-1488,libero_goal,1488,put_the_wine_bottle_on_the_rack,language,4,4,0_0_100_0_0,0,put the wine bottle on the rack,0,50
+1378,rest,13,libero_object-1198,libero_object,1198,pick_up_the_ketchup_and_place_it_in_the_basket,language,4,4,0_0_100_0_0,0,pick up the ketchup and place it in the basket,0,37
+1379,rest,23,libero_spatial-1345,libero_spatial,1345,pick_up_the_black_bowl_on_the_wooden_cabinet_and_place_it_on_the_plate,language,2,2,0_0_100_0_0,0,pick up the black bowl on the wooden cabinet and place it on the plate,0,47
+1380,rest,23,libero_10-1249,libero_10,1249,KITCHEN_SCENE4_put_the_black_bowl_in_the_bottom_drawer_of_the_cabinet_and_close_it,language,5,5,0_0_100_0_0,0,put the black bowl in the bottom drawer of the cabinet and close it,0,47
+1381,rest,18,libero_10-1280,libero_10,1280,LIVING_ROOM_SCENE5_put_the_white_mug_on_the_left_plate_and_put_the_yellow_and_white_mug_on_the_right_plate,language,2,2,0_0_100_0_0,0,put the white mug on the left plate and put the yellow and white mug on the right plate,0,42
+1382,rest,13,libero_spatial-1167,libero_spatial,1167,pick_up_the_black_bowl_in_the_top_drawer_of_the_wooden_cabinet_and_place_it_on_the_plate,language,2,2,0_0_100_0_0,0,pick up the black bowl in the top drawer of the wooden cabinet and place it on the plate,0,37
+1383,rest,22,libero_goal-1136,libero_goal,1136,open_the_middle_drawer_of_the_cabinet,language,5,5,0_0_100_0_0,0,open the middle drawer of the cabinet,0,46
+1384,rest,18,libero_10-1463,libero_10,1463,KITCHEN_SCENE6_put_the_yellow_and_white_mug_in_the_microwave_and_close_it,language,5,5,0_0_100_0_0,0,put the yellow and white mug in the microwave and close it,0,42
+1385,rest,24,libero_goal-1343,libero_goal,1343,put_the_cream_cheese_in_the_bowl,language,4,4,0_0_100_0_0,0,put the cream cheese in the bowl,0,48
+1386,rest,11,libero_spatial-1270,libero_spatial,1270,pick_up_the_black_bowl_on_the_stove_and_place_it_on_the_plate,language,1,1,0_0_100_0_0,0,pick up the black bowl on the stove and place it on the plate,0,35
+1387,rest,15,libero_goal-1299,libero_goal,1299,push_the_plate_to_the_front_of_the_stove,language,5,5,0_0_100_0_0,0,push the plate to the front of the stove,0,39
+1388,rest,17,libero_10-1409,libero_10,1409,LIVING_ROOM_SCENE1_put_both_the_alphabet_soup_and_the_cream_cheese_box_in_the_basket,language,2,2,0_0_100_0_0,0,put both the alphabet soup and the cream cheese box in the basket,0,41
+1389,rest,16,libero_goal-1410,libero_goal,1410,turn_on_the_stove,language,1,1,0_0_100_0_0,0,turn on the stove,0,40
+1390,rest,12,libero_object-1201,libero_object,1201,pick_up_the_tomato_sauce_and_place_it_in_the_basket,language,1,1,0_0_100_0_0,0,pick up the tomato sauce and place it in the basket,0,36
+1391,rest,26,libero_goal-1242,libero_goal,1242,open_the_top_drawer_and_put_the_bowl_inside,language,5,5,0_0_100_0_0,0,open the top drawer and put the bowl inside,0,50
+1392,rest,21,libero_spatial-1287,libero_spatial,1287,pick_up_the_black_bowl_next_to_the_plate_and_place_it_on_the_plate,language,3,3,0_0_100_0_0,0,pick up the black bowl next to the plate and place it on the plate,0,45
+1393,rest,24,libero_goal-1365,libero_goal,1365,put_the_cream_cheese_in_the_bowl,language,3,3,0_0_100_0_0,0,put the cream cheese in the bowl,0,48
+1394,rest,11,libero_spatial-1258,libero_spatial,1258,pick_up_the_black_bowl_on_the_stove_and_place_it_on_the_plate,language,4,4,0_0_100_0_0,0,pick up the black bowl on the stove and place it on the plate,0,35
+1395,rest,21,libero_10-1138,libero_10,1138,LIVING_ROOM_SCENE2_put_both_the_alphabet_soup_and_the_tomato_sauce_in_the_basket,language,2,2,0_0_100_0_0,0,put both the alphabet soup and the tomato sauce in the basket,0,45
+1396,rest,22,libero_spatial-1245,libero_spatial,1245,pick_up_the_black_bowl_next_to_the_cookie_box_and_place_it_on_the_plate,language,4,4,0_0_100_0_0,0,pick up the black bowl next to the cookie box and place it on the plate,0,46
+1397,rest,22,libero_goal-1128,libero_goal,1128,open_the_middle_drawer_of_the_cabinet,language,5,5,0_0_100_0_0,0,open the middle drawer of the cabinet,0,46
+1398,rest,13,libero_object-1167,libero_object,1167,pick_up_the_ketchup_and_place_it_in_the_basket,language,1,1,0_0_100_0_0,0,pick up the ketchup and place it in the basket,0,37
+1399,rest,10,libero_object-1077,libero_object,1077,pick_up_the_cream_cheese_and_place_it_in_the_basket,language,4,4,0_0_100_0_0,0,pick up the cream cheese and place it in the basket,0,34
+1400,rest,21,libero_10-1116,libero_10,1116,LIVING_ROOM_SCENE2_put_both_the_alphabet_soup_and_the_tomato_sauce_in_the_basket,language,5,5,0_0_100_0_0,0,put both the alphabet soup and the tomato sauce in the basket,0,45
+1401,rest,24,libero_goal-1338,libero_goal,1338,put_the_cream_cheese_in_the_bowl,language,5,5,0_0_100_0_0,0,put the cream cheese in the bowl,0,48
+1402,rest,22,libero_10-1338,libero_10,1338,LIVING_ROOM_SCENE6_put_the_white_mug_on_the_plate_and_put_the_chocolate_pudding_to_the_right_of_the_plate,language,3,3,0_0_100_0_0,0,put the white mug on the plate and put the chocolate pudding to the right of the plate,0,46
+1403,rest,18,libero_10-1443,libero_10,1443,KITCHEN_SCENE6_put_the_yellow_and_white_mug_in_the_microwave_and_close_it,language,4,4,0_0_100_0_0,0,put the yellow and white mug in the microwave and close it,0,42
+1404,rest,18,libero_object-1272,libero_object,1272,pick_up_the_milk_and_place_it_in_the_basket,language,2,2,0_0_100_0_0,0,pick up the milk and place it in the basket,0,42
+1405,rest,22,libero_spatial-1230,libero_spatial,1230,pick_up_the_black_bowl_next_to_the_cookie_box_and_place_it_on_the_plate,language,3,3,0_0_100_0_0,0,pick up the black bowl next to the cookie box and place it on the plate,0,46
+1406,rest,19,libero_object-1390,libero_object,1390,pick_up_the_orange_juice_and_place_it_in_the_basket,language,5,5,0_0_100_0_0,0,pick up the orange juice and place it in the basket,0,43
+1407,rest,4,libero_spatial-1082,libero_spatial,1082,pick_up_the_black_bowl_from_table_center_and_place_it_on_the_plate,language,2,2,0_0_100_0_0,0,pick up the black bowl from table center and place it on the plate,0,28
+1408,rest,21,libero_spatial-1313,libero_spatial,1313,pick_up_the_black_bowl_next_to_the_plate_and_place_it_on_the_plate,language,2,2,0_0_100_0_0,0,pick up the black bowl next to the plate and place it on the plate,0,45
+1409,rest,26,libero_goal-1486,libero_goal,1486,put_the_wine_bottle_on_the_rack,language,4,4,0_0_100_0_0,0,put the wine bottle on the rack,0,50
+1410,rest,20,libero_goal-1281,libero_goal,1281,put_the_bowl_on_top_of_the_cabinet,language,5,5,0_0_100_0_0,0,put the bowl on top of the cabinet,0,44
+1411,rest,22,libero_goal-1133,libero_goal,1133,open_the_middle_drawer_of_the_cabinet,language,4,4,0_0_100_0_0,0,open the middle drawer of the cabinet,0,46
+1412,rest,22,libero_spatial-0987,libero_spatial,987,pick_up_the_black_bowl_between_the_plate_and_the_ramekin_and_place_it_on_the_plate,language,2,2,0_0_100_0_0,0,pick up the black bowl between the plate and the ramekin and place it on the plate,0,46
+1413,rest,21,libero_spatial-1283,libero_spatial,1283,pick_up_the_black_bowl_next_to_the_plate_and_place_it_on_the_plate,language,1,1,0_0_100_0_0,0,pick up the black bowl next to the plate and place it on the plate,0,45
+1414,rest,22,libero_goal-1115,libero_goal,1115,open_the_middle_drawer_of_the_cabinet,language,3,3,0_0_100_0_0,0,open the middle drawer of the cabinet,0,46
+1415,rest,22,libero_10-1368,libero_10,1368,LIVING_ROOM_SCENE6_put_the_white_mug_on_the_plate_and_put_the_chocolate_pudding_to_the_right_of_the_plate,language,4,4,0_0_100_0_0,0,put the white mug on the plate and put the chocolate pudding to the right of the plate,0,46
+1416,rest,22,libero_goal-1105,libero_goal,1105,open_the_middle_drawer_of_the_cabinet,language,4,4,0_0_100_0_0,0,open the middle drawer of the cabinet,0,46
+1417,rest,22,libero_spatial-1022,libero_spatial,1022,pick_up_the_black_bowl_between_the_plate_and_the_ramekin_and_place_it_on_the_plate,language,3,3,0_0_100_0_0,0,pick up the black bowl between the plate and the ramekin and place it on the plate,0,46
+1418,rest,17,libero_10-1181,libero_10,1181,KITCHEN_SCENE3_turn_on_the_stove_and_put_the_moka_pot_on_it,language,3,3,0_0_100_0_0,0,turn on the stove and put the moka pot on it,0,41
+1419,rest,12,libero_object-1211,libero_object,1211,pick_up_the_tomato_sauce_and_place_it_in_the_basket,language,1,1,0_0_100_0_0,0,pick up the tomato sauce and place it in the basket,0,36
+1420,rest,22,libero_10-1328,libero_10,1328,LIVING_ROOM_SCENE6_put_the_white_mug_on_the_plate_and_put_the_chocolate_pudding_to_the_right_of_the_plate,language,1,1,0_0_100_0_0,0,put the white mug on the plate and put the chocolate pudding to the right of the plate,0,46
+1421,rest,23,libero_10-1221,libero_10,1221,KITCHEN_SCENE4_put_the_black_bowl_in_the_bottom_drawer_of_the_cabinet_and_close_it,language,4,4,0_0_100_0_0,0,put the black bowl in the bottom drawer of the cabinet and close it,0,47
+1422,rest,18,libero_spatial-1116,libero_spatial,1116,pick_up_the_black_bowl_on_the_cookie_box_and_place_it_on_the_plate,language,1,1,0_0_100_0_0,0,pick up the black bowl on the cookie box and place it on the plate,0,42
+1423,rest,22,libero_10-1355,libero_10,1355,LIVING_ROOM_SCENE6_put_the_white_mug_on_the_plate_and_put_the_chocolate_pudding_to_the_right_of_the_plate,language,4,4,0_0_100_0_0,0,put the white mug on the plate and put the chocolate pudding to the right of the plate,0,46
+1424,rest,26,libero_goal-1244,libero_goal,1244,open_the_top_drawer_and_put_the_bowl_inside,language,5,5,0_0_100_0_0,0,open the top drawer and put the bowl inside,0,50
+1425,rest,17,libero_10-1403,libero_10,1403,LIVING_ROOM_SCENE1_put_both_the_alphabet_soup_and_the_cream_cheese_box_in_the_basket,language,2,2,0_0_100_0_0,0,put both the alphabet soup and the cream cheese box in the basket,0,41
+1426,rest,22,libero_10-1345,libero_10,1345,LIVING_ROOM_SCENE6_put_the_white_mug_on_the_plate_and_put_the_chocolate_pudding_to_the_right_of_the_plate,language,4,4,0_0_100_0_0,0,put the white mug on the plate and put the chocolate pudding to the right of the plate,0,46
+1427,rest,18,libero_10-1461,libero_10,1461,KITCHEN_SCENE6_put_the_yellow_and_white_mug_in_the_microwave_and_close_it,language,5,5,0_0_100_0_0,0,put the yellow and white mug in the microwave and close it,0,42
+1428,rest,25,libero_object-1336,libero_object,1336,pick_up_the_chocolate_pudding_and_place_it_in_the_basket,language,4,4,0_0_100_0_0,0,pick up the chocolate pudding and place it in the basket,0,49
+1429,rest,15,libero_goal-1313,libero_goal,1313,push_the_plate_to_the_front_of_the_stove,language,5,5,0_0_100_0_0,0,push the plate to the front of the stove,0,39
+1430,rest,26,libero_goal-1243,libero_goal,1243,open_the_top_drawer_and_put_the_bowl_inside,language,5,5,0_0_100_0_0,0,open the top drawer and put the bowl inside,0,50
+1431,rest,18,libero_object-1275,libero_object,1275,pick_up_the_milk_and_place_it_in_the_basket,language,1,1,0_0_100_0_0,0,pick up the milk and place it in the basket,0,42
+1432,rest,26,libero_goal-1484,libero_goal,1484,put_the_wine_bottle_on_the_rack,language,5,5,0_0_100_0_0,0,put the wine bottle on the rack,0,50
+1433,rest,8,libero_spatial-1172,libero_spatial,1172,pick_up_the_black_bowl_on_the_ramekin_and_place_it_on_the_plate,language,2,2,0_0_100_0_0,0,pick up the black bowl on the ramekin and place it on the plate,0,32
+1434,rest,16,libero_goal-1420,libero_goal,1420,turn_on_the_stove,language,4,4,0_0_100_0_0,0,turn on the stove,0,40
+1435,rest,26,libero_goal-1493,libero_goal,1493,put_the_wine_bottle_on_the_rack,language,5,5,0_0_100_0_0,0,put the wine bottle on the rack,0,50
+1436,rest,20,libero_goal-1260,libero_goal,1260,put_the_bowl_on_top_of_the_cabinet,language,4,4,0_0_100_0_0,0,put the bowl on top of the cabinet,0,44
+1437,rest,12,libero_object-1104,libero_object,1104,pick_up_the_salad_dressing_and_place_it_in_the_basket,language,2,2,0_0_100_0_0,0,pick up the salad dressing and place it in the basket,0,36
+1438,rest,22,libero_spatial-1018,libero_spatial,1018,pick_up_the_black_bowl_between_the_plate_and_the_ramekin_and_place_it_on_the_plate,language,1,1,0_0_100_0_0,0,pick up the black bowl between the plate and the ramekin and place it on the plate,0,46
+1439,rest,23,libero_10-1234,libero_10,1234,KITCHEN_SCENE4_put_the_black_bowl_in_the_bottom_drawer_of_the_cabinet_and_close_it,language,3,3,0_0_100_0_0,0,put the black bowl in the bottom drawer of the cabinet and close it,0,47
+1440,rest,15,libero_goal-1320,libero_goal,1320,push_the_plate_to_the_front_of_the_stove,language,5,5,0_0_100_0_0,0,push the plate to the front of the stove,0,39
+1441,rest,23,libero_10-1223,libero_10,1223,KITCHEN_SCENE4_put_the_black_bowl_in_the_bottom_drawer_of_the_cabinet_and_close_it,language,1,1,0_0_100_0_0,0,put the black bowl in the bottom drawer of the cabinet and close it,0,47
+1442,rest,26,libero_goal-1498,libero_goal,1498,put_the_wine_bottle_on_the_rack,language,1,1,0_0_100_0_0,0,put the wine bottle on the rack,0,50
+1443,rest,6,libero_10-1435,libero_10,1435,KITCHEN_SCENE8_put_both_moka_pots_on_the_stove,language,5,5,0_0_100_0_0,0,put both moka pots on the stove,0,30
+1444,rest,23,libero_spatial-1365,libero_spatial,1365,pick_up_the_black_bowl_on_the_wooden_cabinet_and_place_it_on_the_plate,language,4,4,0_0_100_0_0,0,pick up the black bowl on the wooden cabinet and place it on the plate,0,47
+1445,rest,18,libero_10-1260,libero_10,1260,LIVING_ROOM_SCENE5_put_the_white_mug_on_the_left_plate_and_put_the_yellow_and_white_mug_on_the_right_plate,language,3,3,0_0_100_0_0,0,put the white mug on the left plate and put the yellow and white mug on the right plate,0,42
+1446,rest,22,libero_spatial-1215,libero_spatial,1215,pick_up_the_black_bowl_next_to_the_cookie_box_and_place_it_on_the_plate,language,3,3,0_0_100_0_0,0,pick up the black bowl next to the cookie box and place it on the plate,0,46
+1447,rest,21,libero_10-1135,libero_10,1135,LIVING_ROOM_SCENE2_put_both_the_alphabet_soup_and_the_tomato_sauce_in_the_basket,language,4,4,0_0_100_0_0,0,put both the alphabet soup and the tomato sauce in the basket,0,45
+1448,rest,8,libero_spatial-1179,libero_spatial,1179,pick_up_the_black_bowl_on_the_ramekin_and_place_it_on_the_plate,language,3,3,0_0_100_0_0,0,pick up the black bowl on the ramekin and place it on the plate,0,32
+1449,rest,11,libero_goal-1458,libero_goal,1458,put_the_bowl_on_the_plate,language,1,1,0_0_100_0_0,0,put the bowl on the plate,0,35
+1450,rest,23,libero_spatial-1357,libero_spatial,1357,pick_up_the_black_bowl_on_the_wooden_cabinet_and_place_it_on_the_plate,language,2,2,0_0_100_0_0,0,pick up the black bowl on the wooden cabinet and place it on the plate,0,47
+1451,rest,18,libero_10-1473,libero_10,1473,KITCHEN_SCENE6_put_the_yellow_and_white_mug_in_the_microwave_and_close_it,language,4,4,0_0_100_0_0,0,put the yellow and white mug in the microwave and close it,0,42
+1452,rest,11,libero_spatial-1252,libero_spatial,1252,pick_up_the_black_bowl_on_the_stove_and_place_it_on_the_plate,language,2,2,0_0_100_0_0,0,pick up the black bowl on the stove and place it on the plate,0,35
+1453,rest,18,libero_10-1476,libero_10,1476,KITCHEN_SCENE6_put_the_yellow_and_white_mug_in_the_microwave_and_close_it,language,4,4,0_0_100_0_0,0,put the yellow and white mug in the microwave and close it,0,42
+1454,rest,22,libero_spatial-1024,libero_spatial,1024,pick_up_the_black_bowl_between_the_plate_and_the_ramekin_and_place_it_on_the_plate,language,3,3,0_0_100_0_0,0,pick up the black bowl between the plate and the ramekin and place it on the plate,0,46
+1455,rest,23,libero_10-1236,libero_10,1236,KITCHEN_SCENE4_put_the_black_bowl_in_the_bottom_drawer_of_the_cabinet_and_close_it,language,4,4,0_0_100_0_0,0,put the black bowl in the bottom drawer of the cabinet and close it,0,47
+1456,rest,16,libero_goal-1393,libero_goal,1393,turn_on_the_stove,language,3,3,0_0_100_0_0,0,turn on the stove,0,40
+1457,rest,23,libero_10-1217,libero_10,1217,KITCHEN_SCENE4_put_the_black_bowl_in_the_bottom_drawer_of_the_cabinet_and_close_it,language,4,4,0_0_100_0_0,0,put the black bowl in the bottom drawer of the cabinet and close it,0,47
+1458,rest,20,libero_goal-1270,libero_goal,1270,put_the_bowl_on_top_of_the_cabinet,language,3,3,0_0_100_0_0,0,put the bowl on top of the cabinet,0,44
+1459,rest,21,libero_10-1104,libero_10,1104,LIVING_ROOM_SCENE2_put_both_the_alphabet_soup_and_the_tomato_sauce_in_the_basket,language,5,5,0_0_100_0_0,0,put both the alphabet soup and the tomato sauce in the basket,0,45
+1460,rest,22,libero_spatial-1030,libero_spatial,1030,pick_up_the_black_bowl_between_the_plate_and_the_ramekin_and_place_it_on_the_plate,language,2,2,0_0_100_0_0,0,pick up the black bowl between the plate and the ramekin and place it on the plate,0,46
+1461,rest,17,libero_10-1388,libero_10,1388,LIVING_ROOM_SCENE1_put_both_the_alphabet_soup_and_the_cream_cheese_box_in_the_basket,language,1,1,0_0_100_0_0,0,put both the alphabet soup and the cream cheese box in the basket,0,41
+1462,rest,17,libero_10-1204,libero_10,1204,KITCHEN_SCENE3_turn_on_the_stove_and_put_the_moka_pot_on_it,language,1,1,0_0_100_0_0,0,turn on the stove and put the moka pot on it,0,41
+1463,rest,22,libero_spatial-1015,libero_spatial,1015,pick_up_the_black_bowl_between_the_plate_and_the_ramekin_and_place_it_on_the_plate,language,2,2,0_0_100_0_0,0,pick up the black bowl between the plate and the ramekin and place it on the plate,0,46
+1464,rest,26,libero_goal-1462,libero_goal,1462,put_the_wine_bottle_on_the_rack,language,5,5,0_0_100_0_0,0,put the wine bottle on the rack,0,50
+1465,rest,18,libero_object-1268,libero_object,1268,pick_up_the_milk_and_place_it_in_the_basket,language,1,1,0_0_100_0_0,0,pick up the milk and place it in the basket,0,42
+1466,rest,25,libero_object-1319,libero_object,1319,pick_up_the_chocolate_pudding_and_place_it_in_the_basket,language,5,5,0_0_100_0_0,0,pick up the chocolate pudding and place it in the basket,0,49
+1467,rest,24,libero_goal-1336,libero_goal,1336,put_the_cream_cheese_in_the_bowl,language,4,4,0_0_100_0_0,0,put the cream cheese in the bowl,0,48
+1468,rest,18,libero_object-1294,libero_object,1294,pick_up_the_milk_and_place_it_in_the_basket,language,2,2,0_0_100_0_0,0,pick up the milk and place it in the basket,0,42
+1469,rest,18,libero_10-1263,libero_10,1263,LIVING_ROOM_SCENE5_put_the_white_mug_on_the_left_plate_and_put_the_yellow_and_white_mug_on_the_right_plate,language,3,3,0_0_100_0_0,0,put the white mug on the left plate and put the yellow and white mug on the right plate,0,42
+1470,rest,20,libero_goal-1271,libero_goal,1271,put_the_bowl_on_top_of_the_cabinet,language,5,5,0_0_100_0_0,0,put the bowl on top of the cabinet,0,44
+1471,rest,22,libero_10-1335,libero_10,1335,LIVING_ROOM_SCENE6_put_the_white_mug_on_the_plate_and_put_the_chocolate_pudding_to_the_right_of_the_plate,language,4,4,0_0_100_0_0,0,put the white mug on the plate and put the chocolate pudding to the right of the plate,0,46
+1472,rest,19,libero_object-1373,libero_object,1373,pick_up_the_orange_juice_and_place_it_in_the_basket,language,5,5,0_0_100_0_0,0,pick up the orange juice and place it in the basket,0,43
+1473,rest,22,libero_spatial-0996,libero_spatial,996,pick_up_the_black_bowl_between_the_plate_and_the_ramekin_and_place_it_on_the_plate,language,1,1,0_0_100_0_0,0,pick up the black bowl between the plate and the ramekin and place it on the plate,0,46
+1474,rest,21,libero_spatial-1294,libero_spatial,1294,pick_up_the_black_bowl_next_to_the_plate_and_place_it_on_the_plate,language,1,1,0_0_100_0_0,0,pick up the black bowl next to the plate and place it on the plate,0,45
+1475,rest,18,libero_10-1462,libero_10,1462,KITCHEN_SCENE6_put_the_yellow_and_white_mug_in_the_microwave_and_close_it,language,5,5,0_0_100_0_0,0,put the yellow and white mug in the microwave and close it,0,42
+1476,rest,20,libero_goal-1268,libero_goal,1268,put_the_bowl_on_top_of_the_cabinet,language,5,5,0_0_100_0_0,0,put the bowl on top of the cabinet,0,44
+1477,rest,10,libero_object-1095,libero_object,1095,pick_up_the_cream_cheese_and_place_it_in_the_basket,language,1,1,0_0_100_0_0,0,pick up the cream cheese and place it in the basket,0,34
+1478,rest,16,libero_goal-1418,libero_goal,1418,turn_on_the_stove,language,5,5,0_0_100_0_0,0,turn on the stove,0,40
+1479,rest,12,libero_object-1206,libero_object,1206,pick_up_the_tomato_sauce_and_place_it_in_the_basket,language,4,4,0_0_100_0_0,0,pick up the tomato sauce and place it in the basket,0,36
+1480,rest,22,libero_spatial-1233,libero_spatial,1233,pick_up_the_black_bowl_next_to_the_cookie_box_and_place_it_on_the_plate,language,2,2,0_0_100_0_0,0,pick up the black bowl next to the cookie box and place it on the plate,0,46
+1481,rest,4,libero_object-1236,libero_object,1236,pick_up_the_butter_and_place_it_in_the_basket,language,5,5,0_0_100_0_0,0,pick up the butter and place it in the basket,0,28
+1482,rest,10,libero_object-1071,libero_object,1071,pick_up_the_cream_cheese_and_place_it_in_the_basket,language,5,5,0_0_100_0_0,0,pick up the cream cheese and place it in the basket,0,34
+1483,rest,23,libero_10-1252,libero_10,1252,KITCHEN_SCENE4_put_the_black_bowl_in_the_bottom_drawer_of_the_cabinet_and_close_it,language,5,5,0_0_100_0_0,0,put the black bowl in the bottom drawer of the cabinet and close it,0,47
+1484,rest,24,libero_goal-1376,libero_goal,1376,put_the_cream_cheese_in_the_bowl,language,5,5,0_0_100_0_0,0,put the cream cheese in the bowl,0,48
+1485,rest,22,libero_spatial-1235,libero_spatial,1235,pick_up_the_black_bowl_next_to_the_cookie_box_and_place_it_on_the_plate,language,2,2,0_0_100_0_0,0,pick up the black bowl next to the cookie box and place it on the plate,0,46
+1486,rest,22,libero_spatial-1023,libero_spatial,1023,pick_up_the_black_bowl_between_the_plate_and_the_ramekin_and_place_it_on_the_plate,language,1,1,0_0_100_0_0,0,pick up the black bowl between the plate and the ramekin and place it on the plate,0,46
+1487,rest,18,libero_object-1303,libero_object,1303,pick_up_the_milk_and_place_it_in_the_basket,language,2,2,0_0_100_0_0,0,pick up the milk and place it in the basket,0,42
+1488,rest,25,libero_object-1316,libero_object,1316,pick_up_the_chocolate_pudding_and_place_it_in_the_basket,language,3,3,0_0_100_0_0,0,pick up the chocolate pudding and place it in the basket,0,49
+1489,rest,6,libero_10-1429,libero_10,1429,KITCHEN_SCENE8_put_both_moka_pots_on_the_stove,language,1,1,0_0_100_0_0,0,put both moka pots on the stove,0,30
+1490,rest,15,libero_goal-1319,libero_goal,1319,push_the_plate_to_the_front_of_the_stove,language,2,2,0_0_100_0_0,0,push the plate to the front of the stove,0,39
+1491,rest,19,libero_object-1396,libero_object,1396,pick_up_the_orange_juice_and_place_it_in_the_basket,language,5,5,0_0_100_0_0,0,pick up the orange juice and place it in the basket,0,43
+1492,rest,22,libero_10-1342,libero_10,1342,LIVING_ROOM_SCENE6_put_the_white_mug_on_the_plate_and_put_the_chocolate_pudding_to_the_right_of_the_plate,language,3,3,0_0_100_0_0,0,put the white mug on the plate and put the chocolate pudding to the right of the plate,0,46
+1493,rest,23,libero_spatial-1370,libero_spatial,1370,pick_up_the_black_bowl_on_the_wooden_cabinet_and_place_it_on_the_plate,language,1,1,0_0_100_0_0,0,pick up the black bowl on the wooden cabinet and place it on the plate,0,47
+1494,rest,22,libero_10-1356,libero_10,1356,LIVING_ROOM_SCENE6_put_the_white_mug_on_the_plate_and_put_the_chocolate_pudding_to_the_right_of_the_plate,language,4,4,0_0_100_0_0,0,put the white mug on the plate and put the chocolate pudding to the right of the plate,0,46
+1495,rest,23,libero_10-1255,libero_10,1255,KITCHEN_SCENE4_put_the_black_bowl_in_the_bottom_drawer_of_the_cabinet_and_close_it,language,4,4,0_0_100_0_0,0,put the black bowl in the bottom drawer of the cabinet and close it,0,47
+1496,rest,18,libero_object-1263,libero_object,1263,pick_up_the_milk_and_place_it_in_the_basket,language,4,4,0_0_100_0_0,0,pick up the milk and place it in the basket,0,42
+1497,rest,22,libero_spatial-1239,libero_spatial,1239,pick_up_the_black_bowl_next_to_the_cookie_box_and_place_it_on_the_plate,language,2,2,0_0_100_0_0,0,pick up the black bowl next to the cookie box and place it on the plate,0,46
+1498,rest,11,libero_spatial-1262,libero_spatial,1262,pick_up_the_black_bowl_on_the_stove_and_place_it_on_the_plate,language,1,1,0_0_100_0_0,0,pick up the black bowl on the stove and place it on the plate,0,35
+1499,rest,26,libero_goal-1485,libero_goal,1485,put_the_wine_bottle_on_the_rack,language,3,3,0_0_100_0_0,0,put the wine bottle on the rack,0,50
+1500,rest,8,libero_spatial-1040,libero_spatial,1040,pick_up_the_black_bowl_next_to_the_ramekin_and_place_it_on_the_plate,language,4,4,0_0_100_0_0,0,pick up the black bowl next to the ramekin and place it on the plate,0,32
+1501,rest,23,libero_spatial-1351,libero_spatial,1351,pick_up_the_black_bowl_on_the_wooden_cabinet_and_place_it_on_the_plate,language,4,4,0_0_100_0_0,0,pick up the black bowl on the wooden cabinet and place it on the plate,0,47
+1502,rest,23,libero_10-1228,libero_10,1228,KITCHEN_SCENE4_put_the_black_bowl_in_the_bottom_drawer_of_the_cabinet_and_close_it,language,2,2,0_0_100_0_0,0,put the black bowl in the bottom drawer of the cabinet and close it,0,47
+1503,rest,13,libero_spatial-1141,libero_spatial,1141,pick_up_the_black_bowl_in_the_top_drawer_of_the_wooden_cabinet_and_place_it_on_the_plate,language,4,4,0_0_100_0_0,0,pick up the black bowl in the top drawer of the wooden cabinet and place it on the plate,0,37
+1504,rest,25,libero_object-1340,libero_object,1340,pick_up_the_chocolate_pudding_and_place_it_in_the_basket,language,4,4,0_0_100_0_0,0,pick up the chocolate pudding and place it in the basket,0,49
+1505,rest,16,libero_goal-1423,libero_goal,1423,turn_on_the_stove,language,4,4,0_0_100_0_0,0,turn on the stove,0,40
+1506,rest,18,libero_spatial-1100,libero_spatial,1100,pick_up_the_black_bowl_on_the_cookie_box_and_place_it_on_the_plate,language,4,4,0_0_100_0_0,0,pick up the black bowl on the cookie box and place it on the plate,0,42
+1507,rest,18,libero_spatial-1105,libero_spatial,1105,pick_up_the_black_bowl_on_the_cookie_box_and_place_it_on_the_plate,language,1,1,0_0_100_0_0,0,pick up the black bowl on the cookie box and place it on the plate,0,42
+1508,rest,18,libero_10-1287,libero_10,1287,LIVING_ROOM_SCENE5_put_the_white_mug_on_the_left_plate_and_put_the_yellow_and_white_mug_on_the_right_plate,language,2,2,0_0_100_0_0,0,put the white mug on the left plate and put the yellow and white mug on the right plate,0,42
+1509,rest,21,libero_spatial-1286,libero_spatial,1286,pick_up_the_black_bowl_next_to_the_plate_and_place_it_on_the_plate,language,1,1,0_0_100_0_0,0,pick up the black bowl next to the plate and place it on the plate,0,45
+1510,rest,22,libero_goal-1130,libero_goal,1130,open_the_middle_drawer_of_the_cabinet,language,5,5,0_0_100_0_0,0,open the middle drawer of the cabinet,0,46
+1511,rest,16,libero_goal-1394,libero_goal,1394,turn_on_the_stove,language,4,4,0_0_100_0_0,0,turn on the stove,0,40
+1512,rest,18,libero_object-1292,libero_object,1292,pick_up_the_milk_and_place_it_in_the_basket,language,5,5,0_0_100_0_0,0,pick up the milk and place it in the basket,0,42
+1513,rest,22,libero_10-1334,libero_10,1334,LIVING_ROOM_SCENE6_put_the_white_mug_on_the_plate_and_put_the_chocolate_pudding_to_the_right_of_the_plate,language,5,5,0_0_100_0_0,0,put the white mug on the plate and put the chocolate pudding to the right of the plate,0,46
+1514,rest,4,libero_10-1307,libero_10,1307,STUDY_SCENE1_pick_up_the_book_and_place_it_in_the_back_compartment_of_the_caddy,language,1,1,0_0_100_0_0,0,pick up the book and place it in the back compartment of the caddy,0,28
+1515,rest,18,libero_10-1271,libero_10,1271,LIVING_ROOM_SCENE5_put_the_white_mug_on_the_left_plate_and_put_the_yellow_and_white_mug_on_the_right_plate,language,1,1,0_0_100_0_0,0,put the white mug on the left plate and put the yellow and white mug on the right plate,0,42
+1516,rest,21,libero_10-1110,libero_10,1110,LIVING_ROOM_SCENE2_put_both_the_alphabet_soup_and_the_tomato_sauce_in_the_basket,language,2,2,0_0_100_0_0,0,put both the alphabet soup and the tomato sauce in the basket,0,45
+1517,rest,15,libero_goal-1297,libero_goal,1297,push_the_plate_to_the_front_of_the_stove,language,1,1,0_0_100_0_0,0,push the plate to the front of the stove,0,39
+1518,rest,8,libero_spatial-1036,libero_spatial,1036,pick_up_the_black_bowl_next_to_the_ramekin_and_place_it_on_the_plate,language,1,1,0_0_100_0_0,0,pick up the black bowl next to the ramekin and place it on the plate,0,32
+1519,rest,24,libero_goal-1353,libero_goal,1353,put_the_cream_cheese_in_the_bowl,language,5,5,0_0_100_0_0,0,put the cream cheese in the bowl,0,48
+1520,rest,17,libero_10-1184,libero_10,1184,KITCHEN_SCENE3_turn_on_the_stove_and_put_the_moka_pot_on_it,language,3,3,0_0_100_0_0,0,turn on the stove and put the moka pot on it,0,41
+1521,rest,16,libero_goal-1413,libero_goal,1413,turn_on_the_stove,language,2,2,0_0_100_0_0,0,turn on the stove,0,40
+1522,rest,23,libero_spatial-1347,libero_spatial,1347,pick_up_the_black_bowl_on_the_wooden_cabinet_and_place_it_on_the_plate,language,1,1,0_0_100_0_0,0,pick up the black bowl on the wooden cabinet and place it on the plate,0,47
+1523,rest,15,libero_goal-1327,libero_goal,1327,push_the_plate_to_the_front_of_the_stove,language,4,4,0_0_100_0_0,0,push the plate to the front of the stove,0,39
+1524,rest,21,libero_spatial-1308,libero_spatial,1308,pick_up_the_black_bowl_next_to_the_plate_and_place_it_on_the_plate,language,4,4,0_0_100_0_0,0,pick up the black bowl next to the plate and place it on the plate,0,45
+1525,rest,20,libero_goal-1293,libero_goal,1293,put_the_bowl_on_top_of_the_cabinet,language,2,2,0_0_100_0_0,0,put the bowl on top of the cabinet,0,44
+1526,rest,22,libero_spatial-1226,libero_spatial,1226,pick_up_the_black_bowl_next_to_the_cookie_box_and_place_it_on_the_plate,language,1,1,0_0_100_0_0,0,pick up the black bowl next to the cookie box and place it on the plate,0,46
+1527,rest,13,libero_object-1168,libero_object,1168,pick_up_the_ketchup_and_place_it_in_the_basket,language,2,2,0_0_100_0_0,0,pick up the ketchup and place it in the basket,0,37
+1528,rest,20,libero_goal-1256,libero_goal,1256,put_the_bowl_on_top_of_the_cabinet,language,4,4,0_0_100_0_0,0,put the bowl on top of the cabinet,0,44
+1529,rest,13,libero_spatial-1165,libero_spatial,1165,pick_up_the_black_bowl_in_the_top_drawer_of_the_wooden_cabinet_and_place_it_on_the_plate,language,5,5,0_0_100_0_0,0,pick up the black bowl in the top drawer of the wooden cabinet and place it on the plate,0,37
+1530,rest,17,libero_10-1195,libero_10,1195,KITCHEN_SCENE3_turn_on_the_stove_and_put_the_moka_pot_on_it,language,4,4,0_0_100_0_0,0,turn on the stove and put the moka pot on it,0,41
+1531,rest,21,libero_spatial-1320,libero_spatial,1320,pick_up_the_black_bowl_next_to_the_plate_and_place_it_on_the_plate,language,1,1,0_0_100_0_0,0,pick up the black bowl next to the plate and place it on the plate,0,45
+1532,rest,8,libero_spatial-1037,libero_spatial,1037,pick_up_the_black_bowl_next_to_the_ramekin_and_place_it_on_the_plate,language,4,4,0_0_100_0_0,0,pick up the black bowl next to the ramekin and place it on the plate,0,32
+1533,rest,19,libero_object-1361,libero_object,1361,pick_up_the_orange_juice_and_place_it_in_the_basket,language,2,2,0_0_100_0_0,0,pick up the orange juice and place it in the basket,0,43
+1534,rest,22,libero_goal-1117,libero_goal,1117,open_the_middle_drawer_of_the_cabinet,language,5,5,0_0_100_0_0,0,open the middle drawer of the cabinet,0,46
+1535,rest,22,libero_goal-1144,libero_goal,1144,open_the_middle_drawer_of_the_cabinet,language,5,5,0_0_100_0_0,0,open the middle drawer of the cabinet,0,46
+1536,rest,17,libero_10-1188,libero_10,1188,KITCHEN_SCENE3_turn_on_the_stove_and_put_the_moka_pot_on_it,language,4,4,0_0_100_0_0,0,turn on the stove and put the moka pot on it,0,41

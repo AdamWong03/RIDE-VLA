@@ -40,6 +40,20 @@ def geometry(root, plus, manifest, meta):
                 print("axial", row["uid"], subtype, intervention, "two queries verified", flush=True)
 
 
+def timing(root, plus, manifest, meta):
+    """Check every decision, measured state and terminal record when skipping unconsumed renders."""
+    from ecsd.eval.privileged.run import directory
+    from ecsd.eval.privileged.stages import replay
+
+    source = directory(root, "e1", "primary", SEED, "fm30", "p")
+    for i, key in enumerate(sorted({r["subtype"] for r in manifest})):
+        row = next(r for r in manifest if r["subtype"] == key and r["split"] == "primary")
+        for fast in (True, False) if i % 2 else (False, True):
+            start = time.monotonic()
+            n = replay(root, plus, meta, row, SEED, source, query_rgb=fast)
+            print("timing", row["uid"], key, fast, n, round(time.monotonic() - start, 3), flush=True)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--manifest", type=Path, required=True)
@@ -48,10 +62,14 @@ def main() -> None:
     parser.add_argument("--rank", type=int, default=0)
     parser.add_argument("--parts", type=int, default=1)
     parser.add_argument("--geometry", action="store_true")
+    parser.add_argument("--timing", action="store_true")
     args = parser.parse_args()
     root = args.root
     meta = json.loads((root / "catalog.json").read_text())
     manifest = read(args.manifest)
+    if args.timing:
+        timing(root, args.plus.resolve(), manifest, meta)
+        return
     if args.geometry:
         geometry(root, args.plus.resolve(), manifest, meta)
         return

@@ -14,10 +14,11 @@ from pathlib import Path
 from ecsd.eval import cluster, workqueue
 from ecsd.eval.privileged.geometry import AXIAL
 from ecsd.eval.privileged.manifest import SEED, TEXT_STUDIES, read, registry_files
+from ecsd.eval.privileged.rollout import TIMING
 from ecsd.eval.privileged.weights import MODELS
 
 PILOT = (0, 3, 6, 9)
-VIEWS = ("p", "c", "one", "redraw", "redraw_c", "text", "both", "retrieved", *AXIAL)
+VIEWS = ("p", "c", "one", "redraw", "redraw_c", "text", "both", "retrieved", "choice", *AXIAL, *TIMING)
 OBJECT_PHASES = ("objects", "swap", "object_matrix", "vacancy")
 
 
@@ -61,11 +62,11 @@ def jobs(args):
             selected.reverse()
     if not selected:
         raise ValueError("Empty experiment")
-    if "retrieved" in args.views:
+    if {"retrieved", "choice"}.intersection(args.views):
         from ecsd.eval.privileged.retrieval import effective, routed
 
         catalog = json.loads((args.root / "language_catalog.json").read_text())
-        resolved = routed(args.root, [r for r, _ in selected], catalog)
+        resolved = routed(args.root, [r for r, _ in selected], catalog, choice="choice" in args.views)
         return [
             (directory(args.root, args.phase, args.split, args.seed, args.model, v), row, None, v)
             for requested in args.views
@@ -105,6 +106,7 @@ def client(args, path, rank):
                     "seed": args.seed,
                     "model": args.model,
                     "sock": sock,
+                    "query_rgb": args.query_rgb,
                 }
                 if args.phase in OBJECT_PHASES:
                     result, trace = trial(**shared)
@@ -138,20 +140,25 @@ def main():
         default="e1",
         choices=("pilot_a", "pilot_b", "pilot_graph", "e1", "e2", *TEXT_STUDIES, *OBJECT_PHASES),
     )
-    parser.add_argument("--split", default="primary", choices=("primary", "reserve"))
+    parser.add_argument("--split", default="primary", choices=("primary", "reserve", "rest"))
     parser.add_argument("--seed", type=int, default=SEED)
     parser.add_argument("--branches", type=Path)
     parser.add_argument("--gpu", type=int, required=True)
     parser.add_argument("--workers", type=int, default=4)
     parser.add_argument("--graph", action="store_true")
+    parser.add_argument("--query-rgb", action="store_true", help="Update RGB only at replans after settling")
     args = parser.parse_args()
+    if args.split == "rest" and args.phase != "language":
+        parser.error("Only the language inventory has a rest split")
     if args.phase in OBJECT_PHASES and (args.views != ["p"] or args.split != "primary"):
         parser.error("The object experiment uses its own fixed nominal scenes")
-    if "retrieved" in args.views and args.phase != "language":
+    if {"retrieved", "choice"}.intersection(args.views) and args.phase != "language":
         parser.error("The text-only lookup applies to language cases")
     if set(args.views).intersection(AXIAL) and args.phase != "e1":
         parser.error("The geometry experiment uses the original camera episodes")
-    if args.phase in TEXT_STUDIES and set(args.views) - {"p", "c", "redraw", "redraw_c", "retrieved"}:
+    if set(args.views).intersection(TIMING) and args.phase != "e1":
+        parser.error("Contact interventions start at reset")
+    if args.phase in TEXT_STUDIES and set(args.views) - {"p", "c", "redraw", "redraw_c", "retrieved", "choice"}:
         parser.error("Language interventions only change the text")
     if args.phase != "e2" and "one" in args.views:
         parser.error("one needs a branch")

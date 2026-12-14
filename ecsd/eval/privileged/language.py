@@ -36,6 +36,11 @@ def sample(groups):
             groups[group] = [r for r in remaining if r not in selected]
         rng.shuffle(part)
         rows.extend(part)
+    # Preserve the original draws and their order. A separate last block makes
+    # it possible to validate a finding on the rest of this finite inventory.
+    rest = [dict(split="rest", sample=len(g), **r) for _, g in sorted(groups.items()) for r in g]
+    rng.shuffle(rest)
+    rows.extend(rest)
     return [dict(order=i, **r) for i, r in enumerate(rows)]
 
 
@@ -94,8 +99,10 @@ def prepare(plus, root, docs):
     print("all bank matches", sum(int(r["bank_match"]) for g in groups.values() for r in g))
     rows = sample(groups)
     path = docs / "language.csv"
-    if path.exists() and read(path) != rows:
-        raise ValueError("Changed language sample")
+    if path.exists():
+        previous = read(path)
+        if previous != rows and previous != [r for r in rows if r["split"] != "rest"]:
+            raise ValueError("Changed language sample")
     write_csv(path, rows)
     (root / "language_catalog.json").write_text(json.dumps(metadata, sort_keys=True))
 

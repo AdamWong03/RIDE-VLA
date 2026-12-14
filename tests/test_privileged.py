@@ -11,16 +11,18 @@ import numpy as np
 import pytest
 
 from ecsd.eval.privileged.branches import indices, select
+from ecsd.eval.privileged.collect import verify_switch
 from ecsd.eval.privileged.geometry import camera_pose, split_rotation
 from ecsd.eval.privileged.goal_stats import condition, vacancy_table
 from ecsd.eval.privileged.manifest import SEED, describe, grouped_draw, read, seed_for, write_csv
 from ecsd.eval.privileged.movement import project
 from ecsd.eval.privileged.objects import PARK, classify, exchange, relocate_item, rows_for
-from ecsd.eval.privileged.observe import render_nominal
-from ecsd.eval.privileged.retrieval import digest, effective, jaccard, rank, routed
+from ecsd.eval.privileged.observe import hold_rgb, render_nominal
+from ecsd.eval.privileged.retrieval import decide, digest, effective, jaccard, rank, routed
 from ecsd.eval.privileged.rollout import intervention, prompt_for, verify
 from ecsd.eval.privileged.signals import compare_on_fm_path, distribution, metrics, sign_gap
-from ecsd.eval.privileged.stats import Clusters, e2, records
+from ecsd.eval.privileged.stages import markers
+from ecsd.eval.privileged.stats import Clusters, e2, records, reproducibility
 from ecsd.eval.privileged.support import all_positions
 
 DOCS = Path(__file__).resolve().parents[1] / "docs/experiments/2026-12-15-privileged"
@@ -336,6 +338,10 @@ def test_language_and_layout_manifests_are_separate_from_the_primary_draw():
     assert len({r["uid"] for rows in sets for r in rows}) == sum(map(len, sets))
     language = [r for r in sets[1] if r["split"] == "primary"]
     assert len(language) == 320
+    assert Counter(r["split"] for r in sets[1]) == {"primary": 320, "reserve": 631, "rest": 586}
+    assert [r["order"] for r in sets[1]] == list(range(1537))
+    membership = Counter((r["suite"], r["task"]) for r in sets[1])
+    assert all(r["population"] == membership[r["suite"], r["task"]] for r in sets[1])
     assert {r["bank_match"] for r in language} == {"0"}
     assert sum(r["population"] / r["sample"] for r in language) == 1537
     assert Counter(r["subtype"] for r in sets[2]) == {"layout_add": 208, "layout_level": 195}
@@ -358,6 +364,17 @@ def test_closed_vocabulary_retrieval_uses_the_prompt_without_the_answer(tmp_path
     assert effective(x, "retrieved") == "retrieved"
     assert effective(y, "retrieved") == "c"
     assert prompt_for("push", x, "retrieved") == prompt_for("push", y, "retrieved") == "close"
+    assert effective(dict(y, choice="close"), "choice") == "c"
+    assert effective(dict(x, choice="close"), "choice") == "retrieved"
+    assert effective(dict(y, choice="open"), "choice") == "choice"
+
+
+def test_text_choice_cancels_a_preference_for_the_first_label():
+    assert decide("x", "y", 10, 8)["prediction"] == decide("y", "x", 8, 10)["prediction"] == "x"
+    assert decide("x", "y", 30, 28)["margin"] == 1
+    assert decide("x", "y", 1, 1)["prediction"] == "x"
+    with pytest.raises(ValueError, match="Invalid"):
+        decide("x", "y", np.nan, 0)
 
 
 def test_optical_swing_and_twist_preserve_axis_and_recompose():
@@ -380,3 +397,101 @@ def test_optical_swing_and_twist_preserve_axis_and_recompose():
     assert camera_pose(translated, ref, "twist") == ref
     with pytest.raises(ValueError, match="antipodal"):
         split_rotation(np.diag([1, -1, -1]))
+
+
+def test_native_progress_at_a_branch_cannot_see_later_contact_or_lift():
+    data = {
+        "items": np.array(["goal", "other"]),
+        "target_count": 1,
+        "finger_item": np.array([[0, 0], [0, 1], [3, 0], [1, 0]]),
+        "height": np.array([[0, 0], [0, 0.04], [0.01, 0.04], [0.05, 0.04]]),
+        "atoms": np.array([[0], [0], [0], [1]], dtype=bool),
+        "alternatives": np.array([[0], [0], [1], [1]], dtype=bool),
+    }
+    early = markers(data, 1)
+    assert early["first_contact"] == early["first_rise"] == "other"
+    assert early["contact_step"] is early["rise_step"] is None
+    assert early["alternative_placed"] == "none"
+    end = markers(data, 3)
+    assert end["contact_step"] == end["bilateral_step"] == 2
+    assert end["rise_step"] == 3
+    assert end["goal_met"] == end["targets_raised"] == 1
+    assert end["alternative_placed"] == "other"
+    with pytest.raises(ValueError, match="Incomplete"):
+        markers(data, 4)
+
+
+def test_repeat_products_separate_same_direction_from_reversed_switches():
+    rows = []
+    for seed, changes in enumerate(((1, -1, 1, 0), (1, -1, -1, -1))):
+        for j, d in enumerate(changes):
+            rows.append(
+                {
+                    "seed": seed,
+                    "split": "primary",
+                    "uid": j,
+                    "suite": "s",
+                    "task": "x",
+                    "track": "camera",
+                    "population": 4,
+                    "fm30_p": int(d < 0),
+                    "fm30_c": int(d > 0),
+                }
+            )
+    result = reproducibility(rows, ["fm30_p", "fm30_c"])[0]
+    assert result["both_win"] == result["both_loss"] == result["opposite"] == 1
+    assert result["discordance"] == 0.875
+    assert result["second_moment"] == 0.25
+    assert result["conditional_variance"] == 0.625
+    assert result["win_on_other_seed"] == 0.125
+    with pytest.raises(ValueError, match="Different"):
+        reproducibility(rows[:-1], ["fm30_p", "fm30_c"])
+
+
+def test_holding_unqueried_rgb_keeps_sensor_metadata_and_restores_the_callbacks():
+    def render(cache):
+        return -1
+
+    render.__modality__ = "image"
+    sensors = {
+        k: SimpleNamespace(_sensor=render, _current_observed_value=i)
+        for i, k in enumerate(("agentview_image", "robot0_eye_in_hand_image"))
+    }
+    env = SimpleNamespace(env=SimpleNamespace(_observables=sensors))
+    with hold_rgb(env):
+        for i, s in enumerate(sensors.values()):
+            assert s._sensor({}) == i
+            assert s._sensor.__modality__ == "image"
+    assert all(s._sensor is render for s in sensors.values())
+
+
+def test_switch_uses_the_first_contact_even_if_already_released_at_replan():
+    trace = {
+        k: np.arange(3)
+        for k in (
+            "state",
+            "physics",
+            "controller",
+            "time",
+            "rng",
+            "clean",
+            "perturbed",
+            "robot",
+            "action_seed",
+            "actions",
+            "normalized",
+        )
+    }
+    trace.update(step=np.array([0, 5, 10]), contacts=np.zeros(16), measured=np.arange(16))
+    trace["contacts"][3] = 1
+    base = {k: v.copy() for k, v in trace.items()}
+    trace["actions"][1:] = -1
+    trace["state"][2] = 17
+    for view in ["early", "late"]:
+        trace["chose_clean"] = np.array(
+            [intervention(view, j, None, 1, "u", touched=any(trace["contacts"][: j * 5 + 1]))[0] for j in range(3)]
+        )
+        assert verify_switch(view, trace, base) == 5
+    trace["state"][1] = 300
+    with pytest.raises(ValueError, match="switching state"):
+        verify_switch("late", trace, base)

@@ -14,6 +14,8 @@ from ecsd.eval.privileged.manifest import TEXT_STUDIES, seed_for
 from ecsd.eval.privileged.observe import episode, state_keys
 from ecsd.eval.privileged.setup import digest
 
+TIMING = ("early", "late")
+
 
 def unit_for(row: dict, branch: int | None) -> workqueue.Unit:
     suffix = "" if branch is None else f"_j{branch}"
@@ -30,8 +32,8 @@ def result_file(dest: Path, row: dict, branch: int | None) -> Path:
 
 def prompt_for(prompt: str, row: dict, view: str) -> str:
     """Only the additional 2x2 experiment drops the exact machine-generated suffix."""
-    if view == "retrieved":
-        return row["retrieved"]
+    if view in {"retrieved", "choice"}:
+        return row[view]
     if row.get("track") in TEXT_STUDIES:
         return row["canonical"] if view in {"c", "redraw_c"} else prompt
     if view not in {"text", "both"}:
@@ -44,9 +46,11 @@ def prompt_for(prompt: str, row: dict, view: str) -> str:
     return prompt.removesuffix(suffix)
 
 
-def intervention(view, j, branch, seed, uid):
+def intervention(view, j, branch, seed, uid, *, touched=False):
     """Select the observation and action stream independently at an absolute replan index."""
     clean = view in {"c", "both", "redraw_c"} or (view == "one" and j == branch)
+    if view in TIMING:
+        clean = touched if view == "late" else not touched
     draw = seed + int(view in {"redraw", "redraw_c"})
     return clean, seed_for(draw, uid, "action", j)
 
@@ -84,7 +88,7 @@ def contact(env, fingers) -> int:
     return flags
 
 
-def issue(actor, actions, fingers, measured, contacts):
+def issue(actor, actions, fingers, measured, contacts, monitor=None):
     """Log each executed step, including a success halfway through a chunk."""
     for a in actions[:5]:
         obs, _, actor.done, _ = actor.env.step(a.tolist())
@@ -92,6 +96,8 @@ def issue(actor, actions, fingers, measured, contacts):
         actor.steps += 1
         measured.append(libero_env.robot_state(obs))
         contacts.append(contact(actor.env, fingers))
+        if monitor is not None:
+            monitor.capture(actor.done)
         if actor.finished:
             return
 
@@ -122,6 +128,7 @@ def run_one(
     sock,
     branch: int | None = None,
     source: Path | None = None,
+    query_rgb=False,
 ):
     start = time.monotonic()
     uid = row["uid"]
@@ -136,8 +143,13 @@ def run_one(
     contacts = []
     extra = {}
     auxiliary = view if view in AXIAL else None
-    with episode(root, plus, row, meta, seed, extra_view=auxiliary) as pair:
+    with episode(root, plus, row, meta, seed, extra_view=auxiliary, query_rgb=query_rgb) as pair:
         actor = pair.actor
+        monitor = None
+        if row["track"] in TEXT_STUDIES and row["suite"] in {"libero_object", "libero_spatial"}:
+            from ecsd.eval.privileged.stages import Progress
+
+            monitor = Progress(actor.env, row["suite"])
         prompt = prompt_for(actor.prompt, row, view)
         fingers = finger_ids(actor.env)
         measured.append(libero_env.robot_state(actor.observation))
@@ -156,7 +168,9 @@ def run_one(
                         if not np.array_equal(values, original[key][: len(values)]):
                             raise RuntimeError(f"Prefix {key} diverged at {uid} j={j}")
                     extra.update(branch_p=p, branch_c=c)
-            clean, key = intervention(view, j, branch, seed, uid)
+            clean, key = intervention(view, j, branch, seed, uid, touched=any(contacts))
+            if view in TIMING:
+                info["chose_clean"] = clean
             pixels = c if clean else p
             if auxiliary:
                 pixels = pair.extra_pixels(p)
@@ -166,9 +180,11 @@ def run_one(
             records.append(info)
             if control and not np.array_equal(actions, original["actions"][j]):
                 raise RuntimeError(f"FM control action mismatch {uid} j={j}")
-            issue(actor, actions, fingers, measured, contacts)
+            issue(actor, actions, fingers, measured, contacts, monitor)
         if not records:
             raise RuntimeError("Episode terminated before the branch")
+        if monitor is not None:
+            extra.update(monitor.arrays())
         trace = {k: np.asarray([r[k] for r in records]) for k in records[0]}
         trace.update(
             measured=np.asarray(measured),

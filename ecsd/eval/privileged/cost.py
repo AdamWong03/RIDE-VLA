@@ -44,6 +44,7 @@ def job(path, pins):
         "gpu": gpu,
         "workers": workers,
         "graph": int("graph=True" in header),
+        "query_rgb": int("query_rgb=True" in header),
         "episodes": missing,
         "steps_including_replay": sum(int(x) for x in episodes),
         "queries": match(text, r"^served (\d+) queries"),

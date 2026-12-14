@@ -13,7 +13,7 @@ from ecsd.eval.privileged.audit import validate
 from ecsd.eval.privileged.geometry import AXIAL, split_rotation
 from ecsd.eval.privileged.manifest import SEED, TEXT_STUDIES, read, registry_files, seed_for, write_csv
 from ecsd.eval.privileged.retrieval import effective, routed
-from ecsd.eval.privileged.rollout import prompt_for, raw_file, result_file
+from ecsd.eval.privileged.rollout import TIMING, prompt_for, raw_file, result_file
 from ecsd.eval.privileged.run import directory
 from ecsd.eval.privileged.stats import load_csv, rounded
 
@@ -39,6 +39,28 @@ MATCH = (
 def first(mask):
     positions = np.flatnonzero(mask)
     return int(positions[0]) if len(positions) else None
+
+
+def verify_switch(arm, trace, original):
+    """The first changed decision still sees exactly the original physical state."""
+    seen = np.maximum.accumulate(trace["contacts"] != 0)[trace["step"]]
+    if not np.array_equal(trace["chose_clean"], seen if arm == "late" else ~seen):
+        raise ValueError("Wrong contact schedule")
+    j = first(seen)
+    n = len(seen) if j is None else j
+    steps = len(trace["contacts"]) if j is None else int(trace["step"][j]) + 1
+    for k in ("state", "physics", "controller", "time", "rng", "clean", "perturbed", "robot", "action_seed"):
+        if not np.array_equal(trace[k][: n + 1], original[k][: n + 1]):
+            raise ValueError(f"Changed switching state: {k}")
+    for k in ("actions", "normalized"):
+        if not np.array_equal(trace[k][:n], original[k][:n]):
+            raise ValueError(f"Changed prefix: {k}")
+    for k in ("measured", "contacts"):
+        if not np.array_equal(trace[k][:steps], original[k][:steps]):
+            raise ValueError(f"Changed physical prefix: {k}")
+    if j is None and not np.array_equal(trace["terminal"], original["terminal"]):
+        raise ValueError("Different terminal despite no switch")
+    return None if j is None else int(trace["step"][j])
 
 
 def events(row, arm, out, z, base):
@@ -113,12 +135,14 @@ def collect(args):
     arms = args.arms
     if len(arms) != len(set(arms)):
         raise ValueError("Duplicated arms")
-    if any(arm.endswith("_retrieved") for arm in arms):
+    if any(arm.endswith(("_retrieved", "_choice")) for arm in arms):
         if phase != "language":
             raise ValueError("Retrieved prompt is only defined on language episodes")
-        chosen = {r["uid"]: r for r in routed(args.root, chosen.values(), meta)}
+        choice = any(arm.endswith("_choice") for arm in arms)
+        chosen = {r["uid"]: r for r in routed(args.root, chosen.values(), meta, choice=choice)}
     samples = []
     logs = []
+    stages = []
     cameras = []
     checked = Counter()
     reused = 0
@@ -128,6 +152,7 @@ def collect(args):
         branch = int(t["branch"]) if args.branches else None
         result = {"split": args.split, "seed": args.seed, **t}
         ref = None
+        seen = set()
         home = directory(args.root, args.study, args.split, args.seed, "fm30", "p")
         with np.load(raw_file(home, row, None)) as data:
             base = dict(data)
@@ -136,9 +161,11 @@ def collect(args):
         for arm in arms:
             model, requested = arm.split("_", 1)
             view = effective(row, requested)
-            if requested == "retrieved":
-                result[arm + "_reused"] = int(view != requested)
+            if requested in {"retrieved", "choice"}:
+                result[arm + "_source"] = view
+                result[arm + "_reused"] = int((model, view) in seen)
                 reused += result[arm + "_reused"]
+            seen.add((model, view))
             dest = directory(args.root, phase, args.split, args.seed, model, view)
             out = json.loads(result_file(dest, row, branch).read_text())
             if (
@@ -162,6 +189,19 @@ def collect(args):
             with np.load(raw_file(dest, row, branch)) as f:
                 trace = dict(f)
             validate(row, out, trace)
+            if view in TIMING:
+                prefix = "p" if view == "late" else "c"
+                original = directory(args.root, phase, args.split, args.seed, model, prefix)
+                with np.load(raw_file(original, row, None)) as f:
+                    result[arm + "_switch"] = verify_switch(view, trace, f)
+                checked["switch_audits"] += 1
+            if "atoms" in trace:
+                from ecsd.eval.privileged.stages import markers
+
+                progress = markers(trace, out["steps"])
+                if progress["goal_met"] != int(out["success"]):
+                    raise ValueError("Goal mismatch")
+                stages.append({"uid": uid, "arm": arm, **progress})
             if view in AXIAL:
                 if len(trace["auxiliary"]) != out["replans"]:
                     raise ValueError("Missing camera intervention")
@@ -214,6 +254,8 @@ def collect(args):
         if len(samples) % 50 == 0:
             print("checked", len(samples), "/", len(tasks), flush=True)
     write_csv(args.out, samples)
+    if stages:
+        write_csv(args.out.with_name(args.out.stem + "_stages.csv"), stages)
     write_csv(args.root / (args.out.stem + "_events.csv"), rounded(logs))
     if phase == "e2":
         write_csv(args.out.with_name(args.out.stem + "_events.csv"), rounded(logs))

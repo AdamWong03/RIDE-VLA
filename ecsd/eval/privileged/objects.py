@@ -167,7 +167,7 @@ def monitor(env, names):
     return measure
 
 
-def trial(*, root, plus, meta, row, seed, model, sock):
+def trial(*, root, plus, meta, row, seed, model, sock, query_rgb=False):
     start = time.monotonic()
     # All requests use the same episode key. Only the instruction varies within a scene.
     scene = row["scene"]
@@ -181,7 +181,7 @@ def trial(*, root, plus, meta, row, seed, model, sock):
         nominal["state"] = exchange(nominal["state"])
     if "relocate" in row:
         nominal["state"] = relocate_item(nominal["state"], row["relocate"])
-    with episode(root, plus, dict(row, uid=scene), {scene: nominal}, seed) as pair:
+    with episode(root, plus, dict(row, uid=scene), {scene: nominal}, seed, query_rgb=query_rgb) as pair:
         actor = pair.actor
         measure = monitor(actor.env, names)
         initial = state_keys(actor.env)

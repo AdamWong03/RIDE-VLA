@@ -51,6 +51,7 @@ def hashes(d):
             json.loads((Path(os.environ[d])/'weights.json').read_text()).items()}
 assert hashes('R') == hashes('J')
 PY
+cp "$J/weights.json" "$R/weights.json"
 python -m ecsd.eval.privileged.setup registry --root "$R" --manifest "$J/manifest.csv"
 python -m ecsd.eval.privileged.setup camera --root "$R" --manifest "$J/manifest.csv"
 python -m ecsd.eval.privileged.sensors
@@ -74,12 +75,16 @@ python -m ecsd.eval.privileged.audit --root "$R" --docs "$J"
 python -m ecsd.eval.privileged.audit --root "$R" --docs "$J" --graph
 evaluate_frozen 0 fm30 --views p c
 evaluate_frozen 1 fm20 --views p c
+python -m ecsd.eval.privileged.check --root "$R" --manifest "$J/manifest.csv" --timing
 for name in sd20 sd30 fm10 sd10 released
 do
     evaluate_frozen 0 "$name" --views p c --workers 8 --graph
 done
 evaluate_frozen 1 fm30 --views text both --workers 8 --graph
+evaluate_frozen 1 fm30 --views early late --workers 8 --graph --query-rgb
 ```
+
+The optional `--query-rgb` switch keeps the last RGB for the four observations between replans that the policy never receives. Sensor clocks, physical steps and the full pair of camera renders at each replan are unchanged. Before enabling it on later runs we replayed one full episode per subtype in both modes. Each reproduced all 296 replans in aggregate, including RGB, physical and controller states, and all terminal records. The timings of these nine replay pairs are 259.9 s with every render and 233.2 s with the switch. These times include contention with other jobs. The per-run cost file records which commands used this option.
 
 These commands are shown serially. Separate models may run concurrently on different GPUs. The experiment uses a four-row policy batch with repeated padding. Every load checks reversal and padding. `--graph` optionally replays a fixed-shape CUDA graph, with the ten original time embeddings and masks computed by pi0.5. The initial noise, projected actions, vision and token embeddings are dynamic. Graph output must match the reference sampler exactly. The 10-step Euler grid, 10-action prediction and 5-action execution stay the same. No graph is needed to reproduce the method.
 
@@ -96,6 +101,8 @@ do
     fi
     evaluate_frozen 0 "$name" --phase e2 --branches "$R/branches.csv" --views "${views[@]}" --workers 8 --graph
 done
+python -m ecsd.eval.privileged.stages --root "$R" --docs "$J" --branches "$R/branches.csv"
+python -m ecsd.eval.privileged.stages --root "$R" --docs "$J" --branches "$R/branches.csv" --out "$R/stages.csv"
 ```
 
 Replay starts from reset with the original commands. Every prior query must reproduce the physical and controller fingerprints, state, RNG, hashes of both views, wrist, robot measurements and absolute clock. Each FM30 perturbed control additionally checks all subsequent actions, contacts, terminal state and completion. Branching never resets the horizon or the replan counter. In the `one` condition only the initial query of the continuation sees the nominal view, for all ten Euler updates.
@@ -160,26 +167,32 @@ The closed-vocabulary comparison uses the 40 canonical strings and 155 rewrites 
 
 ```bash
 export GTE=/nfs/ofs-llm-ssd/models/embedding/Alibaba-NLP/gte-Qwen1.5-7B-instruct
-for probe in jaccard fm30 gte score
+export JUDGE=/nfs/ofs-llm-ssd/models/Qwen/Qwen2.5-7B-Instruct
+for probe in jaccard fm30 gte choice score
 do
     CUDA_VISIBLE_DEVICES=1 python -m ecsd.eval.privileged.retrieval --root "$R" --docs "$R" \
-        --method "$probe" --gte "$GTE"
+        --method "$probe" --gte "$GTE" --judge "$JUDGE"
 done
 cmp "$J/gte.json" "$R/gte.json"
+cmp "$J/judge.json" "$R/judge.json"
 cmp "$J/retrieval.csv" "$R/retrieval.csv"
+python -m ecsd.eval.privileged.history --plus "$PLUS" --docs "$R" --out "$R/history.csv"
+cmp "$J/history.csv" "$R/history.csv"
+evaluate_frozen 0 fm30 --phase language --views p c retrieved choice --workers 8 --graph
+evaluate_frozen 1 sd30 --phase language --views p c choice --workers 8 --graph
 for name in fm30 sd30
 do
-    evaluate_frozen 0 "$name" --phase language --views p c --workers 8 --graph
     evaluate_frozen 1 "$name" --phase layout --views p --workers 8 --graph
 done
-evaluate_frozen 0 fm30 --phase language --views retrieved --workers 8 --graph
 python -m ecsd.eval.privileged.collect --study language --docs "$J" --root "$R" \
-    --out "$R/language_outcomes.csv" --arms fm30_p fm30_c sd30_p sd30_c fm30_retrieved
+    --out "$R/language_outcomes.csv" --arms fm30_p fm30_c fm30_retrieved fm30_choice sd30_p sd30_c sd30_choice
 python -m ecsd.eval.privileged.collect --study layout --docs "$J" --root "$R" \
     --out "$R/layout_outcomes.csv" --arms fm30_p sd30_p
 python -m ecsd.eval.privileged.stats --study language --docs "$R" --label language "$R/language_outcomes.csv"
 python -m ecsd.eval.privileged.stats --study layout --docs "$R" --label layout "$R/layout_outcomes.csv"
 ```
+
+The two-way choice reads only the prompt and the top two distinct tasks from GTE. It compares A and B with Qwen2.5-7B-Instruct under both permutations, averages the signed logit margins after undoing the permutation and breaks exact ties in favor of the initial leader. Prompt templates, token checks and extraction are in `retrieval.py`. Each externally selected prompt is scored on the original task, even when the retrieved name differs. The last 586 language IDs were appended in a separate block, preserving the first 951 IDs, their order and all precomputed text predictions.
 
 GTE uses a terminal EOS token, as specified in its local tokenizer configuration. The generic Qwen tokenizer alone did not add this token in our environment. An initial text probe missing EOS was discarded before any language policy rollout. The corrected loader terminates the sequence explicitly and checks the four numerical scores in the checkpoint's README. The measured scores were `[[69.944, 8.316], [14.702, 77.694]]` against `[[70.007, 8.185], [14.624, 77.714]]`. The reference arguments are parsed from string literals, with no execution of checkpoint code.
 

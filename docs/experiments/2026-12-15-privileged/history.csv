@@ -1,0 +1,42 @@
+track,group,value,n,fm_failed_lo,fm_failed_hi,sd_failed_lo,sd_failed_hi
+Background Textures,suite,libero_10,289,42,42,38,38
+Background Textures,suite,libero_goal,281,3,3,13,13
+Background Textures,suite,libero_object,248,2,2,2,2
+Background Textures,suite,libero_spatial,258,4,4,3,3
+Camera Viewpoints,subtype,distance,313,5,21,3,29
+Camera Viewpoints,subtype,orbit_2d,549,9,85,9,92
+Camera Viewpoints,subtype,orbit_z,443,10,83,8,84
+Camera Viewpoints,subtype,rotation,294,2,16,0,29
+Camera Viewpoints,suite,libero_10,419,76,76,66,66
+Camera Viewpoints,suite,libero_goal,408,12,12,25,25
+Camera Viewpoints,suite,libero_object,396,9,9,8,8
+Camera Viewpoints,suite,libero_spatial,376,14,14,20,20
+Language Instructions,language_level,1,328,2,103,1,89
+Language Instructions,language_level,2,280,2,104,3,97
+Language Instructions,language_level,3,259,0,88,0,78
+Language Instructions,language_level,4,328,1,102,1,105
+Language Instructions,language_level,5,342,14,154,17,171
+Language Instructions,suite,libero_10,383,21,21,19,19
+Language Instructions,suite,libero_goal,410,101,101,126,126
+Language Instructions,suite,libero_object,354,39,39,31,31
+Language Instructions,suite,libero_spatial,390,49,49,38,38
+Language Instructions,text_only,GTE right,1380,166,210,172,214
+Language Instructions,text_only,GTE wrong,157,0,44,0,42
+Light Conditions,suite,libero_10,274,13,13,6,6
+Light Conditions,suite,libero_goal,279,4,4,22,22
+Light Conditions,suite,libero_object,297,9,9,6,6
+Light Conditions,suite,libero_spatial,292,4,4,7,7
+Objects Layout,object_layout,add,208,1,12,4,18
+Objects Layout,object_layout,level,195,25,36,23,37
+Objects Layout,suite,libero_10,312,34,34,34,34
+Objects Layout,suite,libero_goal,425,112,112,116,116
+Objects Layout,suite,libero_object,403,37,37,41,41
+Objects Layout,suite,libero_spatial,385,6,6,7,7
+Robot Initial States,suite,libero_10,393,83,83,87,87
+Robot Initial States,suite,libero_goal,409,63,63,66,66
+Robot Initial States,suite,libero_object,398,84,84,69,69
+Robot Initial States,suite,libero_spatial,350,42,42,37,37
+Sensor Noise,suite,libero_10,449,52,52,37,37
+Sensor Noise,suite,libero_goal,379,23,23,19,19
+Sensor Noise,suite,libero_object,422,4,4,6,6
+Sensor Noise,suite,libero_spatial,351,11,11,8,8
