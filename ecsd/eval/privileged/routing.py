@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import argparse
+import json
 from pathlib import Path
 
 import numpy as np
 
 from ecsd.eval.privileged.manifest import read, write_csv
-from ecsd.eval.privileged.stats import Clusters, load_csv, records, rounded
+from ecsd.eval.privileged.stats import POPULATION, Clusters, load_csv, records, rounded
 
 
 def consensus(ab, ba):
@@ -18,7 +19,7 @@ def consensus(ab, ba):
     return ab * ba < 0
 
 
-def decisions(rows, guesses):
+def decisions(rows, guesses, keep=()):
     """The fallback uses only two prompt-level scores, never the canonical label or a rollout."""
     index = {r["uid"]: r for r in guesses}
     if len(index) != len(guesses) or len({r["uid"] for r in rows}) != len(rows):
@@ -47,11 +48,23 @@ def decisions(rows, guesses):
                 "c": c,
                 "choice": b,
                 "guarded": b if agree else p,
+                "prefix": p if r["uid"] in keep else b,
+                "prefix_guarded": b if r["uid"] not in keep and agree else p,
             }
 
 
-def summarize(rows, guesses):
-    logs = list(decisions(rows, guesses))
+def summarize(rows, guesses, coverage):
+    keep = set(coverage["keep_language"])
+    language = coverage["by_category"]["Language Instructions"]
+    if (
+        coverage["cases"] != POPULATION
+        or coverage["active_outside_language"]
+        or language["n"] != len(guesses)
+        or language["n"] - language["active"] != len(keep)
+        or not keep.issubset({g["uid"] for g in guesses})
+    ):
+        raise ValueError("Prefix gate has unmeasured cases or different coverage")
+    logs = list(decisions(rows, guesses, keep))
     tables, counts = [], []
     blocks = {s: [r for r in rows if r["split"] == s] for s in sorted({r["split"] for r in rows})}
     if len(blocks) > 1:
@@ -64,7 +77,18 @@ def summarize(rows, guesses):
             if [r["uid"] for r in block] != [r["uid"] for r in sample]:
                 raise ValueError("Changed row order")
             meta = {"split": name, "model": model}
-            for a, b in (("p", "choice"), ("p", "guarded"), ("choice", "guarded"), ("guarded", "c")):
+            for a, b in (
+                ("p", "choice"),
+                ("p", "guarded"),
+                ("choice", "guarded"),
+                ("guarded", "c"),
+                ("p", "prefix"),
+                ("p", "prefix_guarded"),
+                ("prefix", "prefix_guarded"),
+                ("choice", "prefix"),
+                ("prefix", "c"),
+                ("prefix_guarded", "c"),
+            ):
                 tables.append(
                     {
                         **meta,
@@ -96,7 +120,8 @@ def main():
     parser.add_argument("files", nargs="+", type=Path)
     args = parser.parse_args()
     rows, _ = records(read(args.docs / "language.csv"), args.files)
-    tables, counts = summarize(rows, load_csv(args.docs / "retrieval.csv"))
+    coverage = json.loads((args.docs / "prefix_coverage.json").read_text())
+    tables, counts = summarize(rows, load_csv(args.docs / "retrieval.csv"), coverage)
     write_csv(args.docs / "language_routing.csv", tables)
     write_csv(args.docs / "language_decisions.csv", counts)
 

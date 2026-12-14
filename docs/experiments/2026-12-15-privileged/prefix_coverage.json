@@ -1,0 +1,67 @@
+{
+  "command_count": 40,
+  "cases": 10030,
+  "text_and_gate_sha256": "fde8da164a3b0f9e1f16f87812557fafdf3a7f2333658f4b4466101abcaa9165",
+  "by_category": {
+    "Background Textures": {
+      "n": 1076,
+      "active": 0
+    },
+    "Camera Viewpoints": {
+      "n": 1599,
+      "active": 0
+    },
+    "Language Instructions": {
+      "n": 1537,
+      "active": 1509
+    },
+    "Light Conditions": {
+      "n": 1142,
+      "active": 0
+    },
+    "Objects Layout": {
+      "n": 1525,
+      "active": 0
+    },
+    "Robot Initial States": {
+      "n": 1550,
+      "active": 0
+    },
+    "Sensor Noise": {
+      "n": 1601,
+      "active": 0
+    }
+  },
+  "keep_language": [
+    "libero_10-1130",
+    "libero_10-1131",
+    "libero_10-1180",
+    "libero_10-1183",
+    "libero_10-1193",
+    "libero_10-1196",
+    "libero_10-1203",
+    "libero_10-1207",
+    "libero_10-1325",
+    "libero_goal-1125",
+    "libero_goal-1130",
+    "libero_goal-1131",
+    "libero_goal-1142",
+    "libero_goal-1159",
+    "libero_goal-1163",
+    "libero_goal-1302",
+    "libero_goal-1303",
+    "libero_goal-1310",
+    "libero_goal-1328",
+    "libero_goal-1338",
+    "libero_goal-1343",
+    "libero_goal-1361",
+    "libero_goal-1380",
+    "libero_goal-1427",
+    "libero_goal-1433",
+    "libero_goal-1470",
+    "libero_goal-1488",
+    "libero_spatial-1068"
+  ],
+  "active_outside_language": [],
+  "commands_sha256": "38c428e5d6ad575c861ee2557973f99d8dbc6eee8e6d9bcba2ea8755297bd917"
+}

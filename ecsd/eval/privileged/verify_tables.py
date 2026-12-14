@@ -118,6 +118,8 @@ def main():
         folder = Path(tmp)
         for name in names.split():
             shutil.copyfile(args.docs / (name + ".csv"), folder / (name + ".csv"))
+        if not args.core:
+            shutil.copyfile(args.docs / "prefix_coverage.json", folder / "prefix_coverage.json")
         inputs = set(folder.iterdir())
         rebuild(folder, args.core)
         outputs = sorted(set(folder.iterdir()) - inputs)
