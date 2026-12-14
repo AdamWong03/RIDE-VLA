@@ -28,6 +28,7 @@
 #   TASK_WARMUP      continuous mode: official-stream steps before the paired stream (0 = off)
 #   OFFICIAL_DATA    continuous mode: root holding the official LIBERO LeRobot suites
 #   SD_RAMP          continuous mode: paired steps over which lambda ramps 0 -> lambda_max
+#   SD_STOP_STEP     continuous SD development option: stop after N updates (0 = full duration)
 #   SD_TARGET_SHARE  continuous mode: 0.2 for SD (default), 0 for matched augmented FM
 #   SEED             training seed (default 42)
 #   SD_CALIBRATE_STEPS  continuous mode: effective batches measured at the boundary (50)
@@ -203,6 +204,7 @@ SHAPE=(
     --aefd-warmup "${AEFD_WARMUP:-0}"
     --task-warmup "${TASK_WARMUP:-0}"
     --sd-ramp "${SD_RAMP:-2000}"
+    --sd-stop-step "${SD_STOP_STEP:-0}"
     --sd-target-share "${SD_TARGET_SHARE:-0.2}"
     --sd-calibrate-batches "${SD_CALIBRATE_STEPS:-50}"
     --official-workers "${OFFICIAL_WORKERS:-6}"
