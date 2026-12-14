@@ -11,19 +11,25 @@ import numpy as np
 import pytest
 
 from ecsd.eval.privileged.branches import indices, select
-from ecsd.eval.privileged.collect import verify_switch
+from ecsd.eval.privileged.clocks import scores as clock_scores
+from ecsd.eval.privileged.collect import verify_first_chunk, verify_switch
+from ecsd.eval.privileged.factors import contrasts, summarize
 from ecsd.eval.privileged.geometry import camera_pose, split_rotation
 from ecsd.eval.privileged.goal_stats import condition, vacancy_table
 from ecsd.eval.privileged.manifest import SEED, describe, grouped_draw, read, seed_for, write_csv
 from ecsd.eval.privileged.movement import project
 from ecsd.eval.privileged.objects import PARK, classify, exchange, relocate_item, rows_for
 from ecsd.eval.privileged.observe import hold_rgb, render_nominal
+from ecsd.eval.privileged.occupancy import nearest
+from ecsd.eval.privileged.profiles import landmarks, metric
 from ecsd.eval.privileged.retrieval import decide, digest, effective, jaccard, rank, routed
 from ecsd.eval.privileged.rollout import intervention, prompt_for, verify
 from ecsd.eval.privileged.signals import compare_on_fm_path, distribution, metrics, sign_gap
 from ecsd.eval.privileged.stages import markers
 from ecsd.eval.privileged.stats import Clusters, e2, records, reproducibility
 from ecsd.eval.privileged.support import all_positions
+from ecsd.eval.privileged.transitions import informative
+from ecsd.eval.privileged.utility import concentration
 
 DOCS = Path(__file__).resolve().parents[1] / "docs/experiments/2026-12-15-privileged"
 
@@ -267,8 +273,107 @@ def test_fresh_action_continuations_stay_matched_after_an_identical_prefix():
         assert intervention("p", j, 12, SEED, "a") == (False, key)
         assert intervention("c", j, 12, SEED, "a") == (True, key)
         assert intervention("one", j, 12, SEED, "a") == (j == 12, key)
+        assert intervention("delayed", j, 12, SEED, "a") == (j > 12, key)
         assert intervention("redraw", j, 12, SEED, "a") == (False, fresh)
         assert intervention("redraw_c", j, 12, SEED, "a") == (True, fresh)
+        assert intervention("redraw_one", j, 12, SEED, "a") == (j == 12, fresh)
+        assert intervention("redraw_delayed", j, 12, SEED, "a") == (j > 12, fresh)
+    with pytest.raises(ValueError, match="continuation"):
+        intervention("one", 12, None, SEED, "a")
+
+
+def test_only_the_second_action_may_differ_after_a_matched_chunk():
+    reference = {
+        k: np.arange(3)
+        for k in ("normalized", "actions", "used_seed", "physics", "controller", "rng", "perturbed", "clean", "time")
+    }
+    reference.update(measured=np.arange(26), contacts=np.arange(26))
+    trace = dict(reference, actions=np.array([0, 8, 9]), physics=np.array([0, 1, 99]))
+    verify_first_chunk(trace, reference, 2)
+    trace["physics"][1] = 42
+    with pytest.raises(ValueError, match="post-chunk physics"):
+        verify_first_chunk(trace, reference, 2)
+    last = {k: v[:1] for k, v in reference.items()}
+    last.update(terminal="ok", end_state=7, success=False)
+    with pytest.raises(ValueError, match="terminal success"):
+        verify_first_chunk(last, dict(last, success=True), 2)
+
+
+def test_first_and_later_success_interaction_uses_whole_paired_outcomes():
+    y = np.array([[0, 0, 0, 1], [0, 0, 1, 1], [0, 1, 1, 0]], dtype=np.uint8)
+    results = contrasts(y)
+    np.testing.assert_array_equal(results["interaction"], [1, 0, -2])
+    np.testing.assert_array_equal(results["a_at_1"], [1, 0, -1])
+    np.testing.assert_array_equal(results["b_at_0"], [0, 1, 1])
+    keys = ["fm30_redraw", "fm30_redraw_one", "fm30_redraw_delayed", "fm30_redraw_c"]
+    rows = [
+        dict(suite="s", track="sensor", task="foo", original_success="0", **dict(zip(keys, values, strict=True)))
+        for values in y
+    ]
+    effects, counts = summarize(rows, keys, branches=True)
+    assert len(effects) == 5
+    assert effects[-1]["pp"] == pytest.approx(-100 / 3)
+    assert {x["outcomes_00_10_01_11"] for x in counts} == {"0001", "0011", "0110"}
+    assert all(x["tasks"] == 1 for x in counts)
+
+
+def test_concentration_deletes_whole_tasks_and_leaves_empty_weights_undefined():
+    result = concentration([1, 5, 4], [1, 0, -1], ["a", "a", "b"])
+    assert result["win_share"] == pytest.approx(0.1)
+    assert result["loss_share"] == pytest.approx(0.4)
+    assert result["signed"] == pytest.approx(-0.3)
+    assert result["max_task"] == pytest.approx(0.6)
+    assert result["delete_min"] == pytest.approx(-1)
+    assert result["delete_max"] == pytest.approx(1 / 6)
+    assert concentration([0], [1], ["a"])["signed"] is None
+    assert concentration([1], [1], ["a"])["delete_min"] is None
+    with pytest.raises(ValueError, match="weights"):
+        concentration([-1], [1], ["a"])
+
+
+def test_matching_must_use_all_positions_at_one_time_and_skip_the_held_out_demo():
+    ref = np.array([[0, 0, 0, 0, 1, 0, 0], [2, 0, 0, 0, 0, 0, 0]], dtype=float)
+    query = np.zeros((1, 7))
+    np.testing.assert_allclose(nearest(query, ref), [[0, 1, 1]])
+    np.testing.assert_allclose(nearest(query, ref, (np.array([1]), np.array([1, 2]))), [[2, 2, 2]])
+    shifted = ref.copy()
+    shifted[:, (0, 4)] += 7
+    assert nearest(shifted, ref)[0, 2] == 0
+    with pytest.raises(ValueError, match="No eligible"):
+        nearest(query, ref, (np.array([1]), np.array([1, 1])))
+
+
+def test_clock_offset_sign_and_no_temporal_wrap():
+    frames = np.arange(11).reshape(-1, 1)
+    assert clock_scores(frames, frames + 1, range(2, 9))["min_offset"] == 1
+    assert clock_scores(frames, frames, range(2, 9))["min_offset"] == 0
+    with pytest.raises(ValueError, match="window"):
+        clock_scores(frames, frames, [0, 3])
+    actions = np.zeros((9, 7))
+    actions[2, 0], actions[6, 0] = 0.5, 1.0
+    actions[6:, 6] = 1
+    assert informative(actions) == (2, 0.5)
+
+
+def test_landmarks_stop_at_the_final_query_and_compare_within_task_and_track():
+    profile = [{"contact": int(i >= 6)} for i in range(10)]
+    assert landmarks(profile) == {"s0": 0, "s20": 4, "s40": 8, "s60": None, "touch": 6, "touch20": None}
+    assert landmarks(profile[:5])["touch"] is None
+
+    def point(value, task="same", track="camera"):
+        return {"suite": "s", "task": task, "track": track, "touch_hand": value}
+
+    matched = metric(
+        [point(97), point(90), point(98, task="other")],
+        [point(97), point(92), point(None), point(0, track="sensor")],
+        "touch",
+        "hand",
+    )
+    assert matched["active_failures"] == 3
+    assert matched["eligible_failures"] == 2
+    assert matched["active_successes"] == 3
+    assert matched["pairs"] == 4
+    assert matched["concordance_pct"] == 37.5
 
 
 def test_only_a_non_target_distractor_changes_its_xy():

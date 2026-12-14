@@ -45,6 +45,7 @@ def job(path, pins):
         "workers": workers,
         "graph": int("graph=True" in header),
         "query_rgb": int("query_rgb=True" in header),
+        "state_swap_checked": int("state-only substitution identical 4" in text),
         "episodes": missing,
         "steps_including_replay": sum(int(x) for x in episodes),
         "queries": match(text, r"^served (\d+) queries"),
@@ -54,10 +55,57 @@ def job(path, pins):
     }
 
 
+def checks(root, labels):
+    """Collect the protocol checks saved during the original run. No policy calls."""
+    logs = root / "logs"
+
+    def entries(filename, pattern):
+        return re.findall(pattern, (logs / (filename + ".log")).read_text(), re.M)
+
+    sensors = entries("sensors", r"^pixel-identical, random stream isolated (\d+) (\w+)$")
+    if sorted(int(x) for x, _ in sensors) != list(range(1, 51)):
+        raise ValueError("Incomplete corruption check")
+    cameras = [
+        t
+        for rank in range(4)
+        for t in entries("checkc" + str(rank), r"^(\S+) (\w+) nominal (True|False) delta ([\d.]+)")
+    ]
+    if len({x[0] for x in cameras}) != 45 or sum(x[2] == "True" for x in cameras) != 40:
+        raise ValueError("Incomplete camera check")
+    pattern = r"^(\S+) (\d+) replans identical (\w+)$"
+    pilot = entries("duplicate", pattern)
+    if len(pilot) != 4 or pilot != entries("duplicate_graph", pattern):
+        raise ValueError("Different duplicate checks")
+    timing = entries("query_rgb", r"^timing (\S+) (\w+) (True|False) (\d+) ([\d.]+)$")
+    groups = {key: {(uid, sub, n) for uid, sub, flag, n, _ in timing if key == flag} for key in ("True", "False")}
+    if len(timing) != 18 or len(groups["True"]) != 9 or groups["False"] != groups["True"]:
+        raise ValueError("Invalid timing controls")
+    orientation = entries("axial_check", r"^axial (\S+) (\w+) (\w+) two queries verified$")
+    if len(set(orientation)) != 8:
+        raise ValueError("Incomplete camera factorization")
+    blocks = {}
+    for name in labels:
+        content = (logs / ("check_" + name + ".log")).read_text()
+        record, reuse = match(content, r"^(\{.*\}) reused (\d+)$")
+        blocks[name] = {**ast.literal_eval(record), "reuse": int(reuse)}
+    return {
+        "sensor_pixel_matches": len(sensors),
+        "nominal_camera_checks": 40,
+        "additional_sensor_cases": 5,
+        "replanning_after_first_chunk": len(cameras),
+        "duplicate_and_graph": {x: {"replans": int(n), "sha256": h} for x, n, h in pilot},
+        "query_rgb_replays_per_mode": len(timing) // 2,
+        "query_rgb_replans_per_mode": sum(int(n) for _, _, n in groups["True"]),
+        "geometry_queries": len(orientation) * 2,
+        "verified_blocks_including_reuse": blocks,
+    }
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, required=True)
     parser.add_argument("--docs", type=Path, required=True)
+    parser.add_argument("--verified", nargs="+", help="Names of completed collect blocks to include in checks.json")
     args = parser.parse_args()
     pins = json.loads((args.docs / "weights.json").read_text())
     runs = []
@@ -71,6 +119,8 @@ def main():
             raise ValueError("Inconsistent sampler check")
         runs.append(result)
     write_csv(args.docs / "cost.csv", runs)
+    if args.verified:
+        (args.docs / "checks.json").write_text(json.dumps(checks(args.root, args.verified), indent=2) + "\n")
     print({k: sum(float(x[k]) for x in runs) for k in ("episodes", "queries", "steps_including_replay", "wall_s")})
 
 

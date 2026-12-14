@@ -13,7 +13,7 @@ from ecsd.eval.privileged.audit import validate
 from ecsd.eval.privileged.geometry import AXIAL, split_rotation
 from ecsd.eval.privileged.manifest import SEED, TEXT_STUDIES, read, registry_files, seed_for, write_csv
 from ecsd.eval.privileged.retrieval import effective, routed
-from ecsd.eval.privileged.rollout import TIMING, prompt_for, raw_file, result_file
+from ecsd.eval.privileged.rollout import FIRST_CHUNK, TIMING, prompt_for, raw_file, result_file
 from ecsd.eval.privileged.run import directory
 from ecsd.eval.privileged.stats import load_csv, rounded
 
@@ -39,6 +39,24 @@ MATCH = (
 def first(mask):
     positions = np.flatnonzero(mask)
     return int(positions[0]) if len(positions) else None
+
+
+def verify_first_chunk(trace, reference, branch):
+    """Both continuations must reach the same next query or terminate identically."""
+    for k in ("normalized", "actions", "used_seed"):
+        if not np.array_equal(trace[k][0], reference[k][0]):
+            raise ValueError(f"Different first chunk {k}")
+    end = 5 * (branch + 1) + 1
+    for k in ("measured", "contacts"):
+        if not np.array_equal(trace[k][:end], reference[k][:end]):
+            raise ValueError(f"Different first chunk {k}")
+    for k in ("physics", "controller", "rng", "perturbed", "clean", "time"):
+        if not np.array_equal(trace[k][:2], reference[k][:2]):
+            raise ValueError(f"Different post-chunk {k}")
+    if len(trace["actions"]) == 1:
+        for k in ("terminal", "end_state", "success"):
+            if not np.array_equal(trace[k], reference[k]):
+                raise ValueError(f"Different terminal {k}")
 
 
 def verify_switch(arm, trace, original):
@@ -235,12 +253,11 @@ def collect(args):
                 for key in ("terminal", "end_state", "measured", "contacts", "success"):
                     if not np.array_equal(base[key], trace[key]):
                         raise ValueError(("Control divergence", uid, branch, key))
-            if phase == "e2" and arm == "fm30_one" and "fm30_c" in arms:
-                with np.load(
-                    raw_file(directory(args.root, phase, args.split, args.seed, "fm30", "c"), row, branch)
-                ) as f:
-                    if not np.array_equal(f["actions"][0], trace["actions"][0]):
-                        raise ValueError("One-chunk intervention differs from clean")
+            if phase == "e2" and view in FIRST_CHUNK:
+                original = directory(args.root, phase, args.split, args.seed, model, FIRST_CHUNK[view])
+                with np.load(raw_file(original, row, branch)) as f:
+                    verify_first_chunk(trace, f, branch)
+                checked["first_chunk_audits"] += 1
             checked["replans"] += out["replans"]
             checked["episodes"] += 1
             checked["steps_including_replay"] += out["steps"]

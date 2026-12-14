@@ -114,6 +114,8 @@ def compare_on_fm_path(fm, other):
 
 def main():
     from ecsd.eval.privileged.fields import path_for
+    from ecsd.eval.privileged.rollout import raw_file
+    from ecsd.eval.privileged.run import directory
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, required=True)
@@ -124,6 +126,7 @@ def main():
     curves = []
     rows = []
     shared = []
+    verified = 0
     for r in load_csv(args.results):
         uid, j = r["uid"], int(r["branch"])
         with np.load(path_for(args.root, r["split"], int(r["seed"]), "fm30", uid, j)) as data:
@@ -135,6 +138,19 @@ def main():
             else:
                 with np.load(file) as data:
                     probe = dict(data)
+            # Some diagnostic fields were recorded before the corresponding
+            # continuations. Validate against the actual first decisions here too.
+            for view in ("p", "c"):
+                if model + "_" + view not in r:
+                    continue
+                folder = directory(args.root, "e2", r["split"], int(r["seed"]), model, view)
+                suite, suffix = uid.rsplit("-", 1)
+                with np.load(raw_file(folder, {"suite": suite, "task_id": int(suffix)}, j)) as actual:
+                    if not np.array_equal(actual["normalized"][0], probe["x" + view][:, :7]) or not np.array_equal(
+                        actual["actions"][0], probe["action_" + view]
+                    ):
+                        raise ValueError(("Different sampled command", uid, j, model, view))
+                    verified += 1
             curve, summary = metrics(probe)
             keys = {
                 "uid": uid,
@@ -157,6 +173,7 @@ def main():
             for r in table
         ]
         write_csv(args.results.parent / f"{args.label}_{name}.csv", compact)
+    print("verified commands", verified)
 
 
 if __name__ == "__main__":

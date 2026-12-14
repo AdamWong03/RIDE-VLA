@@ -1,0 +1,116 @@
+"""Four paired interventions on identical episodes or verified continuation states."""
+
+from __future__ import annotations
+
+import argparse
+from collections import Counter
+from pathlib import Path
+
+import numpy as np
+
+from ecsd.eval.privileged.manifest import TEXT_STUDIES, read, registry_files, write_csv
+from ecsd.eval.privileged.stats import Clusters, load_csv, records, rounded
+
+
+def contrasts(y):
+    """Columns are 00, 10, 01, 11. The last column measures interaction, in success units."""
+    if y.ndim != 2 or y.shape[1] != 4 or not np.isin(y, [0, 1]).all():
+        raise ValueError("Expected four binary outcomes on each row")
+    p, a, b, ab = y.astype(float).T
+    return {
+        "a_at_0": a - p,
+        "a_at_1": ab - b,
+        "b_at_0": b - p,
+        "b_at_1": ab - a,
+        "interaction": ab - b - a + p,
+    }
+
+
+def tables(arms, branches):
+    if branches:
+        for name in ("", "redraw"):
+            control = name or "p"
+            prefix = name + "_" if name else ""
+            yield (
+                "first_clean",
+                "later_clean",
+                ("fm30_" + control, *("fm30_" + prefix + k for k in ("one", "delayed", "c"))),
+            )
+    else:
+        yield "early_clean", "late_clean", ("fm30_p", "fm30_early", "fm30_late", "fm30_c")
+        yield "omit_suffix", "nominal_rgb", ("fm20_p", "fm20_text", "fm20_c", "fm20_both")
+        yield "omit_suffix", "nominal_rgb", ("fm30_p", "fm30_text", "fm30_c", "fm30_both")
+        yield "undo_twist", "undo_position_and_swing", ("fm30_p", "fm30_swing", "fm30_twist", "fm30_c")
+        yield "later_ema", "nominal_rgb", ("fm20_text", "fm30_text", "fm20_both", "fm30_both")
+    for model in ("fm", "sd"):
+        yield "later_ema", "clean", tuple(model + suffix for suffix in ("20_p", "30_p", "20_c", "30_c"))
+    for step in ("10", "20", "30"):
+        fm, sd = "fm" + step, "sd" + step
+        yield sd, "clean", (fm + "_p", sd + "_p", fm + "_c", sd + "_c")
+    yield "released", "clean", ("fm30_p", "released_p", "fm30_c", "released_c")
+    if "fm30_choice" in arms:
+        yield "sd30", "choice", ("fm30_p", "sd30_p", "fm30_choice", "sd30_choice")
+
+
+def summarize(rows, arms, *, branches):
+    estimates, patterns = [], []
+    tracks = sorted({r["track"] for r in rows})
+    if len(tracks) > 1:
+        tracks.append("combined")
+    for track in tracks:
+        for original in ("0", "1") if branches else ("",):
+            sample = [
+                r
+                for r in rows
+                if (track == "combined" or r["track"] == track) and (not branches or r["original_success"] == original)
+            ]
+            if not sample:
+                continue
+            design = Clusters(sample, population=not branches)
+            for first, later, names in tables(arms, branches):
+                if not set(names).issubset(arms):
+                    continue
+                header = {
+                    "track": track,
+                    "original_success": original,
+                    "factor_a": first,
+                    "factor_b": later,
+                    "arms_00_10_01_11": " ".join(names),
+                    "units": len(sample),
+                    "tasks": design.clusters,
+                }
+                y = np.array([[int(r[k]) for k in names] for r in sample])
+                for key, delta in contrasts(y).items():
+                    estimates.append({**header, "effect": key, **design.estimate(delta)})
+                for key, n in sorted(Counter("".join(map(str, x)) for x in y).items()):
+                    patterns.append({**header, "outcomes_00_10_01_11": key, "n": n})
+    return rounded(estimates), patterns
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--docs", required=True, type=Path)
+    p.add_argument("--study", default="e1", choices=("e1", "e2", "geometry", *TEXT_STUDIES))
+    p.add_argument("--label", required=True)
+    p.add_argument("blocks", nargs="+", type=Path)
+    args = p.parse_args()
+    branches = args.study == "e2"
+    if branches:
+        rows = [r for path in args.blocks for r in load_csv(path)]
+        if len({(r["seed"], r["uid"], r["branch"]) for r in rows}) != len(rows):
+            raise ValueError("Duplicate continuation")
+        arms = set.intersection(*(set(r) for r in rows))
+    else:
+        source = read(args.docs / registry_files(args.study)[0])
+        if args.study == "geometry":
+            source = [r for r in source if r["track"] == "camera"]
+        rows, arms = records(source, args.blocks)
+    effects, counts = summarize(rows, arms, branches=branches)
+    if not effects:
+        raise ValueError("No complete factorial block")
+    write_csv(args.docs / (args.label + "_effects.csv"), effects)
+    write_csv(args.docs / (args.label + "_patterns.csv"), counts)
+
+
+if __name__ == "__main__":
+    main()

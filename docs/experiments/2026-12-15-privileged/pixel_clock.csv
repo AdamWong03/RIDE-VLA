@@ -1,0 +1,321 @@
+suite,task,episode,demo,camera,source,subset,n,min_offset,mae_-2,mae_-1,mae_0,mae_1,mae_2
+libero_10,pick up the book and place it in the back compartment of the caddy,27,demo_0,agentview_image,hdf5,interior,230,1,3.74769,3.26229,2.59868,1.87548,2.66929
+libero_10,pick up the book and place it in the back compartment of the caddy,27,demo_0,agentview_image,hdf5,motion,17,1,6.27307,5.22325,3.71919,1.85622,3.87199
+libero_10,pick up the book and place it in the back compartment of the caddy,27,demo_0,agentview_image,lerobot,interior,230,0,4.64549,4.12279,3.7568,4.30791,4.87444
+libero_10,pick up the book and place it in the back compartment of the caddy,27,demo_0,agentview_image,lerobot,motion,17,0,6.8537,5.37829,3.9942,5.33403,6.71744
+libero_10,pick up the book and place it in the back compartment of the caddy,27,demo_0,robot0_eye_in_hand_image,hdf5,interior,230,1,8.22171,6.56033,4.43706,1.89504,4.2468
+libero_10,pick up the book and place it in the back compartment of the caddy,27,demo_0,robot0_eye_in_hand_image,hdf5,motion,19,1,14.71577,11.71932,7.69393,2.51165,7.0735
+libero_10,pick up the book and place it in the back compartment of the caddy,27,demo_0,robot0_eye_in_hand_image,lerobot,interior,230,0,9.37629,7.98503,7.18296,7.86961,9.07016
+libero_10,pick up the book and place it in the back compartment of the caddy,27,demo_0,robot0_eye_in_hand_image,lerobot,motion,19,0,12.20975,9.28686,8.19271,10.34736,13.29374
+libero_10,put both moka pots on the stove,270,demo_0,agentview_image,hdf5,interior,453,1,6.19504,5.04268,3.6994,2.42522,3.81343
+libero_10,put both moka pots on the stove,270,demo_0,agentview_image,hdf5,motion,17,1,14.01228,10.84635,7.01583,2.48364,7.35013
+libero_10,put both moka pots on the stove,270,demo_0,agentview_image,lerobot,interior,453,0,6.82708,5.88402,5.46947,6.24465,7.28619
+libero_10,put both moka pots on the stove,270,demo_0,agentview_image,lerobot,motion,17,0,11.47715,7.64787,5.73455,9.98012,13.47821
+libero_10,put both moka pots on the stove,270,demo_0,robot0_eye_in_hand_image,hdf5,interior,453,1,7.15911,5.68419,3.88321,1.76943,4.02664
+libero_10,put both moka pots on the stove,270,demo_0,robot0_eye_in_hand_image,hdf5,motion,17,1,20.87313,16.44454,10.02484,2.32293,11.51573
+libero_10,put both moka pots on the stove,270,demo_0,robot0_eye_in_hand_image,lerobot,interior,453,0,10.0762,9.45613,9.38911,9.72255,10.64687
+libero_10,put both moka pots on the stove,270,demo_0,robot0_eye_in_hand_image,lerobot,motion,17,1,23.02253,18.49442,12.80666,11.84844,17.36499
+libero_10,put both the alphabet soup and the cream cheese box in the basket,318,demo_1,agentview_image,hdf5,interior,286,1,5.74538,4.80553,3.58305,2.03158,3.69636
+libero_10,put both the alphabet soup and the cream cheese box in the basket,318,demo_1,agentview_image,hdf5,motion,18,1,11.99385,9.866,6.8521,2.16609,7.04872
+libero_10,put both the alphabet soup and the cream cheese box in the basket,318,demo_1,agentview_image,lerobot,interior,286,0,5.51582,4.35452,3.21773,4.68856,5.81099
+libero_10,put both the alphabet soup and the cream cheese box in the basket,318,demo_1,agentview_image,lerobot,motion,18,0,10.59101,7.55418,3.17799,8.02468,10.79347
+libero_10,put both the alphabet soup and the cream cheese box in the basket,318,demo_1,robot0_eye_in_hand_image,hdf5,interior,286,1,10.28633,8.44699,5.76871,1.58419,6.06388
+libero_10,put both the alphabet soup and the cream cheese box in the basket,318,demo_1,robot0_eye_in_hand_image,hdf5,motion,19,1,22.19756,18.84139,12.71911,2.03823,13.0094
+libero_10,put both the alphabet soup and the cream cheese box in the basket,318,demo_1,robot0_eye_in_hand_image,lerobot,interior,286,0,11.13276,9.94155,8.93183,10.57496,12.12327
+libero_10,put both the alphabet soup and the cream cheese box in the basket,318,demo_1,robot0_eye_in_hand_image,lerobot,motion,19,0,18.72317,16.2016,11.88152,17.32338,21.87305
+libero_10,put both the alphabet soup and the tomato sauce in the basket,308,demo_1,agentview_image,hdf5,interior,332,1,5.61875,4.74911,3.60447,2.24735,3.71109
+libero_10,put both the alphabet soup and the tomato sauce in the basket,308,demo_1,agentview_image,hdf5,motion,20,1,8.16862,6.90746,5.06457,2.30428,5.19069
+libero_10,put both the alphabet soup and the tomato sauce in the basket,308,demo_1,agentview_image,lerobot,interior,332,0,7.11714,6.48717,6.10213,6.16644,6.68878
+libero_10,put both the alphabet soup and the tomato sauce in the basket,308,demo_1,agentview_image,lerobot,motion,20,0,7.87875,6.42969,5.72523,6.54326,7.60762
+libero_10,put both the alphabet soup and the tomato sauce in the basket,308,demo_1,robot0_eye_in_hand_image,hdf5,interior,332,1,11.23374,9.22902,6.32939,1.67771,6.61263
+libero_10,put both the alphabet soup and the tomato sauce in the basket,308,demo_1,robot0_eye_in_hand_image,hdf5,motion,20,1,24.23229,19.38723,11.87389,1.96299,11.70839
+libero_10,put both the alphabet soup and the tomato sauce in the basket,308,demo_1,robot0_eye_in_hand_image,lerobot,interior,332,0,16.47366,15.6621,14.69772,15.31161,16.21589
+libero_10,put both the alphabet soup and the tomato sauce in the basket,308,demo_1,robot0_eye_in_hand_image,lerobot,motion,20,1,30.4129,27.75906,23.74528,22.24928,25.10552
+libero_10,put both the cream cheese box and the butter in the basket,117,demo_0,agentview_image,hdf5,interior,254,1,8.03129,6.66161,4.85133,2.21594,5.01804
+libero_10,put both the cream cheese box and the butter in the basket,117,demo_0,agentview_image,hdf5,motion,18,1,14.32462,11.87532,8.4018,2.32592,8.66627
+libero_10,put both the cream cheese box and the butter in the basket,117,demo_0,agentview_image,lerobot,interior,254,0,7.57571,6.07135,4.91895,6.33929,7.78333
+libero_10,put both the cream cheese box and the butter in the basket,117,demo_0,agentview_image,lerobot,motion,18,0,12.0776,8.50752,6.09423,9.70397,12.87229
+libero_10,put both the cream cheese box and the butter in the basket,117,demo_0,robot0_eye_in_hand_image,hdf5,interior,254,1,10.31747,8.57437,5.96259,1.55078,6.22235
+libero_10,put both the cream cheese box and the butter in the basket,117,demo_0,robot0_eye_in_hand_image,hdf5,motion,18,1,25.50509,21.36424,14.18325,2.07926,14.51592
+libero_10,put both the cream cheese box and the butter in the basket,117,demo_0,robot0_eye_in_hand_image,lerobot,interior,254,0,11.22357,9.65105,8.86643,9.85333,11.68668
+libero_10,put both the cream cheese box and the butter in the basket,117,demo_0,robot0_eye_in_hand_image,lerobot,motion,18,0,24.77265,19.46003,15.36491,16.90359,23.10513
+libero_10,put the black bowl in the bottom drawer of the cabinet and close it,377,demo_3,agentview_image,hdf5,interior,225,1,8.45965,7.26496,5.76615,4.33715,5.99179
+libero_10,put the black bowl in the bottom drawer of the cabinet and close it,377,demo_3,agentview_image,hdf5,motion,18,1,12.52717,10.44918,7.63583,4.29535,8.06222
+libero_10,put the black bowl in the bottom drawer of the cabinet and close it,377,demo_3,agentview_image,lerobot,interior,225,0,7.81713,6.93301,6.68493,7.31053,8.24514
+libero_10,put the black bowl in the bottom drawer of the cabinet and close it,377,demo_3,agentview_image,lerobot,motion,18,-1,10.81051,8.56415,9.618,10.89205,12.33496
+libero_10,put the black bowl in the bottom drawer of the cabinet and close it,377,demo_3,robot0_eye_in_hand_image,hdf5,interior,225,1,11.38403,9.09784,6.43633,4.52561,7.87718
+libero_10,put the black bowl in the bottom drawer of the cabinet and close it,377,demo_3,robot0_eye_in_hand_image,hdf5,motion,19,1,23.59241,18.22193,11.57591,9.7881,17.1141
+libero_10,put the black bowl in the bottom drawer of the cabinet and close it,377,demo_3,robot0_eye_in_hand_image,lerobot,interior,225,-1,12.03441,11.01667,11.43721,12.45245,13.71372
+libero_10,put the black bowl in the bottom drawer of the cabinet and close it,377,demo_3,robot0_eye_in_hand_image,lerobot,motion,19,-1,21.70602,20.98448,22.86497,25.23361,26.86433
+libero_10,put the white mug on the left plate and put the yellow and white mug on the right plate,346,demo_0,agentview_image,hdf5,interior,271,1,4.7227,3.94861,2.88445,1.56803,2.9799
+libero_10,put the white mug on the left plate and put the yellow and white mug on the right plate,346,demo_0,agentview_image,hdf5,motion,20,1,8.32297,6.98332,4.94765,1.68973,5.09216
+libero_10,put the white mug on the left plate and put the yellow and white mug on the right plate,346,demo_0,agentview_image,lerobot,interior,271,0,5.01509,4.05607,3.55786,4.51348,5.3801
+libero_10,put the white mug on the left plate and put the yellow and white mug on the right plate,346,demo_0,agentview_image,lerobot,motion,20,0,7.92835,6.0017,3.9127,6.53937,8.30541
+libero_10,put the white mug on the left plate and put the yellow and white mug on the right plate,346,demo_0,robot0_eye_in_hand_image,hdf5,interior,271,1,6.58906,5.42415,3.82751,1.31907,4.00123
+libero_10,put the white mug on the left plate and put the yellow and white mug on the right plate,346,demo_0,robot0_eye_in_hand_image,hdf5,motion,20,1,10.43043,8.69049,6.226,1.47512,6.13762
+libero_10,put the white mug on the left plate and put the yellow and white mug on the right plate,346,demo_0,robot0_eye_in_hand_image,lerobot,interior,271,0,7.83758,6.94855,6.74024,7.68502,8.63333
+libero_10,put the white mug on the left plate and put the yellow and white mug on the right plate,346,demo_0,robot0_eye_in_hand_image,lerobot,motion,20,-1,10.10157,9.20398,9.34156,11.03517,12.31031
+libero_10,put the white mug on the plate and put the chocolate pudding to the right of the plate,168,demo_0,agentview_image,hdf5,interior,199,1,6.34777,5.1398,3.52782,1.69614,3.69451
+libero_10,put the white mug on the plate and put the chocolate pudding to the right of the plate,168,demo_0,agentview_image,hdf5,motion,19,1,12.43974,10.03375,6.47027,1.83815,6.66396
+libero_10,put the white mug on the plate and put the chocolate pudding to the right of the plate,168,demo_0,agentview_image,lerobot,interior,199,0,6.03549,4.59283,4.11063,5.27991,6.65085
+libero_10,put the white mug on the plate and put the chocolate pudding to the right of the plate,168,demo_0,agentview_image,lerobot,motion,19,0,10.42235,6.87298,5.29571,8.10129,11.42376
+libero_10,put the white mug on the plate and put the chocolate pudding to the right of the plate,168,demo_0,robot0_eye_in_hand_image,hdf5,interior,199,1,9.72794,7.89979,5.51582,1.53216,5.73688
+libero_10,put the white mug on the plate and put the chocolate pudding to the right of the plate,168,demo_0,robot0_eye_in_hand_image,hdf5,motion,18,1,17.00622,14.00267,9.2902,1.66654,9.06687
+libero_10,put the white mug on the plate and put the chocolate pudding to the right of the plate,168,demo_0,robot0_eye_in_hand_image,lerobot,interior,199,0,10.86772,9.34121,8.91939,10.43883,12.05949
+libero_10,put the white mug on the plate and put the chocolate pudding to the right of the plate,168,demo_0,robot0_eye_in_hand_image,lerobot,motion,18,0,12.79001,9.55746,9.32948,13.24617,15.92881
+libero_10,put the yellow and white mug in the microwave and close it,226,demo_1,agentview_image,hdf5,interior,244,1,9.58128,8.17029,6.4642,4.85188,6.70637
+libero_10,put the yellow and white mug in the microwave and close it,226,demo_1,agentview_image,hdf5,motion,18,1,14.30285,11.69216,8.50165,4.65177,8.67216
+libero_10,put the yellow and white mug in the microwave and close it,226,demo_1,agentview_image,lerobot,interior,244,1,9.5682,8.9716,8.77902,8.77837,9.23788
+libero_10,put the yellow and white mug in the microwave and close it,226,demo_1,agentview_image,lerobot,motion,18,1,12.43348,10.9231,10.2825,9.97079,10.65477
+libero_10,put the yellow and white mug in the microwave and close it,226,demo_1,robot0_eye_in_hand_image,hdf5,interior,244,1,12.46314,10.35289,7.78202,4.96647,6.84508
+libero_10,put the yellow and white mug in the microwave and close it,226,demo_1,robot0_eye_in_hand_image,hdf5,motion,19,1,32.71226,27.07375,19.12913,8.18786,11.47865
+libero_10,put the yellow and white mug in the microwave and close it,226,demo_1,robot0_eye_in_hand_image,lerobot,interior,244,0,12.50966,10.9478,10.28004,11.4056,12.98521
+libero_10,put the yellow and white mug in the microwave and close it,226,demo_1,robot0_eye_in_hand_image,lerobot,motion,19,0,26.95312,18.79686,15.01735,20.85413,27.3468
+libero_10,turn on the stove and put the moka pot on it,162,demo_0,agentview_image,hdf5,interior,268,1,6.34362,5.42935,4.28135,3.15732,4.38494
+libero_10,turn on the stove and put the moka pot on it,162,demo_0,agentview_image,hdf5,motion,19,1,11.02326,9.05875,6.31664,3.11892,6.4821
+libero_10,turn on the stove and put the moka pot on it,162,demo_0,agentview_image,lerobot,interior,268,0,8.32893,8.03832,7.78646,7.811,8.24237
+libero_10,turn on the stove and put the moka pot on it,162,demo_0,agentview_image,lerobot,motion,19,0,9.76217,9.66702,9.61902,10.07217,11.56245
+libero_10,turn on the stove and put the moka pot on it,162,demo_0,robot0_eye_in_hand_image,hdf5,interior,268,1,14.54334,12.65666,10.47824,8.26419,10.36565
+libero_10,turn on the stove and put the moka pot on it,162,demo_0,robot0_eye_in_hand_image,hdf5,motion,19,2,24.67495,21.76883,17.52895,12.39716,11.42943
+libero_10,turn on the stove and put the moka pot on it,162,demo_0,robot0_eye_in_hand_image,lerobot,interior,268,0,29.64516,29.22347,28.92966,28.96707,29.16785
+libero_10,turn on the stove and put the moka pot on it,162,demo_0,robot0_eye_in_hand_image,lerobot,motion,19,0,33.0788,32.40972,32.06175,32.73755,33.1026
+libero_goal,open the middle drawer of the cabinet,26,demo_0,agentview_image,hdf5,interior,134,1,8.00639,7.1473,5.95858,4.63616,5.99659
+libero_goal,open the middle drawer of the cabinet,26,demo_0,agentview_image,hdf5,motion,17,1,10.45693,9.06735,6.91857,4.20676,6.62731
+libero_goal,open the middle drawer of the cabinet,26,demo_0,agentview_image,lerobot,interior,134,0,8.03607,7.01232,5.93973,6.10715,7.35044
+libero_goal,open the middle drawer of the cabinet,26,demo_0,agentview_image,lerobot,motion,17,1,10.57131,8.84457,6.31771,6.01471,8.32596
+libero_goal,open the middle drawer of the cabinet,26,demo_0,robot0_eye_in_hand_image,hdf5,interior,134,1,14.17437,11.82983,9.56259,6.483,9.28984
+libero_goal,open the middle drawer of the cabinet,26,demo_0,robot0_eye_in_hand_image,hdf5,motion,19,1,20.08459,16.15446,11.79516,6.60067,10.03715
+libero_goal,open the middle drawer of the cabinet,26,demo_0,robot0_eye_in_hand_image,lerobot,interior,134,0,12.29357,10.18718,8.41694,9.48185,11.56223
+libero_goal,open the middle drawer of the cabinet,26,demo_0,robot0_eye_in_hand_image,lerobot,motion,19,0,14.96933,11.21136,9.2231,12.04493,16.2675
+libero_goal,open the top drawer and put the bowl inside,197,demo_0,agentview_image,hdf5,interior,166,1,7.55039,6.77893,5.70231,4.38207,5.75936
+libero_goal,open the top drawer and put the bowl inside,197,demo_0,agentview_image,hdf5,motion,19,1,9.51222,8.28637,6.52106,4.31331,6.33004
+libero_goal,open the top drawer and put the bowl inside,197,demo_0,agentview_image,lerobot,interior,166,0,8.33114,7.41802,6.81747,7.39609,8.31956
+libero_goal,open the top drawer and put the bowl inside,197,demo_0,agentview_image,lerobot,motion,19,0,9.93643,8.52962,6.7795,7.48936,9.04766
+libero_goal,open the top drawer and put the bowl inside,197,demo_0,robot0_eye_in_hand_image,hdf5,interior,166,1,17.63807,14.98049,12.12844,8.4018,11.68285
+libero_goal,open the top drawer and put the bowl inside,197,demo_0,robot0_eye_in_hand_image,hdf5,motion,19,1,23.97644,20.13333,15.33374,8.83412,15.52727
+libero_goal,open the top drawer and put the bowl inside,197,demo_0,robot0_eye_in_hand_image,lerobot,interior,166,0,16.72621,14.97045,14.38025,15.45908,17.47844
+libero_goal,open the top drawer and put the bowl inside,197,demo_0,robot0_eye_in_hand_image,lerobot,motion,19,-1,17.21465,14.42398,17.59822,22.44042,26.13777
+libero_goal,push the plate to the front of the stove,205,demo_0,agentview_image,hdf5,interior,151,1,8.09245,7.1593,5.98567,4.84032,6.07894
+libero_goal,push the plate to the front of the stove,205,demo_0,agentview_image,hdf5,motion,18,1,10.15809,8.97775,7.21971,5.00383,7.32179
+libero_goal,push the plate to the front of the stove,205,demo_0,agentview_image,lerobot,interior,151,-1,8.14139,7.34464,7.42907,8.37098,9.2944
+libero_goal,push the plate to the front of the stove,205,demo_0,agentview_image,lerobot,motion,18,0,9.80908,8.0529,7.2889,8.87129,10.32837
+libero_goal,push the plate to the front of the stove,205,demo_0,robot0_eye_in_hand_image,hdf5,interior,151,1,9.0626,7.53554,5.21672,2.05493,5.16064
+libero_goal,push the plate to the front of the stove,205,demo_0,robot0_eye_in_hand_image,hdf5,motion,20,1,17.66735,14.19016,9.71344,4.56404,8.27475
+libero_goal,push the plate to the front of the stove,205,demo_0,robot0_eye_in_hand_image,lerobot,interior,151,0,10.16024,9.19673,8.5745,9.32971,10.71968
+libero_goal,push the plate to the front of the stove,205,demo_0,robot0_eye_in_hand_image,lerobot,motion,20,0,15.11778,12.54012,10.11627,11.01796,14.67561
+libero_goal,put the bowl on the plate,132,demo_0,agentview_image,hdf5,interior,86,1,7.90214,6.99905,5.76766,4.37061,5.87938
+libero_goal,put the bowl on the plate,132,demo_0,agentview_image,hdf5,motion,18,1,10.72785,9.35274,7.21078,4.36684,7.27732
+libero_goal,put the bowl on the plate,132,demo_0,agentview_image,lerobot,interior,86,0,8.29698,7.49592,7.44949,8.18114,8.92205
+libero_goal,put the bowl on the plate,132,demo_0,agentview_image,lerobot,motion,18,0,10.02385,8.16728,7.76616,9.47674,10.90682
+libero_goal,put the bowl on the plate,132,demo_0,robot0_eye_in_hand_image,hdf5,interior,86,1,16.88213,13.74182,9.58094,3.54658,10.31847
+libero_goal,put the bowl on the plate,132,demo_0,robot0_eye_in_hand_image,hdf5,motion,18,1,25.37219,20.98663,14.80544,3.31812,14.96323
+libero_goal,put the bowl on the plate,132,demo_0,robot0_eye_in_hand_image,lerobot,interior,86,0,17.32937,15.61499,14.75015,16.09622,18.3369
+libero_goal,put the bowl on the plate,132,demo_0,robot0_eye_in_hand_image,lerobot,motion,18,-1,20.89799,17.86,18.56304,23.12,26.88817
+libero_goal,put the bowl on the stove,36,demo_0,agentview_image,hdf5,interior,90,1,6.54945,5.86782,4.89314,3.61531,4.99235
+libero_goal,put the bowl on the stove,36,demo_0,agentview_image,hdf5,motion,18,1,8.39381,7.42451,5.96003,3.66435,6.08015
+libero_goal,put the bowl on the stove,36,demo_0,agentview_image,lerobot,interior,90,0,7.27784,6.37769,5.6427,6.73338,7.58965
+libero_goal,put the bowl on the stove,36,demo_0,agentview_image,lerobot,motion,18,0,8.89067,7.4834,5.81553,7.77568,9.03893
+libero_goal,put the bowl on the stove,36,demo_0,robot0_eye_in_hand_image,hdf5,interior,90,1,14.96638,12.08722,8.38949,3.11011,8.62635
+libero_goal,put the bowl on the stove,36,demo_0,robot0_eye_in_hand_image,hdf5,motion,20,1,20.84113,16.73925,10.885,3.2096,10.25496
+libero_goal,put the bowl on the stove,36,demo_0,robot0_eye_in_hand_image,lerobot,interior,90,0,15.77771,14.46354,14.16207,15.09154,17.09515
+libero_goal,put the bowl on the stove,36,demo_0,robot0_eye_in_hand_image,lerobot,motion,20,-1,18.68315,16.73556,17.40666,20.27218,23.16039
+libero_goal,put the bowl on top of the cabinet,79,demo_0,agentview_image,hdf5,interior,87,1,7.88394,7.16497,6.0705,4.42108,6.17801
+libero_goal,put the bowl on top of the cabinet,79,demo_0,agentview_image,hdf5,motion,17,1,10.19454,9.15525,7.41736,4.49239,7.53702
+libero_goal,put the bowl on top of the cabinet,79,demo_0,agentview_image,lerobot,interior,87,0,8.99476,8.33968,7.67458,8.28016,9.09714
+libero_goal,put the bowl on top of the cabinet,79,demo_0,agentview_image,lerobot,motion,17,0,11.26251,10.15206,8.23994,8.60566,10.12346
+libero_goal,put the bowl on top of the cabinet,79,demo_0,robot0_eye_in_hand_image,hdf5,interior,87,1,18.78302,15.48911,11.63487,6.11058,10.72209
+libero_goal,put the bowl on top of the cabinet,79,demo_0,robot0_eye_in_hand_image,hdf5,motion,18,1,23.77783,19.40593,13.50996,3.51614,13.49324
+libero_goal,put the bowl on top of the cabinet,79,demo_0,robot0_eye_in_hand_image,lerobot,interior,87,1,22.11661,20.56921,19.40077,18.955,20.51305
+libero_goal,put the bowl on top of the cabinet,79,demo_0,robot0_eye_in_hand_image,lerobot,motion,18,-1,27.47876,27.14591,28.25845,29.68836,32.34617
+libero_goal,put the cream cheese in the bowl,369,demo_0,agentview_image,hdf5,interior,88,1,6.83776,6.04109,4.90644,3.43692,5.00715
+libero_goal,put the cream cheese in the bowl,369,demo_0,agentview_image,hdf5,motion,19,1,8.72559,7.58915,5.88384,3.41786,6.01618
+libero_goal,put the cream cheese in the bowl,369,demo_0,agentview_image,lerobot,interior,88,0,8.54746,7.55777,6.4273,7.42644,8.57699
+libero_goal,put the cream cheese in the bowl,369,demo_0,agentview_image,lerobot,motion,19,0,10.04838,8.47585,6.30999,8.17388,9.85961
+libero_goal,put the cream cheese in the bowl,369,demo_0,robot0_eye_in_hand_image,hdf5,interior,88,1,11.14564,9.11312,6.34865,2.59627,6.01945
+libero_goal,put the cream cheese in the bowl,369,demo_0,robot0_eye_in_hand_image,hdf5,motion,18,1,20.80694,16.77601,11.25773,4.33208,8.69342
+libero_goal,put the cream cheese in the bowl,369,demo_0,robot0_eye_in_hand_image,lerobot,interior,88,0,10.04205,8.23891,7.7862,9.36863,11.27755
+libero_goal,put the cream cheese in the bowl,369,demo_0,robot0_eye_in_hand_image,lerobot,motion,18,-1,14.00752,10.57328,11.68564,15.72314,19.44959
+libero_goal,put the wine bottle on the rack,50,demo_2,agentview_image,hdf5,interior,180,1,7.21152,6.64623,5.86237,5.03354,5.92859
+libero_goal,put the wine bottle on the rack,50,demo_2,agentview_image,hdf5,motion,18,1,8.61732,7.89287,6.67475,5.08366,6.77065
+libero_goal,put the wine bottle on the rack,50,demo_2,agentview_image,lerobot,interior,180,0,6.25721,5.98411,5.9123,6.03338,6.44565
+libero_goal,put the wine bottle on the rack,50,demo_2,agentview_image,lerobot,motion,18,0,7.32788,6.52045,6.18771,6.44834,7.27863
+libero_goal,put the wine bottle on the rack,50,demo_2,robot0_eye_in_hand_image,hdf5,interior,180,1,14.83851,12.11281,9.10382,6.27971,9.78041
+libero_goal,put the wine bottle on the rack,50,demo_2,robot0_eye_in_hand_image,hdf5,motion,19,1,21.93706,17.16008,11.07165,4.13777,11.06225
+libero_goal,put the wine bottle on the rack,50,demo_2,robot0_eye_in_hand_image,lerobot,interior,180,0,13.07595,10.89127,10.77875,12.91775,15.48792
+libero_goal,put the wine bottle on the rack,50,demo_2,robot0_eye_in_hand_image,lerobot,motion,19,0,18.1972,12.93684,9.25855,12.71489,17.4922
+libero_goal,put the wine bottle on top of the cabinet,176,demo_1,agentview_image,hdf5,interior,126,1,6.76583,6.2281,5.39531,4.40723,5.47696
+libero_goal,put the wine bottle on top of the cabinet,176,demo_1,agentview_image,hdf5,motion,18,1,8.26592,7.53117,6.29034,4.55822,6.37187
+libero_goal,put the wine bottle on top of the cabinet,176,demo_1,agentview_image,lerobot,interior,126,0,6.4622,5.84202,5.14438,5.68334,6.39782
+libero_goal,put the wine bottle on top of the cabinet,176,demo_1,agentview_image,lerobot,motion,18,0,7.5389,6.48849,5.11105,6.25412,7.37712
+libero_goal,put the wine bottle on top of the cabinet,176,demo_1,robot0_eye_in_hand_image,hdf5,interior,126,1,14.32676,11.43555,8.20263,5.62659,8.33963
+libero_goal,put the wine bottle on top of the cabinet,176,demo_1,robot0_eye_in_hand_image,hdf5,motion,20,1,19.9272,15.63612,10.6478,6.61498,9.97145
+libero_goal,put the wine bottle on top of the cabinet,176,demo_1,robot0_eye_in_hand_image,lerobot,interior,126,0,13.65274,11.20436,9.76717,10.66447,12.88033
+libero_goal,put the wine bottle on top of the cabinet,176,demo_1,robot0_eye_in_hand_image,lerobot,motion,20,1,18.42989,14.56556,11.30498,11.21958,14.45792
+libero_goal,turn on the stove,344,demo_0,agentview_image,hdf5,interior,76,1,6.28898,5.97961,5.57854,5.16751,5.60885
+libero_goal,turn on the stove,344,demo_0,agentview_image,hdf5,motion,19,1,7.28063,6.80007,6.11988,5.24272,6.16424
+libero_goal,turn on the stove,344,demo_0,agentview_image,lerobot,interior,76,-1,7.09335,7.0814,7.13934,7.29104,7.42793
+libero_goal,turn on the stove,344,demo_0,agentview_image,lerobot,motion,19,-1,7.72399,7.55993,7.5967,7.91755,8.16631
+libero_goal,turn on the stove,344,demo_0,robot0_eye_in_hand_image,hdf5,interior,76,1,16.25248,13.77867,11.39998,10.37937,13.52646
+libero_goal,turn on the stove,344,demo_0,robot0_eye_in_hand_image,hdf5,motion,18,1,22.97356,16.97801,10.38323,6.77475,13.60345
+libero_goal,turn on the stove,344,demo_0,robot0_eye_in_hand_image,lerobot,interior,76,0,24.47064,23.21365,22.71519,23.24449,24.2936
+libero_goal,turn on the stove,344,demo_0,robot0_eye_in_hand_image,lerobot,motion,18,0,22.16387,20.23469,20.12481,22.32011,25.30016
+libero_object,pick up the alphabet soup and place it in the basket,293,demo_1,agentview_image,hdf5,interior,175,1,6.72156,6.06763,5.16166,4.04155,5.24068
+libero_object,pick up the alphabet soup and place it in the basket,293,demo_1,agentview_image,hdf5,motion,20,1,7.56657,6.77061,5.55979,3.98316,5.60549
+libero_object,pick up the alphabet soup and place it in the basket,293,demo_1,agentview_image,lerobot,interior,175,0,4.85459,3.9314,3.37815,4.23704,5.03286
+libero_object,pick up the alphabet soup and place it in the basket,293,demo_1,agentview_image,lerobot,motion,20,0,5.32429,3.84975,3.77961,5.23584,6.07617
+libero_object,pick up the alphabet soup and place it in the basket,293,demo_1,robot0_eye_in_hand_image,hdf5,interior,175,1,18.48299,15.00049,10.35126,2.31665,10.73774
+libero_object,pick up the alphabet soup and place it in the basket,293,demo_1,robot0_eye_in_hand_image,hdf5,motion,20,1,28.51979,23.14349,15.50563,3.13385,15.16883
+libero_object,pick up the alphabet soup and place it in the basket,293,demo_1,robot0_eye_in_hand_image,lerobot,interior,175,0,17.01955,13.8206,12.14548,13.2268,17.36451
+libero_object,pick up the alphabet soup and place it in the basket,293,demo_1,robot0_eye_in_hand_image,lerobot,motion,20,0,26.62625,22.61727,19.9594,21.27946,27.32659
+libero_object,pick up the bbq sauce and place it in the basket,161,demo_2,agentview_image,hdf5,interior,168,1,6.73738,6.03744,5.10605,4.04811,5.17818
+libero_object,pick up the bbq sauce and place it in the basket,161,demo_2,agentview_image,hdf5,motion,17,1,8.7513,7.74472,6.30134,4.05137,6.44683
+libero_object,pick up the bbq sauce and place it in the basket,161,demo_2,agentview_image,lerobot,interior,168,0,4.77302,3.88541,3.3515,4.31157,5.12336
+libero_object,pick up the bbq sauce and place it in the basket,161,demo_2,agentview_image,lerobot,motion,17,0,6.27334,4.65417,3.55244,5.66047,6.85347
+libero_object,pick up the bbq sauce and place it in the basket,161,demo_2,robot0_eye_in_hand_image,hdf5,interior,168,1,13.27029,10.61329,7.15668,1.98156,7.439
+libero_object,pick up the bbq sauce and place it in the basket,161,demo_2,robot0_eye_in_hand_image,hdf5,motion,17,1,24.65585,19.25828,12.85758,2.64659,13.39774
+libero_object,pick up the bbq sauce and place it in the basket,161,demo_2,robot0_eye_in_hand_image,lerobot,interior,168,0,12.37007,9.77455,7.81775,9.99578,12.2371
+libero_object,pick up the bbq sauce and place it in the basket,161,demo_2,robot0_eye_in_hand_image,lerobot,motion,17,0,18.65278,13.41066,9.22857,14.7279,21.03513
+libero_object,pick up the butter and place it in the basket,154,demo_1,agentview_image,hdf5,interior,145,1,6.44726,5.85024,5.02454,4.01287,5.09163
+libero_object,pick up the butter and place it in the basket,154,demo_1,agentview_image,hdf5,motion,18,1,7.44886,6.68505,5.60437,4.0485,5.67943
+libero_object,pick up the butter and place it in the basket,154,demo_1,agentview_image,lerobot,interior,145,0,4.67057,3.88541,3.34227,4.12383,4.83451
+libero_object,pick up the butter and place it in the basket,154,demo_1,agentview_image,lerobot,motion,18,0,5.47327,4.42861,3.44426,4.57899,5.58306
+libero_object,pick up the butter and place it in the basket,154,demo_1,robot0_eye_in_hand_image,hdf5,interior,145,1,18.40418,14.96078,10.42554,2.53773,10.81176
+libero_object,pick up the butter and place it in the basket,154,demo_1,robot0_eye_in_hand_image,hdf5,motion,19,1,24.8554,20.53959,14.608,3.08875,14.98174
+libero_object,pick up the butter and place it in the basket,154,demo_1,robot0_eye_in_hand_image,lerobot,interior,145,0,18.21411,14.78996,11.41685,14.28523,17.65079
+libero_object,pick up the butter and place it in the basket,154,demo_1,robot0_eye_in_hand_image,lerobot,motion,19,0,24.55843,19.92438,13.2963,17.12267,21.78001
+libero_object,pick up the chocolate pudding and place it in the basket,297,demo_0,agentview_image,hdf5,interior,164,1,6.35969,5.76574,4.98719,4.07363,5.0453
+libero_object,pick up the chocolate pudding and place it in the basket,297,demo_0,agentview_image,hdf5,motion,18,1,7.76062,6.91843,5.74624,4.08646,5.81011
+libero_object,pick up the chocolate pudding and place it in the basket,297,demo_0,agentview_image,lerobot,interior,164,0,4.45398,3.64515,2.99804,3.95418,4.68134
+libero_object,pick up the chocolate pudding and place it in the basket,297,demo_0,agentview_image,lerobot,motion,18,0,5.69436,4.49267,2.97133,4.70063,5.78938
+libero_object,pick up the chocolate pudding and place it in the basket,297,demo_0,robot0_eye_in_hand_image,hdf5,interior,164,1,17.08458,13.62778,9.36081,2.27605,9.70552
+libero_object,pick up the chocolate pudding and place it in the basket,297,demo_0,robot0_eye_in_hand_image,hdf5,motion,19,1,28.05909,22.46866,15.47643,3.00394,16.02664
+libero_object,pick up the chocolate pudding and place it in the basket,297,demo_0,robot0_eye_in_hand_image,lerobot,interior,164,0,14.6908,10.90243,8.42025,12.13318,15.55545
+libero_object,pick up the chocolate pudding and place it in the basket,297,demo_0,robot0_eye_in_hand_image,lerobot,motion,19,0,23.72056,16.70481,10.22439,17.75745,23.60576
+libero_object,pick up the cream cheese and place it in the basket,254,demo_0,agentview_image,hdf5,interior,135,1,7.02244,6.27718,5.251,3.98788,5.33908
+libero_object,pick up the cream cheese and place it in the basket,254,demo_0,agentview_image,hdf5,motion,18,1,8.87692,7.71248,6.12656,3.98905,6.27246
+libero_object,pick up the cream cheese and place it in the basket,254,demo_0,agentview_image,lerobot,interior,135,0,5.06288,4.10705,3.58318,4.56563,5.42987
+libero_object,pick up the cream cheese and place it in the basket,254,demo_0,agentview_image,lerobot,motion,18,0,6.34133,4.93987,3.83889,5.62739,6.9845
+libero_object,pick up the cream cheese and place it in the basket,254,demo_0,robot0_eye_in_hand_image,hdf5,interior,135,1,14.49611,12.00864,8.5391,2.13636,8.84287
+libero_object,pick up the cream cheese and place it in the basket,254,demo_0,robot0_eye_in_hand_image,hdf5,motion,18,1,21.61699,17.61617,12.00951,2.76096,12.34005
+libero_object,pick up the cream cheese and place it in the basket,254,demo_0,robot0_eye_in_hand_image,lerobot,interior,135,0,14.71684,12.47949,12.40017,13.04487,14.88734
+libero_object,pick up the cream cheese and place it in the basket,254,demo_0,robot0_eye_in_hand_image,lerobot,motion,18,0,19.10666,15.28582,12.20721,13.16646,17.22346
+libero_object,pick up the ketchup and place it in the basket,433,demo_1,agentview_image,hdf5,interior,151,1,6.15756,5.66311,5.00072,4.07819,5.06475
+libero_object,pick up the ketchup and place it in the basket,433,demo_1,agentview_image,hdf5,motion,17,1,7.28799,6.6916,5.77106,4.02935,5.82522
+libero_object,pick up the ketchup and place it in the basket,433,demo_1,agentview_image,lerobot,interior,151,0,4.3892,3.70197,3.22397,4.02005,4.59779
+libero_object,pick up the ketchup and place it in the basket,433,demo_1,agentview_image,lerobot,motion,17,0,5.48148,4.29606,3.72797,5.06683,5.75688
+libero_object,pick up the ketchup and place it in the basket,433,demo_1,robot0_eye_in_hand_image,hdf5,interior,151,1,14.88629,12.1623,8.52841,2.4042,8.89208
+libero_object,pick up the ketchup and place it in the basket,433,demo_1,robot0_eye_in_hand_image,hdf5,motion,17,1,24.44373,19.18717,12.78335,2.57656,13.26503
+libero_object,pick up the ketchup and place it in the basket,433,demo_1,robot0_eye_in_hand_image,lerobot,interior,151,0,13.13372,10.63308,9.05847,10.09084,13.09196
+libero_object,pick up the ketchup and place it in the basket,433,demo_1,robot0_eye_in_hand_image,lerobot,motion,17,-1,18.21416,12.54905,12.80121,17.46089,22.55739
+libero_object,pick up the milk and place it in the basket,130,demo_0,agentview_image,hdf5,interior,146,1,6.83827,6.12219,5.12749,3.93798,5.22064
+libero_object,pick up the milk and place it in the basket,130,demo_0,agentview_image,hdf5,motion,17,1,8.5906,7.511,5.80779,3.89077,5.9539
+libero_object,pick up the milk and place it in the basket,130,demo_0,agentview_image,lerobot,interior,146,0,5.13078,4.49349,4.26446,4.82477,5.57899
+libero_object,pick up the milk and place it in the basket,130,demo_0,agentview_image,lerobot,motion,17,-1,5.27199,4.84639,6.07179,7.40908,8.3779
+libero_object,pick up the milk and place it in the basket,130,demo_0,robot0_eye_in_hand_image,hdf5,interior,146,1,16.13148,13.31574,9.49486,2.57611,9.89703
+libero_object,pick up the milk and place it in the basket,130,demo_0,robot0_eye_in_hand_image,hdf5,motion,19,1,25.38043,21.15162,14.77639,3.46314,15.09463
+libero_object,pick up the milk and place it in the basket,130,demo_0,robot0_eye_in_hand_image,lerobot,interior,146,1,21.28286,19.78805,18.50931,18.49684,20.63472
+libero_object,pick up the milk and place it in the basket,130,demo_0,robot0_eye_in_hand_image,lerobot,motion,19,1,32.47058,30.39583,27.29493,26.07573,30.23963
+libero_object,pick up the orange juice and place it in the basket,420,demo_0,agentview_image,hdf5,interior,122,1,7.03358,6.2862,5.28249,4.02863,5.37421
+libero_object,pick up the orange juice and place it in the basket,420,demo_0,agentview_image,hdf5,motion,18,1,8.89882,7.74893,6.24534,4.04253,6.32255
+libero_object,pick up the orange juice and place it in the basket,420,demo_0,agentview_image,lerobot,interior,122,0,5.21083,4.31183,3.72109,4.43408,5.34067
+libero_object,pick up the orange juice and place it in the basket,420,demo_0,agentview_image,lerobot,motion,18,0,6.63715,5.18838,4.02624,5.48681,6.7457
+libero_object,pick up the orange juice and place it in the basket,420,demo_0,robot0_eye_in_hand_image,hdf5,interior,122,1,16.02454,13.03542,9.07659,2.45235,9.47303
+libero_object,pick up the orange juice and place it in the basket,420,demo_0,robot0_eye_in_hand_image,hdf5,motion,18,1,24.21225,19.53569,13.59233,2.80417,13.97337
+libero_object,pick up the orange juice and place it in the basket,420,demo_0,robot0_eye_in_hand_image,lerobot,interior,122,0,14.37825,11.35842,9.38833,11.62103,14.43211
+libero_object,pick up the orange juice and place it in the basket,420,demo_0,robot0_eye_in_hand_image,lerobot,motion,18,-1,17.13417,11.35789,11.41845,17.66629,22.69446
+libero_object,pick up the salad dressing and place it in the basket,358,demo_1,agentview_image,hdf5,interior,120,1,6.51061,5.87537,5.04149,4.02417,5.10595
+libero_object,pick up the salad dressing and place it in the basket,358,demo_1,agentview_image,hdf5,motion,18,1,8.27961,7.30216,6.00278,4.03749,6.1068
+libero_object,pick up the salad dressing and place it in the basket,358,demo_1,agentview_image,lerobot,interior,120,0,4.68346,3.83671,2.98805,4.00329,4.77677
+libero_object,pick up the salad dressing and place it in the basket,358,demo_1,agentview_image,lerobot,motion,18,0,6.14779,4.85903,2.87771,4.87966,6.12087
+libero_object,pick up the salad dressing and place it in the basket,358,demo_1,robot0_eye_in_hand_image,hdf5,interior,120,1,16.42183,13.30192,9.15838,2.52434,9.56063
+libero_object,pick up the salad dressing and place it in the basket,358,demo_1,robot0_eye_in_hand_image,hdf5,motion,18,1,24.95209,19.89208,13.0843,2.59566,13.35273
+libero_object,pick up the salad dressing and place it in the basket,358,demo_1,robot0_eye_in_hand_image,lerobot,interior,120,0,15.1688,11.78274,8.36167,11.24336,14.5599
+libero_object,pick up the salad dressing and place it in the basket,358,demo_1,robot0_eye_in_hand_image,lerobot,motion,18,0,19.11707,12.07155,9.41717,16.82222,21.82629
+libero_object,pick up the tomato sauce and place it in the basket,450,demo_0,agentview_image,hdf5,interior,128,1,6.6395,5.98342,5.08169,3.99646,5.15646
+libero_object,pick up the tomato sauce and place it in the basket,450,demo_0,agentview_image,hdf5,motion,19,1,8.95861,7.9045,6.34576,4.00761,6.45017
+libero_object,pick up the tomato sauce and place it in the basket,450,demo_0,agentview_image,lerobot,interior,128,0,4.78208,4.11055,3.82085,4.39683,5.18885
+libero_object,pick up the tomato sauce and place it in the basket,450,demo_0,agentview_image,lerobot,motion,19,0,7.04741,5.76142,3.74993,4.64253,6.46062
+libero_object,pick up the tomato sauce and place it in the basket,450,demo_0,robot0_eye_in_hand_image,hdf5,interior,128,1,17.45272,14.05152,9.64175,2.26043,10.00774
+libero_object,pick up the tomato sauce and place it in the basket,450,demo_0,robot0_eye_in_hand_image,hdf5,motion,20,1,25.35911,20.43661,14.2858,2.73038,14.04314
+libero_object,pick up the tomato sauce and place it in the basket,450,demo_0,robot0_eye_in_hand_image,lerobot,interior,128,0,17.97172,16.19667,15.03028,16.60372,18.59302
+libero_object,pick up the tomato sauce and place it in the basket,450,demo_0,robot0_eye_in_hand_image,lerobot,motion,20,0,22.98467,18.68636,15.78916,18.59987,21.49784
+libero_spatial,pick up the black bowl between the plate and the ramekin and place it on the plate,408,demo_0,agentview_image,hdf5,interior,94,1,7.95201,7.03684,5.72804,4.10021,5.87866
+libero_spatial,pick up the black bowl between the plate and the ramekin and place it on the plate,408,demo_0,agentview_image,hdf5,motion,18,1,11.1733,9.77424,7.51918,4.19116,7.63989
+libero_spatial,pick up the black bowl between the plate and the ramekin and place it on the plate,408,demo_0,agentview_image,lerobot,interior,94,0,8.64717,7.34378,6.07762,7.79699,9.05981
+libero_spatial,pick up the black bowl between the plate and the ramekin and place it on the plate,408,demo_0,agentview_image,lerobot,motion,18,0,11.30054,8.98807,6.34447,9.8148,11.76966
+libero_spatial,pick up the black bowl between the plate and the ramekin and place it on the plate,408,demo_0,robot0_eye_in_hand_image,hdf5,interior,94,1,14.71142,12.13563,8.86409,3.01393,8.80853
+libero_spatial,pick up the black bowl between the plate and the ramekin and place it on the plate,408,demo_0,robot0_eye_in_hand_image,hdf5,motion,18,1,20.56016,16.53732,11.99645,3.80465,10.92932
+libero_spatial,pick up the black bowl between the plate and the ramekin and place it on the plate,408,demo_0,robot0_eye_in_hand_image,lerobot,interior,94,0,14.18966,11.22824,8.99391,11.30857,13.87692
+libero_spatial,pick up the black bowl between the plate and the ramekin and place it on the plate,408,demo_0,robot0_eye_in_hand_image,lerobot,motion,18,0,17.45426,12.27084,8.54052,12.11499,15.42092
+libero_spatial,pick up the black bowl from table center and place it on the plate,55,demo_0,agentview_image,hdf5,interior,99,1,6.78791,5.93957,4.69531,3.13118,4.81231
+libero_spatial,pick up the black bowl from table center and place it on the plate,55,demo_0,agentview_image,hdf5,motion,18,1,9.42658,8.2133,6.15937,3.2607,6.34905
+libero_spatial,pick up the black bowl from table center and place it on the plate,55,demo_0,agentview_image,lerobot,interior,99,0,8.07859,6.80417,5.51613,7.16823,8.3208
+libero_spatial,pick up the black bowl from table center and place it on the plate,55,demo_0,agentview_image,lerobot,motion,18,0,10.31368,8.15326,5.65788,8.83478,10.77453
+libero_spatial,pick up the black bowl from table center and place it on the plate,55,demo_0,robot0_eye_in_hand_image,hdf5,interior,99,1,12.72519,10.34287,7.39388,3.27188,7.09037
+libero_spatial,pick up the black bowl from table center and place it on the plate,55,demo_0,robot0_eye_in_hand_image,hdf5,motion,18,1,19.06415,15.06219,10.18859,3.44791,9.07837
+libero_spatial,pick up the black bowl from table center and place it on the plate,55,demo_0,robot0_eye_in_hand_image,lerobot,interior,99,0,14.69161,12.319,11.1679,13.07107,15.15252
+libero_spatial,pick up the black bowl from table center and place it on the plate,55,demo_0,robot0_eye_in_hand_image,lerobot,motion,18,0,16.3208,11.62511,7.81689,10.39684,14.04894
+libero_spatial,pick up the black bowl in the top drawer of the wooden cabinet and place it on the plate,180,demo_0,agentview_image,hdf5,interior,149,1,8.57423,7.72649,6.45613,4.76652,6.59643
+libero_spatial,pick up the black bowl in the top drawer of the wooden cabinet and place it on the plate,180,demo_0,agentview_image,hdf5,motion,18,1,10.9462,9.92422,8.03258,4.83706,8.15258
+libero_spatial,pick up the black bowl in the top drawer of the wooden cabinet and place it on the plate,180,demo_0,agentview_image,lerobot,interior,149,0,7.85451,7.04298,6.65818,7.63683,8.54826
+libero_spatial,pick up the black bowl in the top drawer of the wooden cabinet and place it on the plate,180,demo_0,agentview_image,lerobot,motion,18,0,10.2587,8.73494,7.3001,8.71473,10.29997
+libero_spatial,pick up the black bowl in the top drawer of the wooden cabinet and place it on the plate,180,demo_0,robot0_eye_in_hand_image,hdf5,interior,149,1,16.52426,14.81211,12.57606,8.77599,11.61507
+libero_spatial,pick up the black bowl in the top drawer of the wooden cabinet and place it on the plate,180,demo_0,robot0_eye_in_hand_image,hdf5,motion,20,1,27.28149,24.60939,21.36332,15.06496,18.77855
+libero_spatial,pick up the black bowl in the top drawer of the wooden cabinet and place it on the plate,180,demo_0,robot0_eye_in_hand_image,lerobot,interior,149,0,15.41681,14.16798,13.47294,14.53364,16.5305
+libero_spatial,pick up the black bowl in the top drawer of the wooden cabinet and place it on the plate,180,demo_0,robot0_eye_in_hand_image,lerobot,motion,20,0,21.56429,19.56859,18.34106,19.57431,22.71666
+libero_spatial,pick up the black bowl next to the cookie box and place it on the plate,346,demo_1,agentview_image,hdf5,interior,133,1,7.92463,6.77653,5.167,3.19019,5.31346
+libero_spatial,pick up the black bowl next to the cookie box and place it on the plate,346,demo_1,agentview_image,hdf5,motion,17,1,11.53143,9.84049,7.19975,3.29279,7.48891
+libero_spatial,pick up the black bowl next to the cookie box and place it on the plate,346,demo_1,agentview_image,lerobot,interior,133,0,7.39493,5.80116,4.75417,6.59457,8.06115
+libero_spatial,pick up the black bowl next to the cookie box and place it on the plate,346,demo_1,agentview_image,lerobot,motion,17,0,10.56155,7.80484,4.99471,8.69562,11.12941
+libero_spatial,pick up the black bowl next to the cookie box and place it on the plate,346,demo_1,robot0_eye_in_hand_image,hdf5,interior,133,1,9.20826,7.43878,5.14785,2.40953,5.67637
+libero_spatial,pick up the black bowl next to the cookie box and place it on the plate,346,demo_1,robot0_eye_in_hand_image,hdf5,motion,19,1,17.40229,13.56383,8.68455,3.77193,9.96352
+libero_spatial,pick up the black bowl next to the cookie box and place it on the plate,346,demo_1,robot0_eye_in_hand_image,lerobot,interior,133,0,9.04808,7.33847,6.20738,7.75236,9.52141
+libero_spatial,pick up the black bowl next to the cookie box and place it on the plate,346,demo_1,robot0_eye_in_hand_image,lerobot,motion,19,0,15.10882,10.94803,7.511,11.44524,15.22988
+libero_spatial,pick up the black bowl next to the plate and place it on the plate,111,demo_0,agentview_image,hdf5,interior,111,1,7.96682,7.01476,5.661,3.96854,5.77768
+libero_spatial,pick up the black bowl next to the plate and place it on the plate,111,demo_0,agentview_image,hdf5,motion,19,1,10.4061,9.11686,7.05654,4.00234,7.13829
+libero_spatial,pick up the black bowl next to the plate and place it on the plate,111,demo_0,agentview_image,lerobot,interior,111,0,8.03737,6.67998,5.4868,7.13357,8.41418
+libero_spatial,pick up the black bowl next to the plate and place it on the plate,111,demo_0,agentview_image,lerobot,motion,19,0,10.17552,8.08972,5.65316,8.56358,10.46482
+libero_spatial,pick up the black bowl next to the plate and place it on the plate,111,demo_0,robot0_eye_in_hand_image,hdf5,interior,111,1,11.50309,9.47172,6.77531,2.32863,6.77775
+libero_spatial,pick up the black bowl next to the plate and place it on the plate,111,demo_0,robot0_eye_in_hand_image,hdf5,motion,19,1,18.50724,15.10794,10.59534,3.32193,9.18369
+libero_spatial,pick up the black bowl next to the plate and place it on the plate,111,demo_0,robot0_eye_in_hand_image,lerobot,interior,111,0,11.08594,9.03705,7.45425,9.69725,11.71642
+libero_spatial,pick up the black bowl next to the plate and place it on the plate,111,demo_0,robot0_eye_in_hand_image,lerobot,motion,19,0,15.70015,12.01425,8.24973,11.84091,15.05748
+libero_spatial,pick up the black bowl next to the ramekin and place it on the plate,420,demo_0,agentview_image,hdf5,interior,148,1,7.98092,7.34105,6.34249,5.04537,6.42904
+libero_spatial,pick up the black bowl next to the ramekin and place it on the plate,420,demo_0,agentview_image,hdf5,motion,19,1,10.44839,9.53315,7.86054,5.13623,7.95811
+libero_spatial,pick up the black bowl next to the ramekin and place it on the plate,420,demo_0,agentview_image,lerobot,interior,148,0,7.29422,6.35727,5.51651,6.64993,7.54774
+libero_spatial,pick up the black bowl next to the ramekin and place it on the plate,420,demo_0,agentview_image,lerobot,motion,19,0,9.46493,7.8965,5.74385,8.15755,9.74293
+libero_spatial,pick up the black bowl next to the ramekin and place it on the plate,420,demo_0,robot0_eye_in_hand_image,hdf5,interior,148,1,10.53411,8.71589,6.13547,2.40142,6.3459
+libero_spatial,pick up the black bowl next to the ramekin and place it on the plate,420,demo_0,robot0_eye_in_hand_image,hdf5,motion,18,1,17.81358,14.56206,10.16774,3.85002,10.23559
+libero_spatial,pick up the black bowl next to the ramekin and place it on the plate,420,demo_0,robot0_eye_in_hand_image,lerobot,interior,148,0,10.56,8.61693,7.30462,9.09311,10.99536
+libero_spatial,pick up the black bowl next to the ramekin and place it on the plate,420,demo_0,robot0_eye_in_hand_image,lerobot,motion,18,0,16.46255,12.61913,8.89587,11.60195,15.14166
+libero_spatial,pick up the black bowl on the cookie box and place it on the plate,377,demo_0,agentview_image,hdf5,interior,95,1,8.01343,7.09476,5.71919,3.82427,5.86548
+libero_spatial,pick up the black bowl on the cookie box and place it on the plate,377,demo_0,agentview_image,hdf5,motion,19,1,10.78368,9.61025,7.50197,3.88355,7.60766
+libero_spatial,pick up the black bowl on the cookie box and place it on the plate,377,demo_0,agentview_image,lerobot,interior,95,0,8.22157,7.17358,5.98772,7.06702,8.29266
+libero_spatial,pick up the black bowl on the cookie box and place it on the plate,377,demo_0,agentview_image,lerobot,motion,19,0,10.67459,8.74529,6.15323,8.57541,10.51642
+libero_spatial,pick up the black bowl on the cookie box and place it on the plate,377,demo_0,robot0_eye_in_hand_image,hdf5,interior,95,1,9.7635,7.83769,5.35822,2.52559,6.18501
+libero_spatial,pick up the black bowl on the cookie box and place it on the plate,377,demo_0,robot0_eye_in_hand_image,hdf5,motion,19,1,14.65179,11.29894,7.20777,3.611,8.7732
+libero_spatial,pick up the black bowl on the cookie box and place it on the plate,377,demo_0,robot0_eye_in_hand_image,lerobot,interior,95,-1,9.85698,9.26433,9.7807,11.01921,12.39568
+libero_spatial,pick up the black bowl on the cookie box and place it on the plate,377,demo_0,robot0_eye_in_hand_image,lerobot,motion,19,-2,10.21192,10.89446,13.33421,16.00968,18.41656
+libero_spatial,pick up the black bowl on the ramekin and place it on the plate,208,demo_0,agentview_image,hdf5,interior,133,1,7.03806,6.25864,5.22229,4.11113,5.32401
+libero_spatial,pick up the black bowl on the ramekin and place it on the plate,208,demo_0,agentview_image,hdf5,motion,18,1,10.0318,8.70665,6.66518,4.21192,6.71588
+libero_spatial,pick up the black bowl on the ramekin and place it on the plate,208,demo_0,agentview_image,lerobot,interior,133,0,7.70266,7.13344,6.87676,7.2761,7.83806
+libero_spatial,pick up the black bowl on the ramekin and place it on the plate,208,demo_0,agentview_image,lerobot,motion,18,-1,9.02462,7.96926,8.24872,9.45891,10.70524
+libero_spatial,pick up the black bowl on the ramekin and place it on the plate,208,demo_0,robot0_eye_in_hand_image,hdf5,interior,133,1,9.89297,8.22583,5.85739,2.74835,6.22266
+libero_spatial,pick up the black bowl on the ramekin and place it on the plate,208,demo_0,robot0_eye_in_hand_image,hdf5,motion,19,1,17.17865,13.7145,9.10314,3.94116,9.47146
+libero_spatial,pick up the black bowl on the ramekin and place it on the plate,208,demo_0,robot0_eye_in_hand_image,lerobot,interior,133,0,10.94666,9.50275,8.56929,9.44792,10.81601
+libero_spatial,pick up the black bowl on the ramekin and place it on the plate,208,demo_0,robot0_eye_in_hand_image,lerobot,motion,19,0,15.21008,11.99294,9.24588,10.37537,13.45153
+libero_spatial,pick up the black bowl on the stove and place it on the plate,373,demo_1,agentview_image,hdf5,interior,121,1,7.28353,6.55468,5.52374,4.336,5.62068
+libero_spatial,pick up the black bowl on the stove and place it on the plate,373,demo_1,agentview_image,hdf5,motion,17,1,10.21493,9.06113,7.21796,4.69534,7.38164
+libero_spatial,pick up the black bowl on the stove and place it on the plate,373,demo_1,agentview_image,lerobot,interior,121,0,6.45828,5.86808,5.71207,6.01026,6.68649
+libero_spatial,pick up the black bowl on the stove and place it on the plate,373,demo_1,agentview_image,lerobot,motion,17,0,8.57929,7.18785,6.8336,7.72934,9.00105
+libero_spatial,pick up the black bowl on the stove and place it on the plate,373,demo_1,robot0_eye_in_hand_image,hdf5,interior,121,1,10.99682,9.32241,7.20192,4.47606,7.28807
+libero_spatial,pick up the black bowl on the stove and place it on the plate,373,demo_1,robot0_eye_in_hand_image,hdf5,motion,20,1,17.24646,14.11491,10.32496,5.75879,10.68425
+libero_spatial,pick up the black bowl on the stove and place it on the plate,373,demo_1,robot0_eye_in_hand_image,lerobot,interior,121,-1,14.56798,13.58283,13.66344,14.51204,15.67907
+libero_spatial,pick up the black bowl on the stove and place it on the plate,373,demo_1,robot0_eye_in_hand_image,lerobot,motion,20,-1,16.31567,14.82966,15.3734,17.09181,19.06788
+libero_spatial,pick up the black bowl on the wooden cabinet and place it on the plate,366,demo_0,agentview_image,hdf5,interior,132,1,5.98601,5.40563,4.48214,2.95378,4.58874
+libero_spatial,pick up the black bowl on the wooden cabinet and place it on the plate,366,demo_0,agentview_image,hdf5,motion,17,1,9.48851,8.45862,6.63381,3.08564,6.80655
+libero_spatial,pick up the black bowl on the wooden cabinet and place it on the plate,366,demo_0,agentview_image,lerobot,interior,132,0,6.56503,5.62182,4.57849,5.88066,6.75147
+libero_spatial,pick up the black bowl on the wooden cabinet and place it on the plate,366,demo_0,agentview_image,lerobot,motion,17,0,9.5672,7.59163,5.15474,8.55053,10.03095
+libero_spatial,pick up the black bowl on the wooden cabinet and place it on the plate,366,demo_0,robot0_eye_in_hand_image,hdf5,interior,132,1,13.18824,10.47309,7.29219,3.35223,7.63171
+libero_spatial,pick up the black bowl on the wooden cabinet and place it on the plate,366,demo_0,robot0_eye_in_hand_image,hdf5,motion,20,1,22.36091,17.51265,12.00774,4.45306,12.57366
+libero_spatial,pick up the black bowl on the wooden cabinet and place it on the plate,366,demo_0,robot0_eye_in_hand_image,lerobot,interior,132,0,13.44563,11.321,9.95038,11.52012,13.87213
+libero_spatial,pick up the black bowl on the wooden cabinet and place it on the plate,366,demo_0,robot0_eye_in_hand_image,lerobot,motion,20,0,21.63081,17.89731,14.49455,17.93677,21.33258

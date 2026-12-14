@@ -81,6 +81,7 @@ do
     evaluate_frozen 0 "$name" --views p c --workers 8 --graph
 done
 evaluate_frozen 1 fm30 --views text both --workers 8 --graph
+evaluate_frozen 1 fm20 --views text both --workers 8 --graph
 evaluate_frozen 1 fm30 --views early late --workers 8 --graph --query-rgb
 ```
 
@@ -92,12 +93,12 @@ The E1 `p` and `c` conditions preserve benchmark text. Only the optional `text` 
 
 ```bash
 python -m ecsd.eval.privileged.branches --root "$R" --docs "$J" --out "$R/branches.csv"
-for name in fm30 released sd30
+for name in fm30 released sd30 fm20 sd20
 do
     views=(p c)
     if [[ "$name" == fm30 ]]
     then
-        views+=(one redraw redraw_c)
+        views+=(one delayed redraw redraw_c redraw_one redraw_delayed)
     fi
     evaluate_frozen 0 "$name" --phase e2 --branches "$R/branches.csv" --views "${views[@]}" --workers 8 --graph
 done
@@ -105,23 +106,26 @@ python -m ecsd.eval.privileged.stages --root "$R" --docs "$J" --branches "$R/bra
 python -m ecsd.eval.privileged.stages --root "$R" --docs "$J" --branches "$R/branches.csv" --out "$R/stages.csv"
 ```
 
-Replay starts from reset with the original commands. Every prior query must reproduce the physical and controller fingerprints, state, RNG, hashes of both views, wrist, robot measurements and absolute clock. Each FM30 perturbed control additionally checks all subsequent actions, contacts, terminal state and completion. Branching never resets the horizon or the replan counter. In the `one` condition only the initial query of the continuation sees the nominal view, for all ten Euler updates.
+Replay starts from reset with the original commands. Every prior query must reproduce the physical and controller fingerprints, state, RNG, hashes of both views, wrist, robot measurements and absolute clock. Each FM30 perturbed control additionally checks all subsequent actions, contacts, terminal state and completion. Branching never resets the horizon or the replan counter. In the `one` condition only the initial query of the continuation sees the nominal view, for all ten Euler updates. In `delayed` the intervention starts at the following replan. The two fresh-action versions use the same switches. Collection validates the initial actions and the subsequent physical and controller state at the changeover.
 
 ## Tables and recomputation
 
-Use `collect` on the server to verify every recorded trace and export a complete block. Name the columns for every intended arm explicitly. The example below uses the original eight-arm matrix.
+Use `collect` on the server to verify every recorded trace and export a complete block. Name the columns for every intended arm explicitly. The first example uses the original eight-arm matrix. For the extended export include the additional arms below.
 
 ```bash
 python -m ecsd.eval.privileged.collect --root "$R" --docs "$J" --out "$R/primary.csv" \
     --cameras "$R/cameras.csv" --arms fm10_p sd10_p fm20_p sd20_p fm30_p sd30_p fm20_c fm30_c
 python -m ecsd.eval.privileged.collect --root "$R" --docs "$J" --out "$R/e2.csv" \
-    --branches "$R/branches.csv" --arms fm30_p fm30_c fm30_one fm30_redraw fm30_redraw_c released_p released_c sd30_p sd30_c
-for name in fm30 released sd30
+    --branches "$R/branches.csv" --arms fm30_p fm30_c fm30_one fm30_redraw fm30_redraw_c released_p released_c \
+    sd30_p sd30_c fm30_delayed fm30_redraw_one fm30_redraw_delayed fm20_p fm20_c sd20_p sd20_c
+for name in fm30 released sd30 fm20 sd20
 do
     CUDA_VISIBLE_DEVICES=0 python -m ecsd.eval.privileged.fields --root "$R" --docs "$J" \
         --model "$name" --branches "$R/branches.csv" --draws 32
 done
-python -m ecsd.eval.privileged.signals --root "$R" --results "$R/e2.csv" --models fm30 released sd30
+python -m ecsd.eval.privileged.signals --root "$R" --results "$R/e2.csv" --models fm30 released sd30 fm20 sd20
+python -m ecsd.eval.privileged.utility --docs "$R"
+python -m ecsd.eval.privileged.factors --docs "$R" --study e2 --label e2 "$R/e2.csv"
 ```
 
 Process FM30 first. For each other model the field probe also reads FM30's archived perturbed Euler coordinates. At those common coordinates it evaluates both candidate fields. `shared_path` keeps the same-view and view-change contributions separate, while `field_steps` measures the candidate's own perturbed path. The 32 paired independent draws per state share Gaussian initializations across models, but do not reuse the conditioned branch key.
@@ -133,14 +137,45 @@ python -m ecsd.eval.privileged.stats --docs "$J" --label e1 "$J/e1.csv"
 python -m ecsd.eval.privileged.stats --docs "$J" --label e2 --branches "$J/e2.csv"
 ```
 
-The goal intervention has its own manifest. The nominal simulator is created from each scene's BDDL, using that task's unmodified recorded state. The original task predicate is evaluated as usual and checked against the all-item monitor on every step. A script can regenerate the inventory into the output directory by copying the fixed manifest there first.
+For the extended comparison, keep the two seeds in one pair of tables and the two disjoint draws under the first seed in another. Pooling one draw with twice as many random streams as the other would give those IDs extra weight.
+
+```bash
+core=(fm20_p fm20_c fm30_p fm30_c sd20_p sd20_c sd30_p sd30_c)
+for name in fm20 fm30 sd20 sd30
+do
+    evaluate_frozen 0 "$name" --views p c --workers 8 --graph --query-rgb --seed 20261216
+    evaluate_frozen 0 "$name" --views p c --workers 8 --graph --query-rgb --split reserve
+done
+python -m ecsd.eval.privileged.collect --root "$R" --docs "$J" --out "$R/e1.csv" --cameras "$R/cameras.csv" \
+    --arms fm10_p sd10_p fm20_p sd20_p fm30_p sd30_p fm10_c sd10_c fm20_c sd20_c fm30_c sd30_c \
+    released_p released_c fm30_text fm30_both fm30_early fm30_late fm20_text fm20_both
+python -m ecsd.eval.privileged.collect --root "$R" --docs "$J" --out "$R/e1_second.csv" \
+    --arms "${core[@]}" --seed 20261216
+python -m ecsd.eval.privileged.collect --root "$R" --docs "$J" --out "$R/e1_reserve.csv" \
+    --arms "${core[@]}" --split reserve --cameras "$R/cameras_reserve.csv"
+python -m ecsd.eval.privileged.stats --docs "$R" --label e1 "$R/e1.csv"
+python -m ecsd.eval.privileged.stats --docs "$R" --label e1_second "$R/e1_second.csv"
+python -m ecsd.eval.privileged.stats --docs "$R" --label e1_reserve "$R/e1_reserve.csv"
+python -m ecsd.eval.privileged.stats --docs "$R" --label repeat --repeats "$R/e1.csv" "$R/e1_second.csv"
+python -m ecsd.eval.privileged.stats --docs "$R" --label expanded "$R/e1.csv" "$R/e1_reserve.csv"
+python -m ecsd.eval.privileged.factors --docs "$R" --label e1 "$R/e1.csv"
+python -m ecsd.eval.privileged.factors --docs "$R" --label expanded "$R/e1.csv" "$R/e1_reserve.csv"
+```
+
+The goal intervention has its own manifest. The nominal simulator is created from each scene's BDDL, using that task's unmodified recorded state. The original task predicate is evaluated as usual and checked against the all-item monitor on every step.
 
 ```bash
 python -m ecsd.eval.privileged.objects --docs "$R" --root "$R" --plain ../LIBERO --plus "$PLUS"
 cmp "$R/objects.csv" "$J/objects.csv"
-for name in fm30 sd30 released
+for seed in 20261215 20261216
 do
-    evaluate_frozen 0 "$name" --phase object_matrix --workers 8 --graph
+    for name in fm30 sd30 released
+    do
+        for phase in object_matrix vacancy
+        do
+            evaluate_frozen 0 "$name" --phase "$phase" --seed "$seed" --workers 8 --graph
+        done
+    done
 done
 ```
 
@@ -154,9 +189,10 @@ cmp "$R/layout.csv" "$J/layout.csv"
 cmp "$R/language.csv" "$J/language.csv"
 cmp "$R/object_regions.csv" "$J/object_regions.csv"
 python -m ecsd.eval.privileged.movement --root "$R" --docs "$J" --models fm30 sd30 released \
-    --seeds 20261215 --out "$R"
-evaluate_frozen 0 fm30 --phase vacancy --workers 8 --graph
-python -m ecsd.eval.privileged.movement --root "$R" --docs "$J" --models fm30 --vacancy --out "$R"
+    --seeds 20261215 20261216 --out "$R"
+python -m ecsd.eval.privileged.movement --root "$R" --docs "$J" --models fm30 sd30 released \
+    --seeds 20261215 20261216 --out "$R" --vacancy
+python -m ecsd.eval.privileged.goal_stats --docs "$R"
 ```
 
 For the position exchanges, archived arm joints go into a separate MuJoCo kinematic model. A forward position call there recovers the end-effector site at replan boundaries. This offline model has no role in policy observations or replay. Project the difference in the two requested reaches on the original object axis as specified in [the protocol](protocol.md).
@@ -209,3 +245,26 @@ python -m ecsd.eval.privileged.collect --camera-only --docs "$J" --root "$R" \
     --out "$R/geometry.csv" --cameras "$R/geometry_poses.csv" --arms fm30_p fm30_c fm30_swing fm30_twist
 python -m ecsd.eval.privileged.stats --camera-only --docs "$R" --label geometry "$R/geometry.csv"
 ```
+
+## Clocks and support in demonstrations
+
+The archive contains different clocks. The first numeric comparison uses the seven arm joints and both gripper joints without interpolation. Every usable paired demo contributes all transitions except the unavailable last next state. For the pixel audit take the first file listed per task and require a unique HDF5 match by all seven action coordinates. Compare the JPEG-decoded nominal pair branch with the HDF5 recording and, separately, with the action-matched LeRobot video. Use area resizing to 128², remove the training video's 180° rotation, and report mean absolute pixel error at each offset. The offset convention is `cache[t+k] − recording[t]`. Both full-interior and high-motion subsets exclude two frames at each end.
+
+```bash
+python -m ecsd.eval.privileged.clocks --data "$DATASET" --out "$R"
+python -m ecsd.eval.privileged.transitions --data "$DATASET" --clock "$R/joint_clock.csv" \
+    --out "$R/transition_clock.csv"
+python -m ecsd.eval.privileged.occupancy --data "$DATASET" --root "$R" --docs "$J" \
+    --branches "$J/branches.csv" --out "$R"
+python -m ecsd.eval.privileged.occupancy --data "$DATASET" --root "$R" --docs "$J" \
+    --arm fm30_p --split primary --out "$R"
+python -m ecsd.eval.privileged.profiles --root "$R" --docs "$R" --split primary
+```
+
+For each of the 40 action sequences choose the interior time with the largest minimum Euclidean difference in the six arm controls to its two neighbors. Exclude gripper switches. Initialize three separate controllers identically at the designated state and compare one step with the previous, current or following command to the stored next arm configuration and velocity. The histories of the original demonstration controllers were not recorded. Treat these residuals as an offset check only. Full E2 replay uses the complete action history.
+
+For the distance comparison, verify joint names, order and vector sizes against each HDF5 model. Use the flattened states of the paired demonstrations. Independently recompute the grasp site in the same kinematic model for both demonstrations and policy trajectories. Compare the finger aperture and site position (`hand`), add positions of all object arguments of the in/on placement goals (`absolute`), or compare the aperture and the positions of these objects relative to the hand (`relative`). The last two are only defined for goals involving movable free bodies. For each metric minimize over all eligible demonstration frames the maximum of the scalar aperture error and the Euclidean errors of the selected 3D vectors. Each candidate frame supplies all coordinates simultaneously.
+
+Compute reference percentiles at every fifth demonstration frame, excluding the entire query demonstration from its own search. The actual policy states have one more reference episode available. The distance ignores orientation, velocities, obstacles, and non-placement conditions such as a microwave door. The nearest demonstration action is never treated as a label. Repeat the final two commands with `--split reserve` for the disjoint check. The published landmark tables retain the percentiles and the success outcomes. The server retains every measured distance. `matched_times.csv` uses the successful trajectory's two selected decision times for both histories and also gives the event-aligned contact check.
+
+In the four-condition tables the columns follow `00 10 01 11`. For example, with clean input now (A) and later (B), the order is `p one delayed c`. The interaction is `Y11 − Y01 − Y10 + Y00`. For checkpoint and input the order is `FM_p SD_p FM_c SD_c`. Whole-task resampling always preserves the four-way pairings. In the field tables, `mass` reports the fraction of the specified squared error accounted for by wins and losses, its dependence on a single state or task, and the signed difference when each task is omitted in turn. All these fractions are dimensionless and are conditional on E2 selection.

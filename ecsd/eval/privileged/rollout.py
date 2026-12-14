@@ -15,6 +15,7 @@ from ecsd.eval.privileged.observe import episode, state_keys
 from ecsd.eval.privileged.setup import digest
 
 TIMING = ("early", "late")
+FIRST_CHUNK = {"one": "c", "delayed": "p", "redraw_one": "redraw_c", "redraw_delayed": "redraw"}
 
 
 def unit_for(row: dict, branch: int | None) -> workqueue.Unit:
@@ -48,10 +49,14 @@ def prompt_for(prompt: str, row: dict, view: str) -> str:
 
 def intervention(view, j, branch, seed, uid, *, touched=False):
     """Select the observation and action stream independently at an absolute replan index."""
-    clean = view in {"c", "both", "redraw_c"} or (view == "one" and j == branch)
+    clean = view in {"c", "both", "redraw_c"}
+    if view in FIRST_CHUNK:
+        if branch is None or j < branch:
+            raise ValueError("Missing or invalid continuation point")
+        clean = (j == branch) == (FIRST_CHUNK[view] in {"c", "redraw_c"})
     if view in TIMING:
         clean = touched if view == "late" else not touched
-    draw = seed + int(view in {"redraw", "redraw_c"})
+    draw = seed + int(view.startswith("redraw"))
     return clean, seed_for(draw, uid, "action", j)
 
 
