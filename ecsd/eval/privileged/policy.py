@@ -95,6 +95,11 @@ class Frozen:
             for i in range(WIDTH)
         ]
         x = self(queries)
+        # pi0.5 with discrete_state_input=False carries the numerical state in the API,
+        # but neither embeds it in the prompt nor projects it into the suffix.
+        if not np.array_equal(x, self([(images, -state, text, key) for images, state, text, key in queries])):
+            raise RuntimeError("Unexpected proprioception input path in the pinned pi0.5 contract")
+        print("state-only substitution identical", len(queries), flush=True)
         if graph:
             from ecsd.eval.privileged.graph import Sampler
 

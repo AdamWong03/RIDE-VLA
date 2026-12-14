@@ -9,8 +9,10 @@ from pathlib import Path
 import numpy as np
 
 from ecsd.eval import cluster, libero_env, workqueue
+from ecsd.eval.privileged.geometry import AXIAL
 from ecsd.eval.privileged.manifest import TEXT_STUDIES, seed_for
 from ecsd.eval.privileged.observe import episode, state_keys
+from ecsd.eval.privileged.setup import digest
 
 
 def unit_for(row: dict, branch: int | None) -> workqueue.Unit:
@@ -28,6 +30,8 @@ def result_file(dest: Path, row: dict, branch: int | None) -> Path:
 
 def prompt_for(prompt: str, row: dict, view: str) -> str:
     """Only the additional 2x2 experiment drops the exact machine-generated suffix."""
+    if view == "retrieved":
+        return row["retrieved"]
     if row.get("track") in TEXT_STUDIES:
         return row["canonical"] if view in {"c", "redraw_c"} else prompt
     if view not in {"text", "both"}:
@@ -131,7 +135,8 @@ def run_one(
     measured = []
     contacts = []
     extra = {}
-    with episode(root, plus, row, meta, seed) as pair:
+    auxiliary = view if view in AXIAL else None
+    with episode(root, plus, row, meta, seed, extra_view=auxiliary) as pair:
         actor = pair.actor
         prompt = prompt_for(actor.prompt, row, view)
         fingers = finger_ids(actor.env)
@@ -152,7 +157,11 @@ def run_one(
                             raise RuntimeError(f"Prefix {key} diverged at {uid} j={j}")
                     extra.update(branch_p=p, branch_c=c)
             clean, key = intervention(view, j, branch, seed, uid)
-            norm, actions = query(sock, c if clean else p, info["robot"], prompt, key)
+            pixels = c if clean else p
+            if auxiliary:
+                pixels = pair.extra_pixels(p)
+                info["auxiliary"] = digest(pixels)
+            norm, actions = query(sock, pixels, info["robot"], prompt, key)
             info.update(normalized=norm, actions=actions, used_seed=key)
             records.append(info)
             if control and not np.array_equal(actions, original["actions"][j]):

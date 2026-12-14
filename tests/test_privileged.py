@@ -11,12 +11,15 @@ import numpy as np
 import pytest
 
 from ecsd.eval.privileged.branches import indices, select
+from ecsd.eval.privileged.geometry import camera_pose, split_rotation
+from ecsd.eval.privileged.goal_stats import condition, vacancy_table
 from ecsd.eval.privileged.manifest import SEED, describe, grouped_draw, read, seed_for, write_csv
 from ecsd.eval.privileged.movement import project
 from ecsd.eval.privileged.objects import PARK, classify, exchange, relocate_item, rows_for
 from ecsd.eval.privileged.observe import render_nominal
+from ecsd.eval.privileged.retrieval import digest, effective, jaccard, rank, routed
 from ecsd.eval.privileged.rollout import intervention, prompt_for, verify
-from ecsd.eval.privileged.signals import distribution, metrics, sign_gap
+from ecsd.eval.privileged.signals import compare_on_fm_path, distribution, metrics, sign_gap
 from ecsd.eval.privileged.stats import Clusters, e2, records
 from ecsd.eval.privileged.support import all_positions
 
@@ -198,6 +201,20 @@ def test_noise_coupling_can_change_every_sign_without_changing_the_marginal():
     assert draw["mean_shift_sq"] < 0
 
 
+def test_field_identity_and_view_components_only_use_fm_coordinates():
+    base = np.zeros((10, 10, 7))
+    common = {"path_p": base, "times": np.arange(10)}
+    fm = {**common, "vp": base, "vc_on_p": base + 1}
+    other = {**common, "vp_on_fm": base + 3, "vc_on_fm": base + 2, "vp": base + 1000}
+    first = compare_on_fm_path(fm, other)[0]
+    assert first["total_mse"] == 4
+    assert first["candidate_view_dot_total"] == -2
+    assert first["fm_view_dot_same_view"] == 3
+    assert first["fm_view_dot_candidate_view"] == -1
+    with pytest.raises(ValueError, match="Mismatched sampler"):
+        compare_on_fm_path(fm, dict(other, path_p=base + 1))
+
+
 def test_repeated_branches_do_not_inflate_task_or_episode_count(tmp_path):
     path = tmp_path / "e2.csv"
     rows = [
@@ -268,6 +285,21 @@ def test_only_a_non_target_distractor_changes_its_xy():
         rows_for(DOCS, relocate=0, swapped=True)
 
 
+def test_moving_the_competitor_changes_the_interpretation_of_its_identity():
+    base = {"phase": "objects", "default": "a", "requested": "b"}
+    assert condition({**base, "usual_occupant": "b"}) == "other_usual"
+    assert condition({**base, "usual_occupant": "a"}) == "elsewhere"
+    row = {"seed": "7", "scene": "s", "model": "m", "occupant": "a", "requested": "b"}
+    for label in ("original", "other", "clear"):
+        row.update({f"{label}_{event}": "a" for event in ("contact", "lift", "deposit")})
+    row["clear_deposit"] = "b"
+    counts, comparisons = vacancy_table([row])
+    clear = next(r for r in counts if r["case"] == "clear" and r["event"] == "contact")
+    assert clear["old_location"] is None
+    assert clear["relocated_usual_occupant"] == 1
+    assert next(r for r in comparisons if r["event"] == "deposit")["win"] == 1
+
+
 def test_contact_and_lift_do_not_credit_a_deposit():
     flags = np.array([[0, 0], [1, 0], [0, 3], [0, 3]])
     xyz = np.zeros((4, 2, 3))
@@ -308,3 +340,43 @@ def test_language_and_layout_manifests_are_separate_from_the_primary_draw():
     assert sum(r["population"] / r["sample"] for r in language) == 1537
     assert Counter(r["subtype"] for r in sets[2]) == {"layout_add": 208, "layout_level": 195}
     assert all(prompt_for("different", r, "c") == r["canonical"] for r in language)
+
+
+def test_closed_vocabulary_retrieval_uses_the_prompt_without_the_answer(tmp_path):
+    bank = {"open": ["pull", "unlatch"], "close": ["push"]}
+    guesses = rank(["push", "push", "unlatch", "unknown"], bank, jaccard)
+    assert len(guesses) == 3
+    predictions = {r["query_sha256"]: r for r in guesses}
+    assert predictions[digest("push")]["prediction"] == "close"
+    assert predictions[digest("unlatch")]["prediction"] == "open"
+    assert predictions[digest("unknown")]["margin"] == 0
+    assert rank(["unlatch", "unknown", "push"], bank, jaccard) == guesses
+    write_csv(tmp_path / "gte_text.csv", guesses)
+    rows = [{"uid": "1", "canonical": "open"}, {"uid": "2", "canonical": "close"}]
+    shared = {"prompt": "push"}
+    x, y = routed(tmp_path, rows, {"1": shared, "2": shared})
+    assert effective(x, "retrieved") == "retrieved"
+    assert effective(y, "retrieved") == "c"
+    assert prompt_for("push", x, "retrieved") == prompt_for("push", y, "retrieved") == "close"
+
+
+def test_optical_swing_and_twist_preserve_axis_and_recompose():
+    x, t = np.deg2rad([31.0, -42.0])
+    s = np.array([[1, 0, 0], [0, np.cos(x), -np.sin(x)], [0, np.sin(x), np.cos(x)]])
+    z = np.array([[np.cos(t), -np.sin(t), 0], [np.sin(t), np.cos(t), 0], [0, 0, 1]])
+    rotation = s @ z
+    a, b, angle, swing = split_rotation(rotation)
+    np.testing.assert_allclose([angle, swing], [-42, 31])
+    np.testing.assert_allclose(a, s, atol=1e-14)
+    np.testing.assert_allclose(b, z, atol=1e-14)
+    ref = {"xpos": [0, 0, 0], "xmat": s.ravel().tolist()}
+    current = {"xpos": [1, 2, 3], "xmat": (s @ rotation).ravel().tolist()}
+    for view, expected, position in (("swing", s @ s, current["xpos"]), ("twist", s @ z, ref["xpos"])):
+        pose = camera_pose(current, ref, view)
+        assert pose["xpos"] == position
+        np.testing.assert_allclose(pose["xmat"], expected.ravel(), atol=1e-14)
+    translated = dict(ref, xpos=current["xpos"])
+    assert camera_pose(translated, ref, "swing") == translated
+    assert camera_pose(translated, ref, "twist") == ref
+    with pytest.raises(ValueError, match="antipodal"):
+        split_rotation(np.diag([1, -1, -1]))

@@ -49,9 +49,15 @@ def requests(args, rows, branches):
             if path.exists():
                 with np.load(path) as f:
                     expected[view] = f["normalized"][0]
-            elif args.model in ("fm30", "released"):
+            elif args.model in ("fm30", "released", "sd30"):
                 raise FileNotFoundError(path)
-        yield uid, j, file, p, c, expected
+        anchor = None
+        if args.model != "fm30":
+            with np.load(path_for(args.root, args.split, args.seed, "fm30", uid, j)) as z:
+                if len(z["draw_p"]) != args.draws:
+                    raise ValueError("FM30 and comparison draw counts differ")
+                anchor = z["path_p"]
+        yield uid, j, file, p, c, expected, anchor
 
 
 def measure(model, observation, noise):
@@ -89,6 +95,14 @@ def batch(policy, items, args):
         "vc_on_p": cross.transpose(0, 1),
         "vc": own_c.transpose(0, 1),
     }
+    if args.model != "fm30":
+        # Teacher identity and changed observation can be separated only at common (x,t).
+        fm_path = torch.as_tensor(np.stack([r[6] for r in items], axis=1), device=eps.device)
+        if not torch.equal(fm_path[0], eps):
+            raise ValueError("Different initial noise on FM30 path")
+        for name, velocity in (("vp_on_fm", vp), ("vc_on_fm", vc)):
+            output = torch.stack([velocity(x, t) for x, t in zip(fm_path, times, strict=True)])
+            arrays[name] = output.transpose(0, 1)
     # The independent draws never use the action key on which this state/outcome was selected.
     draws = {"p": [], "c": []}
     for k in range(args.draws):
@@ -102,7 +116,7 @@ def batch(policy, items, args):
         arrays["draw_" + key] = torch.stack(values, dim=1)
     data = {k: x[:n].cpu().numpy() for k, x in arrays.items()}
     time_grid = times.cpu().numpy()
-    for i, (_, _, file, _, _, expected) in enumerate(items[:n]):
+    for i, (_, _, file, _, _, expected, _) in enumerate(items[:n]):
         payload = {k: x[i] for k, x in data.items()}
         payload["times"] = time_grid
         for view in ("p", "c"):

@@ -81,6 +81,37 @@ def metrics(z):
     return curve, summary
 
 
+def compare_on_fm_path(fm, other):
+    """Project the candidate clean field's change onto its view and same-input components."""
+    if not np.array_equal(fm["times"], other["times"]) or not np.array_equal(fm["path_p"][0], other["path_p"][0]):
+        raise ValueError("Mismatched sampler grid or initial noise")
+    f = fm["vp"].astype(float)
+    fclean = fm["vc_on_p"].astype(float)
+    p = other["vp_on_fm"].astype(float)
+    c = other["vc_on_fm"].astype(float)
+    out = []
+    for name, (h, d) in GROUPS.items():
+        # All four velocities see exactly FM30's perturbed Euler coordinates.
+        where = (slice(None), h, d)
+        identity = (p - f)[where]
+        view = (c - p)[where]
+        total = (c - f)[where]
+        fm_view = (fclean - f)[where]
+        out.append(
+            {
+                "part": name,
+                "total_mse": np.mean(total**2),
+                "same_view_mse": np.mean(identity**2),
+                "candidate_view_mse": np.mean(view**2),
+                "candidate_view_dot_total": np.mean(view * total),
+                "fm_view_mse": np.mean(fm_view**2),
+                "fm_view_dot_same_view": np.mean(fm_view * identity),
+                "fm_view_dot_candidate_view": np.mean(fm_view * view),
+            }
+        )
+    return out
+
+
 def main():
     from ecsd.eval.privileged.fields import path_for
 
@@ -92,12 +123,19 @@ def main():
     args = parser.parse_args()
     curves = []
     rows = []
+    shared = []
     for r in load_csv(args.results):
         uid, j = r["uid"], int(r["branch"])
+        with np.load(path_for(args.root, r["split"], int(r["seed"]), "fm30", uid, j)) as data:
+            anchor = dict(data)
         for model in args.models:
             file = path_for(args.root, r["split"], int(r["seed"]), model, uid, j)
-            with np.load(file) as data:
-                curve, summary = metrics(dict(data))
+            if model == "fm30":
+                probe = anchor
+            else:
+                with np.load(file) as data:
+                    probe = dict(data)
+            curve, summary = metrics(probe)
             keys = {
                 "uid": uid,
                 "branch": j,
@@ -108,7 +146,11 @@ def main():
             }
             curves.extend({**keys, **c} for c in curve)
             rows.extend({**keys, **s} for s in summary)
-    for name, table in (("field_steps", curves), ("signals", rows)):
+            if model != "fm30":
+                shared.extend({**keys, **s} for s in compare_on_fm_path(anchor, probe))
+    for name, table in (("field_steps", curves), ("signals", rows), ("shared_path", shared)):
+        if not table:
+            continue
         cols = dict.fromkeys(k for r in table for k in r)
         compact = [
             {k: format(r[k], ".9g") if isinstance(r.get(k), float | np.floating) else r.get(k) for k in cols}

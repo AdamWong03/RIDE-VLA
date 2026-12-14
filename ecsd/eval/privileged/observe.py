@@ -14,6 +14,7 @@ from pathlib import Path
 import numpy as np
 
 from ecsd.eval import actors, libero_env
+from ecsd.eval.privileged.geometry import camera_pose
 from ecsd.eval.privileged.manifest import TEXT_STUDIES, seed_for
 from ecsd.eval.privileged.sensors import sensor
 from ecsd.eval.privileged.setup import camera, digest, open_scene
@@ -71,7 +72,7 @@ def render_nominal(env, reference: dict, render) -> np.ndarray:
 
 
 @contextlib.contextmanager
-def capture(env, reference: dict, camera_track: bool):
+def capture(env, reference: dict, camera_track: bool, *, extra_view=None):
     """Observe at the native camera's substep. The cached RGB predates the end of env.step."""
     saved = {}
     step = env.step
@@ -95,6 +96,9 @@ def capture(env, reference: dict, camera_track: bool):
                 before = state_keys(env)
                 native = camera(env)
                 saved["clean"] = render_nominal(env, reference, lambda: original(cache.copy()))
+                if extra_view:
+                    pose = camera_pose(native, reference, extra_view)
+                    saved["extra"] = render_nominal(env, pose, lambda: original(cache.copy()))
                 if (
                     state_keys(env) != before
                     or camera(env) != native
@@ -117,7 +121,7 @@ def capture(env, reference: dict, camera_track: bool):
 
 
 @contextlib.contextmanager
-def episode(root: Path, plus: Path, row: dict, metadata: dict, seed: int):
+def episode(root: Path, plus: Path, row: dict, metadata: dict, seed: int, *, extra_view=None):
     suite = row["suite"]
     env_seed = seed_for(seed, row["uid"], "env")
     t = metadata[row["uid"]]
@@ -132,7 +136,7 @@ def episode(root: Path, plus: Path, row: dict, metadata: dict, seed: int):
         # apply the identical transform only when queried, with its own per-replan seed.
         env.noise = 0
         actor = actors.Actor(env, t["prompt"], libero_env.max_steps_for(suite), np.array(t["state"]), env_seed)
-        with capture(env, ref, row["track"] == "camera") as saved:
+        with capture(env, ref, row["track"] == "camera", extra_view=extra_view) as saved:
             with contextlib.redirect_stdout(io.StringIO()):
                 actor.start()
             native = camera(env)
@@ -155,6 +159,14 @@ class Pair:
         self.native = native
         self.ref = ref
         self.saved = saved
+
+    def extra_pixels(self, normal):
+        """Only the extra camera interventions enter this path."""
+        obs = dict(self.actor.observation, agentview_image=self.saved["extra"])
+        result = libero_env.policy_images(obs)
+        if self.saved["step"] != self.actor.steps or not np.array_equal(result[1], normal[1]):
+            raise RuntimeError("Camera intervention changed the wrist or timestamp")
+        return result
 
     def views(self) -> tuple[np.ndarray, np.ndarray, dict]:
         """Return normal and intervened inputs with evidence of isolation, before any new action."""

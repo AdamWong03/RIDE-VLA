@@ -10,7 +10,9 @@ from pathlib import Path
 import numpy as np
 
 from ecsd.eval.privileged.audit import validate
+from ecsd.eval.privileged.geometry import AXIAL, split_rotation
 from ecsd.eval.privileged.manifest import SEED, TEXT_STUDIES, read, registry_files, seed_for, write_csv
+from ecsd.eval.privileged.retrieval import effective, routed
 from ecsd.eval.privileged.rollout import prompt_for, raw_file, result_file
 from ecsd.eval.privileged.run import directory
 from ecsd.eval.privileged.stats import load_csv, rounded
@@ -79,11 +81,17 @@ def events(row, arm, out, z, base):
 
 
 def pose(row, cam, ref):
+    r0 = np.asarray(ref["xmat"]).reshape(3, 3)
+    r1 = np.asarray(cam["xmat"]).reshape(3, 3)
+    _, _, twist, swing = split_rotation(r0.T @ r1)
     return {
         "uid": row["uid"],
         "view": row["view"],
         "resolution": cam["resolution"],
         "fovy": cam["fovy"],
+        "translation_m": np.linalg.norm(np.subtract(cam["xpos"], ref["xpos"])),
+        "twist_deg": twist,
+        "swing_deg": swing,
         **{
             f"{label}_{key}_{i}": v
             for label, src in (("native", cam), ("nominal", ref))
@@ -97,16 +105,23 @@ def collect(args):
     manifest_name, registry = registry_files(args.study)
     manifest = read(args.docs / manifest_name)
     chosen = {r["uid"]: r for r in manifest if r["split"] == args.split}
+    if args.camera_only:
+        chosen = {uid: r for uid, r in chosen.items() if r["track"] == "camera"}
     meta = json.loads((args.root / registry).read_text())
     tasks = load_csv(args.branches) if args.branches else [{"uid": uid} for uid in chosen]
     phase = "e2" if args.branches else args.study
     arms = args.arms
     if len(arms) != len(set(arms)):
         raise ValueError("Duplicated arms")
+    if any(arm.endswith("_retrieved") for arm in arms):
+        if phase != "language":
+            raise ValueError("Retrieved prompt is only defined on language episodes")
+        chosen = {r["uid"]: r for r in routed(args.root, chosen.values(), meta)}
     samples = []
     logs = []
     cameras = []
     checked = Counter()
+    reused = 0
     for t in tasks:
         uid = t["uid"]
         row = chosen[uid]
@@ -119,7 +134,11 @@ def collect(args):
         if args.branches and bool(base["success"]) != bool(int(t["original_success"])):
             raise ValueError("Mismatched selection")
         for arm in arms:
-            model, view = arm.split("_", 1)
+            model, requested = arm.split("_", 1)
+            view = effective(row, requested)
+            if requested == "retrieved":
+                result[arm + "_reused"] = int(view != requested)
+                reused += result[arm + "_reused"]
             dest = directory(args.root, phase, args.split, args.seed, model, view)
             out = json.loads(result_file(dest, row, branch).read_text())
             if (
@@ -129,7 +148,7 @@ def collect(args):
                 or out["model"] != model
                 or out["view"] != view
                 or out["env_seed"] != seed_for(args.seed, uid, "env")
-                or out["prompt"] != prompt_for(meta[uid]["prompt"], row, view)
+                or out["prompt"] != prompt_for(meta[uid]["prompt"], row, requested)
             ):
                 raise ValueError(("Wrong source", arm, uid))
             if ref is None:
@@ -143,6 +162,19 @@ def collect(args):
             with np.load(raw_file(dest, row, branch)) as f:
                 trace = dict(f)
             validate(row, out, trace)
+            if view in AXIAL:
+                if len(trace["auxiliary"]) != out["replans"]:
+                    raise ValueError("Missing camera intervention")
+                if abs(cameras[-1]["twist_deg"]) < 1e-10:
+                    source_view, key = ("p", "perturbed") if view == "swing" else ("c", "clean")
+                    original = directory(args.root, phase, args.split, args.seed, model, source_view)
+                    if not np.array_equal(trace["auxiliary"], trace[key]):
+                        raise ValueError("Axial null control changed pixels")
+                    with np.load(raw_file(original, row, None)) as f:
+                        for field in ("actions", "measured", "terminal", "end_state", "success"):
+                            if not np.array_equal(trace[field], f[field]):
+                                raise ValueError(f"Axial null control changed trajectory {uid}")
+                    checked["axial_nulls"] += 1
             for k in ("physics", "controller", "rng", "perturbed", "clean", "action_seed"):
                 if trace[k][0] != out["start_" + k] or trace[k][0] != base[k][branch or 0]:
                     raise ValueError(("Unmatched branch", uid, branch, arm, k))
@@ -187,7 +219,7 @@ def collect(args):
         write_csv(args.out.with_name(args.out.stem + "_events.csv"), rounded(logs))
     elif args.cameras:
         write_csv(args.cameras, cameras)
-    print(dict(checked))
+    print(dict(checked), "reused", reused)
 
 
 def main():
@@ -201,6 +233,7 @@ def main():
     parser.add_argument("--branches", type=Path)
     parser.add_argument("--study", default="e1", choices=("e1", *TEXT_STUDIES))
     parser.add_argument("--cameras", type=Path)
+    parser.add_argument("--camera-only", action="store_true")
     collect(parser.parse_args())
 
 

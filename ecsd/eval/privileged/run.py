@@ -12,11 +12,12 @@ import time
 from pathlib import Path
 
 from ecsd.eval import cluster, workqueue
+from ecsd.eval.privileged.geometry import AXIAL
 from ecsd.eval.privileged.manifest import SEED, TEXT_STUDIES, read, registry_files
 from ecsd.eval.privileged.weights import MODELS
 
 PILOT = (0, 3, 6, 9)
-VIEWS = ("p", "c", "one", "redraw", "redraw_c", "text", "both")
+VIEWS = ("p", "c", "one", "redraw", "redraw_c", "text", "both", "retrieved", *AXIAL)
 OBJECT_PHASES = ("objects", "swap", "object_matrix", "vacancy")
 
 
@@ -60,10 +61,22 @@ def jobs(args):
             selected.reverse()
     if not selected:
         raise ValueError("Empty experiment")
+    if "retrieved" in args.views:
+        from ecsd.eval.privileged.retrieval import effective, routed
+
+        catalog = json.loads((args.root / "language_catalog.json").read_text())
+        resolved = routed(args.root, [r for r, _ in selected], catalog)
+        return [
+            (directory(args.root, args.phase, args.split, args.seed, args.model, v), row, None, v)
+            for requested in args.views
+            for row in resolved
+            if (v := effective(row, requested)) == requested or v not in args.views
+        ]
     return [
         (directory(args.root, args.phase, args.split, args.seed, args.model, v), row, j, v)
         for v in args.views
         for row, j in selected
+        if v not in AXIAL or row["track"] == "camera"
     ]
 
 
@@ -134,7 +147,11 @@ def main():
     args = parser.parse_args()
     if args.phase in OBJECT_PHASES and (args.views != ["p"] or args.split != "primary"):
         parser.error("The object experiment uses its own fixed nominal scenes")
-    if args.phase in TEXT_STUDIES and set(args.views) - {"p", "c", "redraw", "redraw_c"}:
+    if "retrieved" in args.views and args.phase != "language":
+        parser.error("The text-only lookup applies to language cases")
+    if set(args.views).intersection(AXIAL) and args.phase != "e1":
+        parser.error("The geometry experiment uses the original camera episodes")
+    if args.phase in TEXT_STUDIES and set(args.views) - {"p", "c", "redraw", "redraw_c", "retrieved"}:
         parser.error("Language interventions only change the text")
     if args.phase != "e2" and "one" in args.views:
         parser.error("one needs a branch")

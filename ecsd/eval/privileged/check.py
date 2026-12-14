@@ -15,6 +15,31 @@ from ecsd.eval.privileged.observe import episode
 from ecsd.eval.privileged.setup import digest
 
 
+def geometry(root, plus, manifest, meta):
+    """Check isolation and boundary cases of the optical-axis intervention against E1."""
+    from ecsd.eval.privileged.geometry import AXIAL
+    from ecsd.eval.privileged.rollout import raw_file, verify
+    from ecsd.eval.privileged.run import directory
+
+    source = directory(root, "e1", "primary", SEED, "fm30", "p")
+    for subtype in ("orbit_2d", "orbit_z", "rotation", "distance"):
+        row = next(r for r in manifest if r["subtype"] == subtype and r["split"] == "primary")
+        with np.load(raw_file(source, row, None)) as data:
+            base = dict(data)
+        for intervention in AXIAL:
+            with episode(root, plus, row, meta, SEED, extra_view=intervention) as pair:
+                for j in range(2):
+                    if j:
+                        pair.actor.advance(base["actions"][0], 5)
+                    p, c, info = pair.views()
+                    verify(info, base, j, row["uid"])
+                    changed = pair.extra_pixels(p)
+                    reference = p if intervention == "swing" else c
+                    if np.array_equal(changed, reference) != (subtype == "distance"):
+                        raise RuntimeError("Unexpected match in axial test")
+                print("axial", row["uid"], subtype, intervention, "two queries verified", flush=True)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--manifest", type=Path, required=True)
@@ -22,10 +47,14 @@ def main() -> None:
     parser.add_argument("--plus", type=Path, default=os.environ.get("PLUS"))
     parser.add_argument("--rank", type=int, default=0)
     parser.add_argument("--parts", type=int, default=1)
+    parser.add_argument("--geometry", action="store_true")
     args = parser.parse_args()
     root = args.root
     meta = json.loads((root / "catalog.json").read_text())
     manifest = read(args.manifest)
+    if args.geometry:
+        geometry(root, args.plus.resolve(), manifest, meta)
+        return
     uids = {json.loads(p.read_text())["uid"] for p in (root / "calibration").glob("*/*.json")}
     if len(uids) != 40:
         raise ValueError("Missing camera calibrations")

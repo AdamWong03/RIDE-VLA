@@ -135,8 +135,14 @@ def comparisons(arms):
         ("fm30_text", "fm30_both"),
         ("fm30_p", "fm30_both"),
         ("fm30_p", "fm30_redraw"),
+        ("fm30_p", "fm30_retrieved"),
+        ("fm30_retrieved", "fm30_c"),
         ("fm30_redraw", "fm30_redraw_c"),
         ("fm30_c", "fm30_redraw_c"),
+        ("fm30_p", "fm30_swing"),
+        ("fm30_p", "fm30_twist"),
+        ("fm30_twist", "fm30_c"),
+        ("fm30_swing", "fm30_c"),
     ):
         if left in arms and right in arms:
             yield left, right
@@ -257,13 +263,17 @@ def main():
     parser.add_argument("--docs", type=Path, required=True)
     parser.add_argument("--label", default="e1")
     parser.add_argument("--branches", action="store_true")
+    parser.add_argument("--camera-only", action="store_true")
     parser.add_argument("--study", default="e1", choices=("e1", *TEXT_STUDIES))
     parser.add_argument("outcomes", nargs="+", type=Path)
     args = parser.parse_args()
     if args.branches:
         rates, paired = e2(args.outcomes)
     else:
-        rows, arms = records(read(args.docs / registry_files(args.study)[0]), args.outcomes)
+        manifest = read(args.docs / registry_files(args.study)[0])
+        if args.camera_only:
+            manifest = [r for r in manifest if r["track"] == "camera"]
+        rows, arms = records(manifest, args.outcomes)
         rates, paired = e1(rows, arms)
     write_csv(args.docs / f"{args.label}_rates.csv", rates)
     write_csv(args.docs / f"{args.label}_paired.csv", paired)

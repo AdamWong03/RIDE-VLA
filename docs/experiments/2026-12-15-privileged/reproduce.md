@@ -87,7 +87,7 @@ The E1 `p` and `c` conditions preserve benchmark text. Only the optional `text` 
 
 ```bash
 python -m ecsd.eval.privileged.branches --root "$R" --docs "$J" --out "$R/branches.csv"
-for name in fm30 released
+for name in fm30 released sd30
 do
     views=(p c)
     if [[ "$name" == fm30 ]]
@@ -108,14 +108,16 @@ Use `collect` on the server to verify every recorded trace and export a complete
 python -m ecsd.eval.privileged.collect --root "$R" --docs "$J" --out "$R/primary.csv" \
     --cameras "$R/cameras.csv" --arms fm10_p sd10_p fm20_p sd20_p fm30_p sd30_p fm20_c fm30_c
 python -m ecsd.eval.privileged.collect --root "$R" --docs "$J" --out "$R/e2.csv" \
-    --branches "$R/branches.csv" --arms fm30_p fm30_c fm30_one fm30_redraw fm30_redraw_c released_p released_c
-for name in fm30 released
+    --branches "$R/branches.csv" --arms fm30_p fm30_c fm30_one fm30_redraw fm30_redraw_c released_p released_c sd30_p sd30_c
+for name in fm30 released sd30
 do
     CUDA_VISIBLE_DEVICES=0 python -m ecsd.eval.privileged.fields --root "$R" --docs "$J" \
         --model "$name" --branches "$R/branches.csv" --draws 32
 done
-python -m ecsd.eval.privileged.signals --root "$R" --results "$R/e2.csv" --models fm30 released
+python -m ecsd.eval.privileged.signals --root "$R" --results "$R/e2.csv" --models fm30 released sd30
 ```
+
+Process FM30 first. For each other model the field probe also reads FM30's archived perturbed Euler coordinates. At those common coordinates it evaluates both candidate fields. `shared_path` keeps the same-view and view-change contributions separate, while `field_steps` measures the candidate's own perturbed path. The 32 paired independent draws per state share Gaussian initializations across models, but do not reuse the conditioned branch key.
 
 The `stats` command works with exported outcomes and NumPy alone. It accepts multiple E1 blocks, checks for missing IDs or duplicate evaluations, and uses the intersection of arms. E1 weights every row by the number of population IDs divided by the number of observations in its suite × task × track cell. Each of 20,000 bootstrap resamples redraws tasks within suite and keeps their variants and repeats together. E2 uses unweighted, pooled task clusters on the selected outcomes separately. A missing conditioning denominator is left blank. Conditional intervals omit resamples with zero denominator. Few discordant tasks can make these intervals unstable or degenerate.
 
@@ -154,16 +156,43 @@ For the position exchanges, archived arm joints go into a separate MuJoCo kinema
 
 For the extra language and layout results, use `--phase language` and `--phase layout` in the runner. These two phases keep the scene unchanged. In `p` use the official prompt. In `c` use the canonical prompt, an intervention on task text. The ID table, camera calibration, original state and benchmark success rule still determine the environment.
 
+The closed-vocabulary comparison uses the 40 canonical strings and 155 rewrites in `data/paraphrases_libero_v1.json` (SHA-256 `38c428e5d6ad575c861ee2557973f99d8dbc6eee8e6d9bcba2ea8755297bd917`). Retrieval takes deduplicated, sorted strings and records the SHA-256 of the prompt. Only after fixing the predictions does `score` join the labels. The FM30 text-only probe uses OpenPI tokenization, a bidirectional language prefix with no cameras, and the mean final hidden representation. The external GTE probe uses a single query instruction (in `retrieval.py`), unprefixed documents, bidirectional attention and last-token pooling. Load local weights in bfloat16 with the built-in Transformers Qwen2 model and an explicit padding mask. The language model head is unused. No checkpoint code or online API is needed. The retrieved condition executes the canonical rollout once if the prompt matches exactly and separately simulates all other predictions. The outcome table marks such reuse.
+
 ```bash
+export GTE=/nfs/ofs-llm-ssd/models/embedding/Alibaba-NLP/gte-Qwen1.5-7B-instruct
+for probe in jaccard fm30 gte score
+do
+    CUDA_VISIBLE_DEVICES=1 python -m ecsd.eval.privileged.retrieval --root "$R" --docs "$R" \
+        --method "$probe" --gte "$GTE"
+done
+cmp "$J/gte.json" "$R/gte.json"
+cmp "$J/retrieval.csv" "$R/retrieval.csv"
 for name in fm30 sd30
 do
     evaluate_frozen 0 "$name" --phase language --views p c --workers 8 --graph
     evaluate_frozen 1 "$name" --phase layout --views p --workers 8 --graph
 done
+evaluate_frozen 0 fm30 --phase language --views retrieved --workers 8 --graph
 python -m ecsd.eval.privileged.collect --study language --docs "$J" --root "$R" \
-    --out "$R/language_outcomes.csv" --arms fm30_p fm30_c sd30_p sd30_c
+    --out "$R/language_outcomes.csv" --arms fm30_p fm30_c sd30_p sd30_c fm30_retrieved
 python -m ecsd.eval.privileged.collect --study layout --docs "$J" --root "$R" \
     --out "$R/layout_outcomes.csv" --arms fm30_p sd30_p
 python -m ecsd.eval.privileged.stats --study language --docs "$R" --label language "$R/language_outcomes.csv"
 python -m ecsd.eval.privileged.stats --study layout --docs "$R" --label layout "$R/layout_outcomes.csv"
+```
+
+GTE uses a terminal EOS token, as specified in its local tokenizer configuration. The generic Qwen tokenizer alone did not add this token in our environment. An initial text probe missing EOS was discarded before any language policy rollout. The corrected loader terminates the sequence explicitly and checks the four numerical scores in the checkpoint's README. The measured scores were `[[69.944, 8.316], [14.702, 77.694]]` against `[[70.007, 8.185], [14.624, 77.714]]`. The reference arguments are parsed from string literals, with no execution of checkpoint code.
+
+## Camera support and relative orientation
+
+The camera audit reads scalar specifications and lengths from every file in the paired manifests. It includes camera changes within compound perturbations. Only the percentiles are weighted by the number of frames in each variant. These are offline metadata, which exclude the separate online appearance transforms. Run the camera check after the primary FM30 `p` episodes. It verifies both images and the physical history at reset and after an executed chunk, then checks the distance-only null intervention.
+
+```bash
+python -m ecsd.eval.privileged.geometry --data "$DATASET" --out "$R/camera_support.csv"
+cmp "$J/camera_support.csv" "$R/camera_support.csv"
+python -m ecsd.eval.privileged.check --root "$R" --manifest "$J/manifest.csv" --geometry
+evaluate_frozen 0 fm30 --views swing twist --workers 8 --graph
+python -m ecsd.eval.privileged.collect --camera-only --docs "$J" --root "$R" \
+    --out "$R/geometry.csv" --cameras "$R/geometry_poses.csv" --arms fm30_p fm30_c fm30_swing fm30_twist
+python -m ecsd.eval.privileged.stats --camera-only --docs "$R" --label geometry "$R/geometry.csv"
 ```
