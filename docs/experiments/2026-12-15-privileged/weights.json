@@ -1,0 +1,86 @@
+{
+  "fm10": {
+    "bytes": 8286945048,
+    "input_contract": {
+      "action_horizon": 10,
+      "discrete_state": false,
+      "max_token_len": 200
+    },
+    "mtime_ns": 1797184227934410327,
+    "objective": "fm_only",
+    "sha256": "494866b784cecb905b9a87b9fecd1e33132d4c2bde5d5c5da651b33b87eebd4c",
+    "stats_sha256": "b3a44bb2810436fb62917decaea58bd4d9110255df527dea21e8fd40c960bd84"
+  },
+  "fm20": {
+    "bytes": 8286945048,
+    "input_contract": {
+      "action_horizon": 10,
+      "discrete_state": false,
+      "max_token_len": 200
+    },
+    "mtime_ns": 1797212391475774427,
+    "objective": "fm_only",
+    "sha256": "1eec04df49daf650d4d0e53bcaeca854110bad764b59a2a9d0a7db073aae157d",
+    "stats_sha256": "b3a44bb2810436fb62917decaea58bd4d9110255df527dea21e8fd40c960bd84"
+  },
+  "fm30": {
+    "bytes": 8286945048,
+    "input_contract": {
+      "action_horizon": 10,
+      "discrete_state": false,
+      "max_token_len": 200
+    },
+    "mtime_ns": 1797240375286376523,
+    "objective": "fm_only",
+    "sha256": "c8050edbfe0bfd0b66910e9ea63ca652c150165df44c04fb6ee086f9375e1dec",
+    "stats_sha256": "b3a44bb2810436fb62917decaea58bd4d9110255df527dea21e8fd40c960bd84"
+  },
+  "released": {
+    "bytes": 7233650408,
+    "input_contract": {
+      "action_horizon": 10,
+      "discrete_state": false,
+      "max_token_len": 200
+    },
+    "mtime_ns": 1795765422758520556,
+    "objective": "openpi's converter output for pi05_libero_gs",
+    "sha256": "e4874541daa48376a82da0cf3c4176c12f129127ea95cb59b892ef4dac78bbca",
+    "stats_sha256": "b3a44bb2810436fb62917decaea58bd4d9110255df527dea21e8fd40c960bd84"
+  },
+  "sd10": {
+    "bytes": 8286945048,
+    "input_contract": {
+      "action_horizon": 10,
+      "discrete_state": false,
+      "max_token_len": 200
+    },
+    "mtime_ns": 1796947307958200861,
+    "objective": "aefd",
+    "sha256": "0e232cf2386d88dd67637e1d68d88a9f3265aa94bc087436bddd0e9f6b491db9",
+    "stats_sha256": "b3a44bb2810436fb62917decaea58bd4d9110255df527dea21e8fd40c960bd84"
+  },
+  "sd20": {
+    "bytes": 8286945048,
+    "input_contract": {
+      "action_horizon": 10,
+      "discrete_state": false,
+      "max_token_len": 200
+    },
+    "mtime_ns": 1796983614533287267,
+    "objective": "aefd",
+    "sha256": "d0fc5794296941be085e948473c9d1a919ffbda8e15481a72d2cf4f0d747a84a",
+    "stats_sha256": "b3a44bb2810436fb62917decaea58bd4d9110255df527dea21e8fd40c960bd84"
+  },
+  "sd30": {
+    "bytes": 8286945048,
+    "input_contract": {
+      "action_horizon": 10,
+      "discrete_state": false,
+      "max_token_len": 200
+    },
+    "mtime_ns": 1797019736453071426,
+    "objective": "aefd",
+    "sha256": "7bde0d3da452ae099d9d7fc081ff9cd871b0fb2812051366da2c25590b2280f3",
+    "stats_sha256": "b3a44bb2810436fb62917decaea58bd4d9110255df527dea21e8fd40c960bd84"
+  }
+}

@@ -1,0 +1,206 @@
+"""Verify all input pairs and traces, then export compact episode and control-event tables."""
+
+from __future__ import annotations
+
+import argparse
+import json
+from collections import Counter
+from pathlib import Path
+
+import numpy as np
+
+from ecsd.eval.privileged.audit import validate
+from ecsd.eval.privileged.manifest import SEED, read, seed_for, write_csv
+from ecsd.eval.privileged.rollout import prompt_for, raw_file, result_file
+from ecsd.eval.privileged.run import directory
+from ecsd.eval.privileged.stats import load_csv, rounded
+
+MATCH = (
+    "uid",
+    "task",
+    "track",
+    "suite",
+    "seed",
+    "branch",
+    "env_seed",
+    "budget",
+    "camera",
+    "start_physics",
+    "start_controller",
+    "start_rng",
+    "start_clean",
+    "start_perturbed",
+    "start_action_seed",
+)
+
+
+def first(mask):
+    positions = np.flatnonzero(mask)
+    return int(positions[0]) if len(positions) else None
+
+
+def events(row, arm, out, z, base):
+    j = out["branch"] or 0
+    start = 5 * j
+    steps = out["steps"] - start
+    executed = z["actions"][:, :5].reshape(-1, 7)[:steps]
+    closed = executed[:, 6] > 0
+    contact = z["contacts"][start:]
+    robot = z["measured"][start:]
+    previous = bool(base["actions"][j - 1, 4, 6] > 0) if j else False
+    switches = closed != np.r_[previous, closed[:-1]]
+    delta = executed[:5] - base["actions"][j, : len(executed[:5])]
+    different_grip = (executed[:5, 6] > 0) != (base["actions"][j, : len(executed[:5]), 6] > 0)
+    distance = float(np.linalg.norm(np.diff(robot[:, :3], axis=0), axis=-1).sum())
+    return {
+        "uid": row["uid"],
+        "branch": out["branch"],
+        "arm": arm,
+        "track": row["track"],
+        "success": int(out["success"]),
+        "steps_remaining_used": steps,
+        "time_to_success_s": steps * 0.05 if out["success"] else None,
+        "start_in_contact": int(contact[0]),
+        "contact_before": int(z["contacts"][:start].any()),
+        "start_closed_cmd": int(previous),
+        "start_aperture": float(abs(robot[0, 6] - robot[0, 7])),
+        "first_close": first(closed & switches),
+        "first_open": first(~closed & switches),
+        "grip_switches": int(switches.sum()),
+        "first_contact": first(contact != 0),
+        "first_bilateral": first(contact == 3),
+        "in_contact_steps": int(np.count_nonzero(contact[1:])),
+        "bilateral_steps": int((contact[1:] == 3).sum()),
+        "eef_path_m": distance,
+        "first_motion_divergence": first(np.any(delta[:, :6] != 0, axis=-1)),
+        "first_motion_rms": float(np.sqrt(np.mean(delta[:, :6] ** 2))),
+        "first_grip_divergence": first(different_grip),
+    }
+
+
+def pose(row, cam, ref):
+    return {
+        "uid": row["uid"],
+        "view": row["view"],
+        "resolution": cam["resolution"],
+        "fovy": cam["fovy"],
+        **{
+            f"{label}_{key}_{i}": v
+            for label, src in (("native", cam), ("nominal", ref))
+            for key in ("xpos", "quat")
+            for i, v in enumerate(src[key])
+        },
+    }
+
+
+def collect(args):
+    manifest = read(args.docs / "manifest.csv")
+    chosen = {r["uid"]: r for r in manifest if r["split"] == args.split}
+    meta = json.loads((args.root / "catalog.json").read_text())
+    tasks = load_csv(args.branches) if args.branches else [{"uid": uid} for uid in chosen]
+    phase = "e2" if args.branches else "e1"
+    arms = args.arms
+    if len(arms) != len(set(arms)):
+        raise ValueError("Duplicated arms")
+    samples = []
+    logs = []
+    cameras = []
+    checked = Counter()
+    for t in tasks:
+        uid = t["uid"]
+        row = chosen[uid]
+        branch = int(t["branch"]) if args.branches else None
+        result = {"split": args.split, "seed": args.seed, **t}
+        ref = None
+        home = directory(args.root, "e1", args.split, args.seed, "fm30", "p")
+        with np.load(raw_file(home, row, None)) as data:
+            base = dict(data)
+        if args.branches and bool(base["success"]) != bool(int(t["original_success"])):
+            raise ValueError("Mismatched selection")
+        for arm in arms:
+            model, view = arm.split("_", 1)
+            dest = directory(args.root, phase, args.split, args.seed, model, view)
+            out = json.loads(result_file(dest, row, branch).read_text())
+            if (
+                out["uid"] != uid
+                or out["seed"] != args.seed
+                or out["branch"] != branch
+                or out["model"] != model
+                or out["view"] != view
+                or out["env_seed"] != seed_for(args.seed, uid, "env")
+                or out["prompt"] != prompt_for(meta[uid]["prompt"], row, view)
+            ):
+                raise ValueError(("Wrong source", arm, uid))
+            if ref is None:
+                ref = out
+                if phase == "e1":
+                    path = args.root / "calibration" / row["suite"] / (row["task"] + ".json")
+                    cameras.append(pose(row, out["camera"], json.loads(path.read_text())))
+            mismatch = [k for k in MATCH if out[k] != ref[k]]
+            if mismatch:
+                raise ValueError(("Input mismatch", uid, branch, arm, mismatch))
+            with np.load(raw_file(dest, row, branch)) as f:
+                trace = dict(f)
+            validate(row, out, trace)
+            for k in ("physics", "controller", "rng", "perturbed", "clean", "action_seed"):
+                if trace[k][0] != out["start_" + k] or trace[k][0] != base[k][branch or 0]:
+                    raise ValueError(("Unmatched branch", uid, branch, arm, k))
+            if phase == "e2" and arm == "fm30_p":
+                for key in (
+                    "actions",
+                    "normalized",
+                    "state",
+                    "time",
+                    "controller",
+                    "rng",
+                    "perturbed",
+                    "clean",
+                    "physics",
+                ):
+                    if not np.array_equal(base[key][branch:], trace[key]):
+                        raise ValueError(("Control divergence", uid, branch, key))
+                for key in ("terminal", "end_state", "measured", "contacts", "success"):
+                    if not np.array_equal(base[key], trace[key]):
+                        raise ValueError(("Control divergence", uid, branch, key))
+            if phase == "e2" and arm == "fm30_one" and "fm30_c" in arms:
+                with np.load(
+                    raw_file(directory(args.root, phase, args.split, args.seed, "fm30", "c"), row, branch)
+                ) as f:
+                    if not np.array_equal(f["actions"][0], trace["actions"][0]):
+                        raise ValueError("One-chunk intervention differs from clean")
+            checked["replans"] += out["replans"]
+            checked["episodes"] += 1
+            checked["steps_including_replay"] += out["steps"]
+            checked["elapsed_worker_s"] += out["seconds"]
+            checked["sensor_frames" if row["track"] == "sensor" else "camera_frames"] += out["replans"]
+            checked["same_pixels"] += int((trace["perturbed"] == trace["clean"]).sum())
+            logs.append(events(row, arm, out, trace, base))
+            result[arm] = int(out["success"])
+            result[arm + "_steps"] = out["steps"]
+        samples.append(result)
+        if len(samples) % 50 == 0:
+            print("checked", len(samples), "/", len(tasks), flush=True)
+    write_csv(args.out, samples)
+    write_csv(args.root / (args.out.stem + "_events.csv"), rounded(logs))
+    if phase == "e2":
+        write_csv(args.out.with_name(args.out.stem + "_events.csv"), rounded(logs))
+    elif args.cameras:
+        write_csv(args.cameras, cameras)
+    print(dict(checked))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--root", type=Path, required=True)
+    parser.add_argument("--docs", type=Path, required=True)
+    parser.add_argument("--split", default="primary")
+    parser.add_argument("--seed", type=int, default=SEED)
+    parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--arms", nargs="+", required=True)
+    parser.add_argument("--branches", type=Path)
+    parser.add_argument("--cameras", type=Path)
+    collect(parser.parse_args())
+
+
+if __name__ == "__main__":
+    main()

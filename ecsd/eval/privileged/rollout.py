@@ -1,0 +1,196 @@
+"""One native episode, or a continuation after an exactly verified action prefix."""
+
+from __future__ import annotations
+
+import json
+import time
+from pathlib import Path
+
+import numpy as np
+
+from ecsd.eval import cluster, libero_env, workqueue
+from ecsd.eval.privileged.manifest import seed_for
+from ecsd.eval.privileged.observe import episode, state_keys
+
+
+def unit_for(row: dict, branch: int | None) -> workqueue.Unit:
+    suffix = "" if branch is None else f"_j{branch}"
+    return workqueue.Unit(row["suite"] + suffix, row["task_id"], 1)
+
+
+def raw_file(dest: Path, row: dict, branch: int | None) -> Path:
+    return dest / "raw" / (unit_for(row, branch).name + ".npz")
+
+
+def result_file(dest: Path, row: dict, branch: int | None) -> Path:
+    return dest / "results" / (unit_for(row, branch).name + ".json")
+
+
+def prompt_for(prompt: str, row: dict, view: str) -> str:
+    """Only the additional 2x2 experiment drops the exact machine-generated suffix."""
+    if view not in {"text", "both"}:
+        return prompt
+    suffix = " view " + row["view"].replace("_", " ") + " initstate 0"
+    if row["noise"]:
+        suffix += f" noise {row['noise']}"
+    if not prompt.endswith(suffix) or prompt == suffix:
+        raise ValueError(f"Unexpected descriptor in {prompt}")
+    return prompt.removesuffix(suffix)
+
+
+def save(dest: Path, row: dict, branch: int | None, outcome: dict, trace: dict) -> None:
+    path = raw_file(dest, row, branch)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    partial = path.with_suffix(".tmp")
+    with partial.open("wb") as f:
+        np.savez_compressed(f, **trace)
+    partial.replace(path)
+    path = result_file(dest, row, branch)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    partial = path.with_suffix(".tmp")
+    partial.write_text(json.dumps(outcome, sort_keys=True) + "\n")
+    partial.replace(path)
+
+
+def finger_ids(env):
+    geoms = env.robots[0].gripper.important_geoms
+    return {
+        env.sim.model.geom_name2id(n): mask
+        for side, mask in (("left_finger", 1), ("right_finger", 2))
+        for n in geoms[side]
+    }
+
+
+def contact(env, fingers) -> int:
+    """Bitmask for finger contacts with other geoms at control-step boundaries (not a grasp label)."""
+    flags = 0
+    for c in env.sim.data._data.contact:
+        a, b = int(c.geom1), int(c.geom2)
+        if (a in fingers) != (b in fingers):
+            flags |= fingers.get(a, 0) | fingers.get(b, 0)
+    return flags
+
+
+def issue(actor, actions, fingers, measured, contacts):
+    """Log each executed step, including a success halfway through a chunk."""
+    for a in actions[:5]:
+        obs, _, actor.done, _ = actor.env.step(a.tolist())
+        actor.observation = obs
+        actor.steps += 1
+        measured.append(libero_env.robot_state(obs))
+        contacts.append(contact(actor.env, fingers))
+        if actor.finished:
+            return
+
+
+def verify(info: dict, original: dict, j: int, uid: str) -> None:
+    mismatches = [key for key, x in info.items() if not np.array_equal(x, original[key][j])]
+    if mismatches:
+        raise RuntimeError(f"Prefix mismatch {uid} at replan {j} for {mismatches}")
+
+
+def query(sock, pixels, robot, prompt, seed):
+    cluster.send(sock, [(pixels, robot, prompt, seed)])
+    payload = cluster.receive(sock)
+    if payload is None or payload.shape != (1, 10, 14) or not np.isfinite(payload).all():
+        raise RuntimeError("Invalid policy response")
+    return payload[0, :, :7], payload[0, :, 7:]
+
+
+def run_one(
+    *,
+    root: Path,
+    plus: Path,
+    meta: dict,
+    row: dict,
+    seed: int,
+    model: str,
+    view: str,
+    sock,
+    branch: int | None = None,
+    source: Path | None = None,
+):
+    start = time.monotonic()
+    uid = row["uid"]
+    original = None
+    if branch is not None:
+        with np.load(raw_file(source, row, None)) as saved:
+            original = dict(saved)
+        if not 0 <= branch < len(original["step"]):
+            raise ValueError("Branch must start at a nonterminal query")
+    records = []
+    measured = []
+    contacts = []
+    extra = {}
+    with episode(root, plus, row, meta, seed) as pair:
+        actor = pair.actor
+        prompt = prompt_for(actor.prompt, row, view)
+        fingers = finger_ids(actor.env)
+        measured.append(libero_env.robot_state(actor.observation))
+        contacts.append(contact(actor.env, fingers))
+        control = original is not None and model == "fm30" and view == "p"
+        while not actor.finished:
+            j = actor.steps // 5
+            p, c, info = pair.views()
+            if original is not None and (j <= branch or control):
+                verify(info, original, j, uid)
+                if j < branch:
+                    issue(actor, original["actions"][j], fingers, measured, contacts)
+                    continue
+                if j == branch:
+                    for key, values in (("measured", measured), ("contacts", contacts)):
+                        if not np.array_equal(values, original[key][: len(values)]):
+                            raise RuntimeError(f"Prefix {key} diverged at {uid} j={j}")
+                    extra.update(branch_p=p, branch_c=c)
+            clean = view in {"c", "both"} or (view == "one" and j == branch)
+            key = info["action_seed"]
+            if view == "redraw":
+                key = seed_for(seed + 1, uid, "action", j)
+            norm, actions = query(sock, c if clean else p, info["robot"], prompt, key)
+            info.update(normalized=norm, actions=actions, used_seed=key)
+            records.append(info)
+            if control and not np.array_equal(actions, original["actions"][j]):
+                raise RuntimeError(f"FM control action mismatch {uid} j={j}")
+            issue(actor, actions, fingers, measured, contacts)
+        if not records:
+            raise RuntimeError("Episode terminated before the branch")
+        trace = {k: np.asarray([r[k] for r in records]) for k in records[0]}
+        trace.update(
+            measured=np.asarray(measured),
+            contacts=np.asarray(contacts, dtype=np.uint8),
+            terminal=np.asarray(state_keys(actor.env)),
+            end_state=actor.env.get_sim_state(),
+            success=np.bool_(actor.done),
+            **extra,
+        )
+        if control and any(
+            not np.array_equal(trace[k], original[k])
+            for k in ("measured", "contacts", "terminal", "end_state", "success")
+        ):
+            raise RuntimeError(f"FM control terminal mismatch {uid}")
+        outcome = {
+            "uid": uid,
+            "model": model,
+            "view": view,
+            "seed": seed,
+            "branch": branch,
+            "env_seed": actor.seed,
+            "track": row["track"],
+            "suite": row["suite"],
+            "task": row["task"],
+            "prompt": prompt,
+            "budget": actor.max_steps,
+            "steps": actor.steps,
+            "success": bool(actor.done),
+            "replans": len(records),
+            "camera": pair.native,
+            "terminal_time": float(actor.env.sim.data.time),
+            "start_physics": records[0]["physics"],
+            "start_controller": records[0]["controller"],
+            "start_rng": records[0]["rng"],
+            "start_perturbed": records[0]["perturbed"],
+            "start_clean": records[0]["clean"],
+            "start_action_seed": records[0]["action_seed"],
+        }
+    outcome["seconds"] = round(time.monotonic() - start, 3)
+    return outcome, trace
