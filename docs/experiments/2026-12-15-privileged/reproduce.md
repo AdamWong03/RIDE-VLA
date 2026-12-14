@@ -2,9 +2,13 @@
 
 The original server-side working directory is `runs/privileged_20261215/` under the repository, outside version control. Logs, full per-query states, controller and RGB hashes, normalized predictions, commands, simulator times, measured robot states, contact flags, noise keys and terminal records stay there. A new run should use a fresh output directory. The result JSON appears only after the raw NumPy archive has been written. Restart a given command with the same settings to finish missing units. Do not mix checkouts, input contracts or instrumentation in one output directory.
 
+## Recompute the main comparisons without GPUs
+
+From the repository root run `python -m ecsd.eval.privileged.verify_tables --core`. This reselects the original branches from E1 outcomes and durations, checks the corresponding E2 control durations and recomputes the primary paired, factorial and signal tables. It uses a temporary directory and compares the resulting bytes with the published CSVs. Use the pinned NumPy version and one BLAS thread for exact comparisons. This checks the aggregation and selection. Verifying the simulator histories and the policy itself requires the server assets.
+
 ## Environment
 
-The original evaluation implementation is based on `a76410a`. The sample, pins and first version of the runner are in `951f1a2`. OpenPI is at `215abfb217dbac7d5f1273282331b9b1866c0479`. We used Python 3.11.15, PyTorch 2.7.1, NumPy 1.26.4, MuJoCo 2.3.7, robosuite 1.4.0, Transformers 4.53.2, scikit-image 0.26.0, Numba 0.61.2, OpenCV 4.11.0.86, Wand 0.7.2 and Pillow 11.2.1. Each local RTX A6000 served one replica per run, with CPU simulation workers and EGL. The two GPUs and all workers shared a 60 GiB host-memory limit.
+The original evaluation implementation is based on `a76410a`. The sample, pins and first version of the runner are in `951f1a2`. OpenPI is at `215abfb217dbac7d5f1273282331b9b1866c0479`. We used Python 3.11.15, PyTorch 2.7.1, NumPy 1.26.4, MuJoCo 2.3.7, robosuite 1.4.0, Transformers 4.53.2, scikit-image 0.26.0, Numba 0.61.2, OpenCV 4.11.0.86, Wand 0.7.2 and Pillow 11.2.1. Each local RTX A6000 served one replica per run, except for the two-replica movement transfer check. Simulations used CPU workers and EGL. The two GPUs and all workers shared a 60 GiB host-memory limit.
 
 The local LIBERO-Plus working tree at `4976dc30028e805ff8094b55501d532c48fec182` includes two pre-existing compatibility edits. The registry passes `weights_only=False` when loading the trusted benchmark state files. The environment converts its BDDL path to a string before parsing the descriptor. Neither checkout was edited in this study.
 
@@ -99,9 +103,14 @@ do
     if [[ "$name" == fm30 ]]
     then
         views+=(one delayed redraw redraw_c redraw_one redraw_delayed motion grip redraw_motion redraw_grip redraw_text redraw_both)
+    elif [[ "$name" == fm20 ]]
+    then
+        views+=(redraw redraw_c)
     fi
     evaluate_frozen 0 "$name" --phase e2 --branches "$R/branches.csv" --views "${views[@]}" --workers 8 --graph
 done
+evaluate_frozen 0 fm30 --phase e2 --branches "$R/branches.csv" --views redraw_delta redraw_absolute \
+    --workers 8 --graph --query-rgb
 python -m ecsd.eval.privileged.stages --root "$R" --docs "$J" --branches "$R/branches.csv"
 python -m ecsd.eval.privileged.stages --root "$R" --docs "$J" --branches "$R/branches.csv" --out "$R/stages.csv"
 ```
@@ -118,7 +127,8 @@ python -m ecsd.eval.privileged.collect --root "$R" --docs "$J" --out "$R/primary
 python -m ecsd.eval.privileged.collect --root "$R" --docs "$J" --out "$R/e2.csv" \
     --branches "$R/branches.csv" --arms fm30_p fm30_c fm30_one fm30_redraw fm30_redraw_c released_p released_c \
     sd30_p sd30_c fm30_delayed fm30_redraw_one fm30_redraw_delayed fm20_p fm20_c sd20_p sd20_c \
-    fm30_motion fm30_grip fm30_redraw_motion fm30_redraw_grip fm30_redraw_text fm30_redraw_both
+    fm30_motion fm30_grip fm30_redraw_motion fm30_redraw_grip fm30_redraw_text fm30_redraw_both \
+    fm20_redraw fm20_redraw_c fm30_redraw_delta fm30_redraw_absolute
 for name in fm30 released sd30 fm20 sd20
 do
     CUDA_VISIBLE_DEVICES=0 python -m ecsd.eval.privileged.fields --root "$R" --docs "$J" \
@@ -357,10 +367,13 @@ do
     evaluate_frozen 0 "$name" --phase e2 --branches "$R/branches_reserve.csv" --split reserve \
         --workers 8 --graph --query-rgb --views redraw redraw_c
 done
+evaluate_frozen 0 fm30 --phase e2 --branches "$R/branches_reserve.csv" --split reserve \
+    --workers 8 --graph --query-rgb --views redraw_delta redraw_absolute
 python -m ecsd.eval.privileged.collect --root "$R" --docs "$J" --out "$R/e2_reserve.csv" \
     --branches "$R/branches_reserve.csv" --split reserve --arms fm30_p fm30_c fm30_one fm30_delayed \
     fm30_redraw fm30_redraw_c fm30_redraw_one fm30_redraw_delayed \
-    fm30_redraw_text fm30_redraw_both fm30_redraw_motion fm30_redraw_grip fm20_redraw fm20_redraw_c released_redraw released_redraw_c
+    fm30_redraw_text fm30_redraw_both fm30_redraw_motion fm30_redraw_grip fm30_redraw_delta fm30_redraw_absolute \
+    fm20_redraw fm20_redraw_c released_redraw released_redraw_c
 python -m ecsd.eval.privileged.stats --docs "$R" --label e2_reserve --branches "$R/e2_reserve.csv"
 python -m ecsd.eval.privileged.factors --docs "$R" --label e2_reserve --study e2 "$R/e2_reserve.csv"
 python -m ecsd.eval.privileged.stats --docs "$R" --label e2_expanded --branches "$R/e2.csv" "$R/e2_reserve.csv"
@@ -411,3 +424,23 @@ python -m ecsd.eval.privileged.items --docs "$J" --study layout "$J/layout_outco
 The overlap rows count how often another intervention succeeded in the exact same clean-only or perturbed-only cells. A history can contribute twice. The paired tables additionally count distinct histories with any gain, loss, or both, and the range of net pp after dropping one entire base task at a time. Read these alongside the paired unconditional contrasts. A large fraction in an outcome-selected cell cannot establish an overall benefit.
 
 The continuation checks enforce matching of both policy input hashes, raw wrist and clean RGB, physical and controller fingerprints, state, clocks and RNG. The two records requiring a matched single-worker rerender in the channel study are documented in [the audit](audit.md) and [the branch log](channel_replay.csv). Each used a one-row branch list in an independent root pointing at the same E1 archive, with `--workers 1 --graph` and no `--query-rgb`. The initial and matched versions remain in `technical/wrist_original` and `technical/wrist_all`. In each case use the run matching the existing motion source up to the first executed gripper sign difference. The control and amount of agreement determine retention. The goal result is not a criterion.
+
+## What moves in the same direction?
+
+```bash
+# E2 requires the field probes. The remaining calls need the corresponding touch probes.
+for study in e2 primary reserve
+do
+    python -m ecsd.eval.privileged.directions --root "$R" --docs "$J" --study "$study"
+done
+```
+
+Use two matrices X and Y of paired six-channel movements, one row per probe draw, over five actions. For the E2 `view_` and `to_` rows X is FM30's clean minus perturbed command. The former compare with another model's clean minus perturbed movement, the latter with another model's perturbed movement minus FM30's perturbed movement. The `earlier_` rows use a single checkpoint, comparing the later view response X and the earlier response Y within one trajectory. The touch probes also verify the preceding perturbed action at its actual draw. Both observations come from the same stored perturbed history. X is the new response and Y is the prediction at the horizon indicated in [the protocol](protocol.md). Only the `perturbed_forecast` row compares raw perturbed actions instead of view responses.
+
+Estimate the squared distance of the mean vectors without counting covariance induced by using the same draw. For example, xy averages the inner product of Xᵢ and Yⱼ over all ordered pairs i ≠ j, divided by the number of coordinates. Define xx and yy analogously. The ratio of summed (2xy − yy) to summed xx measures the reduction in squared error from copying Y instead of zero. Negative values are possible. This is a geometric comparison to the measured response, never an accuracy or a task benefit. The projection is the ratio of summed xy to summed xx. Use raw medians of per-state cosines and task resampling of pooled ratios. Exclude zero norms from cosines and non-positive pooled denominators from intervals, without clipping moment estimates. For the split cosine, compare X averaged over the first half of draws and Y over the second, then reverse and average the two scores. This limits sampling correlation even on a shared key.
+
+The movement transfer arm uses a separate process loading the pinned FM30 and FM20 policies on one GPU. Each decision evaluates U, A and B in that order, as defined in the protocol. The job log counts three model queries and both loads. Collector checks include the initial predictions in normalized and controller coordinates, every recomposed command, and counts of executed time steps with any absolute movement coordinate over one. `outside_original` uses U at the same reached states. The physical commands are composed in the controller's units with no extra clipping.
+
+The transfer pilot saved three of four outcomes before the process exited with status 143. The cause is unknown. The interrupted log and separate `.exit` status are retained. All three saved command sequences matched their controls. The full run resumes missing units, including the unfinished absolute substitution at `libero_goal-0756` decision 20. As with the interrupted SD20 job, these three completed units contribute a lower bound on queries and no wall time.
+
+The [direction summary](e2_directions.csv) uses the actual [branch inner products](e2_inner_products.csv). In a checkout with Matplotlib 3.10.3 and Droid Sans Fallback installed, `python -m ecsd.eval.privileged.figures --docs "$J"` draws the figures directly from the CSVs. Vertical jitter in the direction panel only separates overlapping points.

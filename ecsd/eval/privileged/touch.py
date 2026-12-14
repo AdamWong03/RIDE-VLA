@@ -32,26 +32,33 @@ def at_contact(policy, row, prompt, original, late):
     if step is None:
         if result["p"] != result["late"] or "switch_p" in late:
             raise ValueError("Switch without contact")
-        return result
+        return result, None
     j = step // 5
-    images = [late["switch_p"], late["switch_c"]]
-    for im, k in zip(images, ("perturbed", "clean"), strict=True):
-        if digest(im) != original[k][j]:
-            raise ValueError("Mismatched pre-switch image")
-    seeds = [int(original["action_seed"][j]), *(seed_for(SEED, row["uid"] + "|touch", "action", i) for i in range(8))]
-    requests = [(im, original["robot"][j], prompt, s) for s in seeds for im in images]
-    outputs = policy(requests).reshape(9, 2, 10, 14)
-    for i, source in enumerate((original, late)):
-        if not np.array_equal(outputs[0, i, :, :7], source["normalized"][j]) or not np.array_equal(
-            outputs[0, i, :, 7:], source["actions"][j]
-        ):
-            raise ValueError(("Mismatched contact action", row["uid"], step, i))
-    stats = distribution(outputs[1:, 0, :5, :6], outputs[1:, 1, :5, :6])
+    points = [("switch", j)] + ([("previous", j - 1)] if j else [])
+    draws = [seed_for(SEED, row["uid"] + "|touch", "action", i) for i in range(8)]
+    requests = []
+    for label, time_index in points:
+        images = [np.ascontiguousarray(late[label + "_" + v]) for v in ("p", "c")]
+        for im, k in zip(images, ("perturbed", "clean"), strict=True):
+            if digest(im) != original[k][time_index]:
+                raise ValueError(("Mismatched pre-switch image", row["uid"], time_index))
+        seeds = [int(original["action_seed"][time_index]), *draws]
+        requests.extend((im, original["robot"][time_index], prompt, s) for s in seeds for im in images)
+    outputs = policy(requests).reshape(len(points), 9, 2, 10, 14)
+    for q, (_, k) in enumerate(points):
+        # At the previous decision neither history has executed a clean action.
+        for i, source in enumerate((original, late) if k == j else (original,)):
+            if not np.array_equal(outputs[q, 0, i, :, :7], source["normalized"][k]) or not np.array_equal(
+                outputs[q, 0, i, :, 7:], source["actions"][k]
+            ):
+                raise ValueError(("Mismatched contact action", row["uid"], k, i))
+    probes = outputs[:, 1:]
+    stats = distribution(probes[0, :, 0, :5, :6], probes[0, :, 1, :5, :6])
     a, b = stats["paired_mse"], stats["redraw_mse"]
     if b <= 0:
         raise ValueError("Missing sampling variation")
     result.update(paired_mse=a, redraw_mse=b, ratio=a / b)
-    return result
+    return result, probes if j else None
 
 
 def measure(args, rows):
@@ -61,13 +68,20 @@ def measure(args, rows):
     policy = Frozen("fm30", args.root / "load.lock", args.docs / "weights.json", graph=True)
     catalog = json.loads((args.root / "catalog.json").read_text())
     sources = [directory(args.root, "e1", args.split, SEED, "fm30", k) for k in ("p", "late")]
-    data = []
+    data, pairs = [], {}
     for row in rows:
         a, b = [raw_file(s, row, None) for s in sources]
         with np.load(a) as original, np.load(b) as late:
-            data.append(at_contact(policy, row, catalog[row["uid"]]["prompt"], dict(original), dict(late)))
+            item, probes = at_contact(policy, row, catalog[row["uid"]]["prompt"], dict(original), dict(late))
+        data.append(item)
+        if probes is not None:
+            pairs[row["uid"]] = probes
         if len(data) % 20 == 0:
             print(len(data), "verified", round(time.monotonic() - start, 2), "s", flush=True)
+    if pairs:
+        np.savez_compressed(
+            args.root / f"touch_{args.split}.npz", uid=list(pairs), outputs=np.stack(list(pairs.values()))
+        )
     print("complete", len(data), round(time.monotonic() - start, 2), "s", flush=True)
     return data
 

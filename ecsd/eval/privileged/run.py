@@ -11,10 +11,12 @@ import tempfile
 import time
 from pathlib import Path
 
+import numpy as np
+
 from ecsd.eval import cluster, workqueue
 from ecsd.eval.privileged.geometry import AXIAL
 from ecsd.eval.privileged.manifest import SEED, TEXT_STUDIES, read, registry_files
-from ecsd.eval.privileged.rollout import CHANNELS, FIRST_CHUNK, TIMING, ReplayPixelsError
+from ecsd.eval.privileged.rollout import CHANNELS, FIRST_CHUNK, TIMING, TRANSFER, ReplayPixelsError
 from ecsd.eval.privileged.weights import MODELS
 
 PILOT = (0, 3, 6, 9)
@@ -33,17 +35,50 @@ VIEWS = (
     *TIMING,
     *FIRST_CHUNK,
     *CHANNELS,
+    *TRANSFER,
 )
 OBJECT_PHASES = ("objects", "swap", "object_matrix", "vacancy")
 
 
+def predict_triples(current, earlier, queries):
+    """Run one FM30 request and two FM20 requests per state, preserving socket order."""
+    if not queries or len(queries) % 3:
+        raise ValueError("Incomplete policy triple")
+    teacher = []
+    for i in range(0, len(queries), 3):
+        u, a, b = queries[i : i + 3]
+        if (
+            u[2:] != a[2:]
+            or u[2:] != b[2:]
+            or not np.array_equal(u[0], a[0])
+            or not np.array_equal(u[1], a[1])
+            or not np.array_equal(u[1], b[1])
+        ):
+            raise ValueError("Unpaired policy inputs")
+        teacher.extend((a, b))
+    first = current(queries[::3])
+    others = earlier(teacher)
+    paired = np.concatenate((first[:, None], others.reshape(len(first), 2, 10, 14)), axis=1)
+    return paired.reshape(-1, 10, 14)
+
+
 def server(args, path):
+    import functools
+
     from ecsd.eval.privileged.policy import WIDTH, Frozen
 
-    policy = Frozen(args.model, args.root / "load.lock", args.docs / "weights.json", graph=args.graph)
+    pins = args.docs / "weights.json"
+    policy = Frozen(args.model, args.root / "load.lock", pins, graph=args.graph)
+    dual = args.views[0] in TRANSFER
+    if dual:
+        identities = json.loads(pins.read_text())
+        if identities["fm30"]["stats_sha256"] != identities["fm20"]["stats_sha256"]:
+            raise ValueError("Transfer requires identical action normalization")
+        earlier = Frozen("fm20", args.root / "load.lock", pins, graph=args.graph)
+        policy = functools.partial(predict_triples, policy, earlier)
     if args.workers > WIDTH:
         # Only this private server process changes the batching window.
-        cluster.TARGET_BATCH = WIDTH
+        cluster.TARGET_BATCH = WIDTH * (3 if dual else 1)
         cluster.BATCH_WINDOW_S = 0.18
     runner = cluster.Server(policy, args.workers)
     if runner.run(path):
@@ -188,6 +223,10 @@ def main():
         parser.error("First-chunk interventions need a branch")
     if set(args.views).intersection(CHANNELS) and (args.phase != "e2" or args.model != "fm30"):
         parser.error("Channel interventions require the FM30 continuations")
+    if set(args.views).intersection(TRANSFER) and (
+        args.phase != "e2" or args.model != "fm30" or not set(args.views) <= set(TRANSFER)
+    ):
+        parser.error("Movement transfer requires a separate FM30 continuation job")
     if args.phase == "e2" and not args.branches:
         parser.error("E2 needs a branch list")
     if os.environ.get("PYTHONHASHSEED") != "0" or args.workers < 1:

@@ -13,7 +13,17 @@ from ecsd.eval.privileged.audit import validate
 from ecsd.eval.privileged.geometry import AXIAL, split_rotation
 from ecsd.eval.privileged.manifest import SEED, TEXT_STUDIES, read, registry_files, seed_for, write_csv
 from ecsd.eval.privileged.retrieval import effective, routed
-from ecsd.eval.privileged.rollout import CHANNELS, FIRST_CHUNK, TIMING, compose, prompt_for, raw_file, result_file
+from ecsd.eval.privileged.rollout import (
+    CHANNELS,
+    FIRST_CHUNK,
+    TIMING,
+    TRANSFER,
+    compose,
+    prompt_for,
+    raw_file,
+    result_file,
+    transfer,
+)
 from ecsd.eval.privileged.run import directory
 from ecsd.eval.privileged.stats import load_csv, rounded
 
@@ -111,6 +121,32 @@ def verify_channels(view, trace, sources, branch):
             if not np.array_equal(trace[field], source[field]):
                 raise ValueError(f"Changed terminal without grip difference: {field}")
     return switch, int(different.sum())
+
+
+def verify_transfer(view, trace, sources, branch):
+    candidates = trace["candidates"]
+    norm, actions = transfer(view, candidates)
+    if not np.array_equal(actions, trace["actions"]) or not np.array_equal(norm, trace["normalized"]):
+        raise ValueError("Wrong transferred movement")
+    if len(sources) != 3:
+        raise ValueError("Missing transfer controls")
+    for i, source in enumerate(sources):
+        if (
+            not np.array_equal(candidates[0, i, :, :7], source["normalized"][0])
+            or not np.array_equal(candidates[0, i, :, 7:], source["actions"][0])
+            or any(not np.array_equal(trace[k][0], source[k][0]) for k in PREFIX)
+        ):
+            raise ValueError(f"Unmatched transfer source {i} at branch {branch}")
+    if view == "redraw_absolute":
+        pair = dict(trace, candidates=candidates[:, [0, 2]])
+        verify_channels("motion", pair, (sources[0], sources[2]), branch)
+    n = len(trace["measured"]) - 1 - 5 * branch
+
+    def outside(x):
+        arm = x[:, :5, :6].reshape(-1, 6)[:n]
+        return int((np.abs(arm) > 1).any(axis=1).sum())
+
+    return {"steps": n, "outside": outside(actions), "outside_original": outside(candidates[:, 0, :, 7:])}
 
 
 def verify_switch(arm, trace, original):
@@ -270,6 +306,15 @@ def collect(args):
                 result[arm + "_changed_signs"] = count
                 checked["channel_audits"] += 1
                 checked["same_sign_throughout"] += int(switch is None)
+            if view in TRANSFER:
+                sources = []
+                for m, v in (("fm30", "redraw"), ("fm20", "redraw"), ("fm20", "redraw_c")):
+                    reference = directory(args.root, phase, args.split, args.seed, m, v)
+                    with np.load(raw_file(reference, row, branch)) as f:
+                        sources.append(dict(f))
+                for key, value in verify_transfer(view, trace, sources, branch).items():
+                    checked[view + "_" + key] += value
+                checked["transfer_audits"] += 1
             if view in TIMING:
                 prefix = "p" if view == "late" else "c"
                 original = directory(args.root, phase, args.split, args.seed, model, prefix)

@@ -17,6 +17,7 @@ from ecsd.eval.privileged.setup import digest
 TIMING = ("early", "late")
 FIRST_CHUNK = {"one": "c", "delayed": "p", "redraw_one": "redraw_c", "redraw_delayed": "redraw"}
 CHANNELS = ("motion", "grip", "redraw_motion", "redraw_grip")
+TRANSFER = ("redraw_delta", "redraw_absolute")
 
 
 def unit_for(row: dict, branch: int | None) -> workqueue.Unit:
@@ -144,6 +145,22 @@ def compose(view, candidates):
     return result[..., :7], result[..., 7:]
 
 
+def transfer(view, candidates):
+    """Keep the current FM30(P) grip and change only movement, without a fitted scale."""
+    if view not in TRANSFER or candidates.shape[-3:] != (3, 10, 14):
+        raise ValueError("Expected FM30(P), FM20(P), FM20(C)")
+    u, a, b = (candidates[..., i, :, :] for i in range(3))
+    # Both models have the same affine normalization. Calculate the normalized
+    # diagnostic and the controller command separately to avoid round trips.
+    result = u.copy()
+    for section in (slice(6), slice(7, 13)):
+        motion = b[..., section].astype(float)
+        if view == "redraw_delta":
+            motion = u[..., section].astype(float) + (motion - a[..., section])
+        result[..., section] = motion
+    return result[..., :7], result[..., 7:]
+
+
 def run_one(
     *,
     root: Path,
@@ -170,10 +187,11 @@ def run_one(
     measured = []
     contacts = []
     extra = {}
+    previous = None
     auxiliary = view if view in AXIAL else None
     with episode(root, plus, row, meta, seed, extra_view=auxiliary, query_rgb=query_rgb) as pair:
         actor = pair.actor
-        if view in CHANNELS and type(actor.env.robots[0].gripper).__name__ != "PandaGripper":
+        if view in (*CHANNELS, *TRANSFER) and type(actor.env.robots[0].gripper).__name__ != "PandaGripper":
             raise ValueError("The channel audit assumes a sign-controlled PandaGripper")
         monitor = None
         if row["track"] in TEXT_STUDIES and row["suite"] in {"libero_object", "libero_spatial"}:
@@ -201,9 +219,15 @@ def run_one(
             clean, key = intervention(view, j, branch, seed, uid, touched=any(contacts))
             if view in TIMING:
                 info["chose_clean"] = clean
-                if view == "late" and clean and "switch_p" not in extra:
-                    # The pair at this decision predates any different policy action.
-                    extra.update(switch_p=p, switch_c=c)
+                if view == "late" and "switch_p" not in extra:
+                    if not clean:
+                        previous = (p, c)
+                    else:
+                        # Both states precede any change in the executed history. The
+                        # previous tail and this front cover the same action times.
+                        extra.update(switch_p=p, switch_c=c)
+                        if previous is not None:
+                            extra.update(previous_p=previous[0], previous_c=previous[1])
             pixels = c if clean else p
             if auxiliary:
                 pixels = pair.extra_pixels(p)
@@ -211,6 +235,9 @@ def run_one(
             if view in CHANNELS:
                 info["candidates"] = predict(sock, [p, c], info["robot"], prompt, key)
                 norm, actions = compose(view, info["candidates"])
+            elif view in TRANSFER:
+                info["candidates"] = predict(sock, [p, p, c], info["robot"], prompt, key)
+                norm, actions = transfer(view, info["candidates"])
             else:
                 norm, actions = query(sock, pixels, info["robot"], prompt, key)
             info.update(normalized=norm, actions=actions, used_seed=key)

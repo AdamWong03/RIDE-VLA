@@ -115,7 +115,7 @@ def overlap(rows, arms):
                 cell = [r for r in group if (r[a], r[b]) == (va, vb)]
                 if not cell:
                     continue
-                for name in ("one", "delayed", "motion", "grip", "text", "both"):
+                for name in ("one", "delayed", "motion", "grip", "text", "both", "delta", "absolute"):
                     key = prefix + name
                     if key not in arms:
                         continue

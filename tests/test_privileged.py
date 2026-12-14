@@ -14,8 +14,10 @@ from ecsd.eval.privileged.branches import indices, select
 from ecsd.eval.privileged.census import extension
 from ecsd.eval.privileged.clocks import reversals
 from ecsd.eval.privileged.clocks import scores as clock_scores
-from ecsd.eval.privileged.collect import PREFIX, verify_channels, verify_first_chunk, verify_switch
+from ecsd.eval.privileged.collect import PREFIX, verify_channels, verify_first_chunk, verify_switch, verify_transfer
 from ecsd.eval.privileged.cost import job
+from ecsd.eval.privileged.directions import at_switch, moments
+from ecsd.eval.privileged.directions import summarize as direction_table
 from ecsd.eval.privileged.factors import contrasts, overlap, summarize
 from ecsd.eval.privileged.geometry import camera_pose, split_rotation
 from ecsd.eval.privileged.goal_stats import condition, vacancy_table
@@ -30,8 +32,10 @@ from ecsd.eval.privileged.occupancy import nearest
 from ecsd.eval.privileged.profiles import landmarks, metric
 from ecsd.eval.privileged.progression import points, scores, wire_images
 from ecsd.eval.privileged.retrieval import decide, digest, effective, jaccard, rank, routed
-from ecsd.eval.privileged.rollout import ReplayPixelsError, compose, intervention, prompt_for, verify
+from ecsd.eval.privileged.rollout import ReplayPixelsError, compose, intervention, prompt_for, transfer, verify
 from ecsd.eval.privileged.routing import consensus, decisions
+from ecsd.eval.privileged.run import predict_triples
+from ecsd.eval.privileged.setup import digest as image_hash
 from ecsd.eval.privileged.signals import compare_on_fm_path, distribution, metrics, sign_gap
 from ecsd.eval.privileged.stages import markers
 from ecsd.eval.privileged.stats import (
@@ -43,7 +47,7 @@ from ecsd.eval.privileged.stats import (
     transfer_between_seeds,
 )
 from ecsd.eval.privileged.support import all_positions
-from ecsd.eval.privileged.touch import report
+from ecsd.eval.privileged.touch import at_contact, report
 from ecsd.eval.privileged.transfer import shifts
 from ecsd.eval.privileged.transitions import informative
 from ecsd.eval.privileged.utility import concentration
@@ -182,6 +186,14 @@ def test_cost_includes_saved_continuations_from_interrupted_runs_only(tmp_path):
     assert row["steps_including_replay"] == 44
     assert row["saved_queries"] == 8
     assert row["wall_s"] is None
+    path.write_text(path.read_text().removesuffix("Traceback\n"))
+    with pytest.raises(ValueError, match="interrupted worker"):
+        job(path, {"fm30": {"sha256": "abc"}})
+    path.with_suffix(".exit").write_text("143\n")
+    assert job(path, {"fm30": {"sha256": "abc"}}) == row
+    path.with_suffix(".exit").write_text("0\n")
+    with pytest.raises(ValueError, match="interrupted worker"):
+        job(path, {"fm30": {"sha256": "abc"}})
 
 
 def test_contact_rule_uses_fixed_ratio_and_keeps_missing_queries_in_the_denominator():
@@ -848,3 +860,133 @@ def test_overlap_distinguishes_one_history_from_two_branch_wins():
     assert item["draw"] == "fresh"
     assert item["branches"] == 2
     assert item["episodes"] == item["successes"] == item["episodes_succeeded"] == 1
+
+
+def test_shift_moments_exclude_shared_draw_noise_and_do_not_clip_negative_estimates():
+    x = np.array([2, -1, 0, 1], dtype=float)[:, None, None]
+    y = x + 2
+    values = moments(x, y)
+    manual = np.mean([x[i] * y[j] for i in range(4) for j in range(4) if i != j])
+    assert values["xy"] == pytest.approx(manual)
+    assert values["xx"] < 0
+    assert values["xx"] + values["yy"] - 2 * values["xy"] == pytest.approx(4)
+    with pytest.raises(ValueError, match="even number"):
+        moments(x[:3], y[:3])
+
+
+def test_previous_unused_tail_and_executed_front_are_different_controls():
+    x = np.zeros((8, 2, 10, 6))
+    x[:, 1, :5] = 1
+    y = x.copy()
+    y[:, 1, 5:] = -2
+    meta = {"track": "camera", "suite": "g", "task": "t"}
+    results = {
+        (r["probe"], r["track"]): r
+        for r in direction_table(((meta, "normalized", key, a, b) for key, a, b in at_switch(x, y)), population=False)
+    }
+    assert results["previous_front", "camera"]["reduction_pct"] == 100
+    assert results["previous_tail", "camera"]["median_split_cos"] == pytest.approx(-1)
+    assert results["previous_tail", "camera"]["reduction_pct"] == pytest.approx(-800)
+    assert results["perturbed_forecast", "camera"]["reduction_pct"] is None
+
+
+def test_probe_checks_both_sides_of_current_decision_and_previous_executed_action():
+    def predict(requests):
+        assert len(requests) == 36
+        data = np.array([pixels.item() + int(s % 17) for pixels, _, _, s in requests])
+        return np.broadcast_to(data[:, None, None], (36, 10, 14))
+
+    images = np.arange(4, dtype=np.uint8).reshape(4, 1)
+    base = {k: np.arange(2) for k in PREFIX}
+    base.update(
+        step=np.array([0, 5]),
+        action_seed=np.array([0, 0]),
+        contacts=np.arange(10) > 2,
+        measured=np.arange(10),
+        success=False,
+        perturbed=np.array([image_hash(images[i]) for i in (0, 2)]),
+        clean=np.array([image_hash(images[i]) for i in (1, 3)]),
+    )
+    actions = np.broadcast_to(np.array([0, 2])[:, None, None], (2, 10, 7)).copy()
+    base.update(actions=actions, normalized=actions)
+    changed = actions.copy()
+    changed[1] += 1
+    late = dict(
+        base,
+        actions=changed,
+        normalized=changed,
+        previous_p=images[0],
+        previous_c=images[1],
+        switch_p=images[2],
+        switch_c=images[3],
+        chose_clean=np.array([False, True]),
+    )
+    row = {"uid": "probe"}
+    result, pairs = at_contact(predict, row, "text", base, late)
+    assert result["step"] == 5
+    assert result["paired_mse"] == 1
+    assert pairs.shape == (2, 8, 2, 10, 14)
+    with pytest.raises(ValueError, match="image"):
+        at_contact(predict, row, "text", base, dict(late, previous_p=images[3]))
+    actions[0] += 1
+    changed[0] += 1
+    with pytest.raises(ValueError, match="contact action"):
+        at_contact(predict, row, "text", base, late)
+
+
+def test_policy_triples_keep_batches_and_random_keys_paired():
+    def synthetic(offset):
+        def policy(queries):
+            return np.stack([np.full((10, 14), offset + r[0]) for r in queries])
+
+        return policy
+
+    requests = [(p, 0, "example", s) for s in range(5) for p in (s, s, s + 1)]
+    result = predict_triples(synthetic(100), synthetic(10), requests)
+    assert result.shape == (15, 10, 14)
+    np.testing.assert_array_equal(result[:, 0, 0], [n for s in range(5) for n in (100 + s, 10 + s, 11 + s)])
+    requests[-1] = (5, 0, "example", 12345)
+    with pytest.raises(ValueError, match="Unpaired"):
+        predict_triples(synthetic(100), synthetic(10), requests)
+
+
+@pytest.mark.parametrize("view", ["redraw_delta", "redraw_absolute"])
+def test_transfer_isolates_only_the_requested_movement_at_each_replan(view):
+    candidates = np.zeros((2, 3, 10, 14), dtype=np.float32)
+    candidates[:, 0] = 0.5
+    candidates[:, 1] = -0.25
+    candidates[:, 2] = 0.75
+    base = {k: np.arange(2) for k in PREFIX}
+    base.update(measured=np.arange(16), contacts=np.arange(16), terminal=1, end_state=0, success=True)
+    controls = [dict(base, normalized=candidates[:, i, :, :7], actions=candidates[:, i, :, 7:]) for i in range(3)]
+    norm, cmd = transfer(view, candidates)
+    for x in norm, cmd:
+        assert np.all(x[:, :, 6] == 0.5)
+        assert np.all(x[:, :, :6] == (1.5 if view == "redraw_delta" else 0.75))
+    trace = dict(base, candidates=candidates, normalized=norm, actions=cmd)
+    count = verify_transfer(view, trace, controls, 1)
+    assert count["steps"] == 10
+    assert count["outside"] == (10 if view == "redraw_delta" else 0)
+    assert count["outside_original"] == 0
+    controls[1] = dict(controls[1], normalized=controls[1]["normalized"] + 1)
+    with pytest.raises(ValueError, match="source 1"):
+        verify_transfer(view, trace, controls, 1)
+    trace["actions"][1, 2, 6] = -1
+    with pytest.raises(ValueError, match="movement"):
+        verify_transfer(view, trace, controls, 1)
+
+
+def test_cost_counts_both_models_and_three_queries_per_transfer(tmp_path):
+    path = tmp_path / "transfer.log"
+    path.write_text(
+        "planned Namespace(model='fm30', views=['redraw_delta'], phase='e2', split='primary', seed=3, "
+        "gpu=0, workers=8) total 1 missing 1\nloading fm30 abc\norder and padding checks 123\nready fm30 40.0 s\n"
+        "loading fm20 def\norder and padding checks 456\nready fm20 33.0 s\n"
+        "episode 2 fm30 redraw_delta s-1 1 14 5.67\nserved 6 queries\ncomplete 1 wall_seconds 88.4\n"
+    )
+    row = job(path, {"fm30": {"sha256": "abc"}, "fm20": {"sha256": "def"}})
+    assert row["queries"] == row["saved_queries"] == 6
+    assert row["second_sampler_check"] == "456"
+    assert row["load_check_s"] == 73
+    with pytest.raises(ValueError, match="Wrong weights"):
+        job(path, {"fm30": {"sha256": "abc"}, "fm20": {"sha256": "abc"}})

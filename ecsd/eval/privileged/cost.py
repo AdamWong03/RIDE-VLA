@@ -9,7 +9,7 @@ import re
 from pathlib import Path
 
 from ecsd.eval.privileged.manifest import write_csv
-from ecsd.eval.privileged.rollout import CHANNELS
+from ecsd.eval.privileged.rollout import CHANNELS, TRANSFER
 
 
 def match(text, pattern):
@@ -30,12 +30,17 @@ def job(path, pins):
     gpu, workers = match(header, r"gpu=(\d+), workers=(\d+)")
     total, missing = map(int, match(header, r"total (\d+) missing (\d+)"))
     episodes = re.findall(r"^episode \d+ \w+ (\w+) \S+ (\w+) (\d+) [\d.]+$", text, re.M)
+    views = ast.literal_eval(views)
+    dual = views[0] in TRANSFER
     saved_queries = sum(
-        ((int(steps) + 4) // 5 - (0 if branch == "None" else int(branch))) * (2 if view in CHANNELS else 1)
+        ((int(steps) + 4) // 5 - (0 if branch == "None" else int(branch)))
+        * (3 if dual else 2 if view in CHANNELS else 1)
         for view, branch, steps in episodes
     )
     if interrupted:
-        if len(episodes) > missing or "Traceback" not in text:
+        status = path.with_suffix(".exit")
+        terminated = status.is_file() and status.read_text().strip() == "143"
+        if len(episodes) > missing or re.search(r"^complete ", text, re.M) or not (terminated or "Traceback" in text):
             raise ValueError(f"Not an interrupted worker log: {path}")
         seconds, queries = None, saved_queries
     else:
@@ -43,30 +48,37 @@ def job(path, pins):
         queries = int(match(text, r"^served (\d+) queries"))
         if total != int(completed) or missing != len(episodes) or queries < saved_queries:
             raise ValueError(f"Check episode accounting in {path}")
-    loaded = re.findall(r"^loading \w+ (\w+)$", text, re.M)
-    if loaded != [pins[model]["sha256"]]:
+    loaded = re.findall(r"^loading (\w+) (\w+)$", text, re.M)
+    names = [model, "fm20"] if dual else [model]
+    if loaded != [(name, pins[name]["sha256"]) for name in names]:
         raise ValueError("Wrong weights")
+    times = re.findall(r"^ready (\w+) ([\d.]+) s", text, re.M)
+    signatures = re.findall(r"^order and padding checks (\w+)$", text, re.M)
+    if [x[0] for x in times] != names or len(signatures) != len(names):
+        raise ValueError("Missing sampler checks")
     return {
         "job": path.stem,
         "study": phase,
         "split": split,
         "seed": seed,
         "model": model,
-        "views": " ".join(ast.literal_eval(views)),
+        "views": " ".join(views),
         "gpu": gpu,
         "workers": workers,
         "graph": int("graph=True" in header),
         "query_rgb": int("query_rgb=True" in header),
-        "state_swap_checked": int("state-only substitution identical 4" in text),
+        "state_swap_checked": int(text.count("state-only substitution identical 4") == len(names)),
         "interrupted": int(interrupted),
         "render_retries": len(re.findall("^retry render ", text, re.M)),
         "episodes": len(episodes),
         "steps_including_replay": sum(int(x) for _, _, x in episodes),
         "queries": queries,
         "saved_queries": saved_queries,
-        "load_check_s": match(text, r"^ready \w+ ([\d.]+) s"),
+        "load_check_s": round(sum(float(t) for _, t in times), 2),
         "wall_s": seconds,
-        "sampler_check": match(text, r"^order and padding checks (\w+)$"),
+        "sampler_check": signatures[0],
+        "second_model": names[1] if dual else "",
+        "second_sampler_check": signatures[1] if dual else "",
     }
 
 
@@ -129,9 +141,10 @@ def main():
         result = job(path, pins)
         if result is None:
             continue
-        signature = result["sampler_check"]
-        if signature != signatures.setdefault(result["model"], signature):
-            raise ValueError("Inconsistent sampler check")
+        for prefix in ("", "second_"):
+            signature = result[prefix + "sampler_check"]
+            if signature and signature != signatures.setdefault(result[prefix + "model"], signature):
+                raise ValueError("Inconsistent sampler check")
         runs.append(result)
     write_csv(args.docs / "cost.csv", runs)
     if args.verified:
