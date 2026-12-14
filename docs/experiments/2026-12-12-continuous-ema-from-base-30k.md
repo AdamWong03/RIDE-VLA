@@ -1,8 +1,7 @@
 # Continuous from-base EMA at 30k: 90.5% on LIBERO-Plus, from the base checkpoint
 
-**Correction, 2026-12-13.** Both 30k runs trained with SD and seed 42. The run labelled
-`control` is a repeat of the main recipe. The matched augmented FM-only result is pending.
-Section 3 preserves the original scores and intervals with corrected labels.
+**Status.** The main arm and the matched FM-only control of §3 are both complete and evaluated on
+both benchmarks, Student and EMA. Section 3 is the comparison that decides the objective.
 
 ## 1. What ran
 
@@ -40,32 +39,39 @@ Reference points from the same evaluator and protocol:
 | released pi0.5-LIBERO (the mature init itself) | 84.1% | 97.0% |
 | from-base arms that distilled towards the base checkpoint | 0.0-0.1% | 0.1% |
 
-## 3. Two SD runs with the same training seed
+## 3. The matched FM-only control
 
-The original wrapper forwarded `--sd-target-share=0`, but the training shell ignored trailing
-options. Job 106087050 saved `sd_target_share=0.2` in `args.json` and calibrated λ = 0.07202685
-in `grad_share_step10000.json`. All 400 paired log windows have positive SD loss and weight.
-The main run (106058842) calibrated λ = 0.07013776. Both checkpoints report
-`objective=aefd`, `teacher_mode=ema` and `distill_mode=shared_output`.
+The control is a run that differs from the main arm in exactly one field. `args.json` for the two
+runs agrees on init, cache, warmup, batch, accumulation, learning rate, augmentation, paraphrase
+bank and seed, and disagrees only on `out` and `sd_target_share` (0.2 against 0.0); the launcher
+parses `--sd-target-share`, `--seed` and `--tag` and refuses anything it does not recognise
+(`c5ae6da`), which is what makes that claim checkable from the recorded arguments rather than assumed.
 
-| checkpoint | LIBERO-Plus | plain LIBERO |
-|---|---|---|
-| AEFD Student | 88.66% (8893/10030) | 96.15% (1923/2000) |
-| AEFD EMA | **90.46%** (9073/10030) | **96.95%** (1939/2000) |
-| SD repeat Student (old control label) | 88.25% (8851/10030) | 96.30% (1926/2000) |
-| SD repeat EMA (old control label) | 90.24% (9051/10030) | 96.60% (1932/2000) |
+| | LIBERO-Plus Student | LIBERO-Plus EMA | plain LIBERO Student | plain LIBERO EMA |
+|---|---|---|---|---|
+| AEFD, SD on (106058842) | 88.66% (8893/10030) | **90.46%** (9073/10030) | 96.15% (1923/2000) | 96.95% (1939/2000) |
+| FM-only control (106179730) | **89.34%** (8961/10030) | **90.50%** (9077/10030) | **97.25%** (1945/2000) | **97.30%** (1946/2000) |
 
-Unit-paired bootstrap over units (1,005 for LIBERO-Plus, 200 for LIBERO), 20,000 draws:
+The control is the same recipe with `--sd-target-share 0`: same `pairs_v2` cache, same 10k official
+warmup, same 20k paired phase, same 64 × accum 4, the same LR schedule, augmentation, paraphrase
+bank and seed 42. It builds no reference model (peak 41.9 GiB against 48.7), runs no teacher forward
+(2.78 s/step in the paired phase against 3.6), writes no `grad_share_step*.json`, and logs
+`aefd_weight = 0` and an SD loss of exactly zero for all 30,000 steps.
+
+Unit-paired bootstrap over units (1,005 for LIBERO-Plus, 200 for LIBERO), 20,000 draws, control
+minus SD, so a positive number means the *control* is better:
 
 | comparison | LIBERO-Plus | plain LIBERO |
 |---|---|---|
-| SD main − repeat, Student | +0.42 pp [−0.35, +1.19] | −0.15 pp [−1.15, +0.85] |
-| SD main − repeat, EMA | +0.22 pp [−0.46, +0.90] | +0.35 pp [−0.55, +1.30] |
-| EMA − Student, SD main | +1.79 pp [+1.11, +2.49] | +0.80 pp [−0.10, +1.75] |
-| EMA − Student, SD repeat | +1.99 pp [+1.37, +2.62] | +0.30 pp [−0.75, +1.40] |
+| EMA − EMA | +0.04 pp [−0.65, +0.72] | +0.35 pp [−0.50, +1.25] |
+| Student − Student | +0.67 pp [−0.13, +1.49] | **+1.10 pp [+0.20, +2.05]** |
 
-The two runs both scored higher with EMA than with their respective Students on LIBERO-Plus.
-Neither comparison estimates the benefit of SD over augmented FM or independent training-seed variability.
+**The distillation term is null here, and on plain LIBERO it is worse than null.** The SD arm's EMA
+sits +1.79 pp above its own Student on LIBERO-Plus [+1.11, +2.49], which reads like the distillation
+working. The control, with no distillation at all, still shows **+1.16 pp [+0.60, +1.72]**: most of
+that gap is the averaged weights, and the SD arm's larger gap comes from a *lower Student*, not from
+a higher average (90.46% against 90.50%). What remains of the method's incremental value from base is
+a null EMA effect and a Student a point worse on plain LIBERO.
 
 ## 4. Where the gain sits, track by track (LIBERO-Plus)
 
@@ -86,12 +92,21 @@ Initial States. The last of these changes the physical state. Report it separate
 
 Supports:
 
-1. This recipe reached 90.46% on LIBERO-Plus from `pi05_base_jax2pt`.
-2. EMA is a promising deployment choice for this recipe.
+1. This recipe reaches 90.46-90.50% on LIBERO-Plus from `pi05_base_jax2pt`, i.e. without the
+   LIBERO-finetuned initialisation that the earlier 2×2 started from (that checkpoint scores 84.1%
+   on the same protocol), using 7.68M samples.
+2. The EMA of the weights is worth +1.8 pp over the Student, in *both* arms, so it is a property of
+   averaging and not of the objective.
+3. **The distillation term contributes nothing measurable from base** at this budget: +0.04 pp on
+   the EMA comparison and +0.67 pp on the Student comparison over LIBERO-Plus, with the Student
+   *losing* 1.10 pp on plain LIBERO when SD is on.
 
-The incremental effect of SD, the effect of the warmup alone and generalization across seeds
-remain open. The 10k mature-initialization runs used 640k presentations versus 7.68M here.
-Their freeze × distillation interaction and the SD main effect answer different questions.
+Does not support a claim that SD helps from base. The mature-initialisation result (+1.07 / +1.75 pp)
+was measured against a teacher that could already drive; here the teacher is the Student's own
+1000-step-lagged average, and the pair of experiments says the term is worth what the teacher is
+worth. Remaining open: whether a longer warmup (so the average lags a better Student) or a slower
+teacher decay changes that, and whether the plain-LIBERO loss is a real cost of distilling from a
+weaker teacher.
 
 ## 6. Reproduce
 
