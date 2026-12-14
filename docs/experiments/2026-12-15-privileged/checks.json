@@ -1,0 +1,39 @@
+{
+  "sensor_pixel_matches": 50,
+  "nominal_camera_checks": 40,
+  "additional_sensor_cases": 5,
+  "replanning_after_first_chunk": 45,
+  "duplicate_and_graph": {
+    "libero_goal-1511": {
+      "replans": 23,
+      "sha256": "903169755fdc7e476ab4cf71f39502d44bcdce15f7a09b4244ae3e74a45cb394"
+    },
+    "libero_spatial-0901": {
+      "replans": 24,
+      "sha256": "2453e683ecf385a683fe9f2091c73046436fc2e11a54c61f1eb1b2e3eddfaf37"
+    },
+    "libero_object-1007": {
+      "replans": 31,
+      "sha256": "5f52f630aeda79f2b4f42a6ef9c4f3b67f452f2cd8bb510710b0946d6fb2beb8"
+    },
+    "libero_goal-1771": {
+      "replans": 18,
+      "sha256": "fe3fdd6b38d6e265e22502da3a42701f73a09b442d98a81831762282519c19c0"
+    }
+  },
+  "query_rgb_replays_per_mode": 9,
+  "query_rgb_replans_per_mode": 296,
+  "geometry_queries": 16,
+  "verified_blocks_including_reuse": {
+    "e1": {
+      "replans": 119423,
+      "episodes": 3360,
+      "steps_including_replay": 590987,
+      "elapsed_worker_s": 162324.8779999999,
+      "sensor_frames": 38470,
+      "same_pixels": 0,
+      "camera_frames": 80953,
+      "reuse": 0
+    }
+  }
+}

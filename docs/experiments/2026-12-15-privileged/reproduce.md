@@ -142,6 +142,10 @@ For the extended comparison, keep the two seeds in one pair of tables and the tw
 
 ```bash
 core=(fm20_p fm20_c fm30_p fm30_c sd20_p sd20_c sd30_p sd30_c)
+for name in fm10 sd10
+do
+    evaluate_frozen 0 "$name" --views p c --workers 8 --graph --query-rgb --seed 20261216
+done
 for name in fm20 fm30 sd20 sd30
 do
     evaluate_frozen 0 "$name" --views p c --workers 8 --graph --query-rgb --seed 20261216
@@ -151,7 +155,7 @@ python -m ecsd.eval.privileged.collect --root "$R" --docs "$J" --out "$R/e1.csv"
     --arms fm10_p sd10_p fm20_p sd20_p fm30_p sd30_p fm10_c sd10_c fm20_c sd20_c fm30_c sd30_c \
     released_p released_c fm30_text fm30_both fm30_early fm30_late fm20_text fm20_both
 python -m ecsd.eval.privileged.collect --root "$R" --docs "$J" --out "$R/e1_second.csv" \
-    --arms "${core[@]}" --seed 20261216
+    --arms "${core[@]}" fm10_p fm10_c sd10_p sd10_c --seed 20261216
 python -m ecsd.eval.privileged.collect --root "$R" --docs "$J" --out "$R/e1_reserve.csv" \
     --arms "${core[@]}" --split reserve --cameras "$R/cameras_reserve.csv"
 python -m ecsd.eval.privileged.stats --docs "$R" --label e1 "$R/e1.csv"
@@ -345,11 +349,28 @@ With `--repeats`, [the repeated-seed tables](repeat_repeats.csv) keep one row pe
 python -m ecsd.eval.privileged.branches --root "$R" --docs "$J" --split reserve --out "$R/branches_reserve.csv"
 evaluate_frozen 1 fm30 --phase e2 --branches "$R/branches_reserve.csv" --split reserve --workers 8 --graph --query-rgb \
     --views p c one delayed redraw redraw_c redraw_one redraw_delayed
+for name in fm20 released
+do
+    evaluate_frozen 0 "$name" --phase e2 --branches "$R/branches_reserve.csv" --split reserve \
+        --workers 8 --graph --query-rgb --views redraw redraw_c
+done
 python -m ecsd.eval.privileged.collect --root "$R" --docs "$J" --out "$R/e2_reserve.csv" \
     --branches "$R/branches_reserve.csv" --split reserve --arms fm30_p fm30_c fm30_one fm30_delayed \
-    fm30_redraw fm30_redraw_c fm30_redraw_one fm30_redraw_delayed
+    fm30_redraw fm30_redraw_c fm30_redraw_one fm30_redraw_delayed \
+    fm20_redraw fm20_redraw_c released_redraw released_redraw_c
 python -m ecsd.eval.privileged.stats --docs "$R" --label e2_reserve --branches "$R/e2_reserve.csv"
 python -m ecsd.eval.privileged.factors --docs "$R" --label e2_reserve --study e2 "$R/e2_reserve.csv"
 python -m ecsd.eval.privileged.stats --docs "$R" --label e2_expanded --branches "$R/e2.csv" "$R/e2_reserve.csv"
 python -m ecsd.eval.privileged.factors --docs "$R" --label e2_expanded --study e2 "$R/e2.csv" "$R/e2_reserve.csv"
 ```
+
+### Comparing sampled commands at matched physical times
+
+```bash
+CUDA_VISIBLE_DEVICES=1 MUJOCO_EGL_DEVICE_ID=1 EGL_DEVICE_ID=1 \
+    python -m ecsd.eval.privileged.progression --root "$R" --docs "$J" --out "$R/progression.csv"
+```
+
+The images live only in memory during the probe. The server retains predictions in normalized and controller coordinates. Each pair uses the same eight noise keys across both policies, both histories, both images and every landmark. The actual draw that produced the original trajectory is used only for checking the query. The column `at` is space separated. A record can represent more than one landmark. The labels `matched1` and `matched2` always refer to the timestamps of the successful member of the pair. The `own` labels use the episode's own duration. The fields ending in `mse` excluding `command_mse` and both additive variance components use the normalized continuous commands in the first five actions. `flip` uses the sign of the actual gripper command.
+
+The first direct in-process check of the landmark actions failed at the very first decision. The simulator returns CHW arrays with channel-last storage after a NumPy transpose. Our socket evaluator serializes them in C order. The two representations contain identical pixel values and have different strides. On the first state, using the original strides changed the largest command coordinate by 0.00469. A contiguous copy and the normal socket serialization both reproduced the original command exactly. The failed probe was discarded. The corrected probe explicitly matches socket storage and rejects any disagreement with the recorded FM30 command. It also runs a separate negative control with the original strides and the recorded noise on those same images. The negative-control commands never drive the simulator. The two primary experiments use the socket evaluator throughout. The field analysis separately checks the stored commands.

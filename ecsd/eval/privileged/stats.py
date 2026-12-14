@@ -130,6 +130,9 @@ def comparisons(arms):
         ("fm30_c", "sd30_c"),
         ("fm30_p", "released_p"),
         ("fm30_c", "released_c"),
+        ("fm20_p", "released_p"),
+        ("fm20_c", "released_c"),
+        ("fm30_p", "fm20_c"),
         ("fm20_p", "fm30_p"),
         ("sd20_p", "sd30_p"),
         ("fm20_c", "fm30_c"),
@@ -329,6 +332,15 @@ def e2(paths):
         raise ValueError("Control continuation did not reproduce its source")
     rates, paired = [], []
     extra = [
+        ("fm20_redraw", "fm20_redraw_c"),
+        ("released_redraw", "released_redraw_c"),
+        ("fm30_redraw", "fm20_redraw"),
+        ("fm30_redraw", "fm20_redraw_c"),
+        ("fm30_redraw_c", "fm20_redraw_c"),
+        ("fm30_redraw", "released_redraw"),
+        ("fm30_redraw", "released_redraw_c"),
+        ("fm30_redraw_c", "released_redraw_c"),
+        ("fm20_redraw_c", "released_redraw_c"),
         ("fm30_p", "fm30_motion"),
         ("fm30_p", "fm30_grip"),
         ("fm30_motion", "fm30_c"),

@@ -25,6 +25,7 @@ from ecsd.eval.privileged.objects import PARK, classify, exchange, relocate_item
 from ecsd.eval.privileged.observe import hold_rgb, render_nominal
 from ecsd.eval.privileged.occupancy import nearest
 from ecsd.eval.privileged.profiles import landmarks, metric
+from ecsd.eval.privileged.progression import points, scores, wire_images
 from ecsd.eval.privileged.retrieval import decide, digest, effective, jaccard, rank, routed
 from ecsd.eval.privileged.rollout import compose, intervention, prompt_for, verify
 from ecsd.eval.privileged.signals import compare_on_fm_path, distribution, metrics, sign_gap
@@ -638,6 +639,37 @@ def test_repeat_products_separate_same_direction_from_reversed_switches():
     assert scores["on_clean_wins"] - scores["on_clean_losses"] == scores["cross_draw"]
     with pytest.raises(ValueError, match="Different"):
         reproducibility(rows[:-1], ["fm30_p", "fm30_c"])
+
+
+def test_time_probe_uses_the_measured_hand_clock_and_ignores_unexecuted_predictions():
+    contacts = np.zeros(46)
+    contacts[11] = 2
+    data = {"contacts": contacts, "step": np.arange(0, 45, 5)}
+    times = points(data, (3, 6), (1, 4))
+    assert times["own1"] == times["touch"] == 3
+    assert times["touch20"] == 7
+    assert times["matched2"] == times["s20"] == 4
+    assert "s60" not in times
+    a = np.zeros((1, 8, 2, 10, 14))
+    a[:, :, 1, 5:] = 100
+    a[:, :, 1, :5, :6] = 2
+    a[:, :, 1, :5, -1] = 1
+    result = next(scores([{}], "fm30", a))
+    assert result["paired_mse"] == 4
+    assert result["command_mse"] == 0
+    assert result["flip"] == 1
+
+
+def test_time_probe_preserves_pixel_values_and_reproduces_socket_strides():
+    import pickle
+
+    p = np.arange(2 * 5 * 5 * 3, dtype=np.uint8).reshape(2, 5, 5, 3).transpose(0, 3, 1, 2)
+    c = p[..., ::-1]
+    for raw, copied in zip((p, c), wire_images(p, c), strict=True):
+        received = pickle.loads(pickle.dumps(raw, protocol=pickle.HIGHEST_PROTOCOL))
+        assert copied.strides == received.strides
+        assert copied.flags.c_contiguous
+        np.testing.assert_array_equal(raw, copied)
 
 
 def test_holding_unqueried_rgb_keeps_sensor_metadata_and_restores_the_callbacks():
