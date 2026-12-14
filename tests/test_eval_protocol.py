@@ -148,3 +148,7 @@ def test_cluster_passthrough_phase_env_and_dry_run(tmp_path):
                        "--out", str(dry_out), "--dry-run"])
     assert rc == 0
     assert not (dry_out / "protocol.json").exists()
+    assert not (dry_out / "config").exists()
+    assert cluster.main(["--ckpt", str(tmp_path / "ckpt"), "--bench", "libero_plus",
+                         "--suites", "libero_goal", "--out", str(dry_out), "--dry-run"]) == 0
+    assert not (dry_out / "config").exists()

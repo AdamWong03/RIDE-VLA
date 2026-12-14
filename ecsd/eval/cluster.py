@@ -272,7 +272,10 @@ def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     if role == "all" and args.bench == "both":
         return both(args)
-    if role == "all":
+    # Static dry-run counts need neither a simulator checkout nor a generated config.
+    # Track-restricted Plus plans still read the checkout's registry.
+    needs_registry = args.bench == "libero_plus" and (args.per_track or args.only_tracks)
+    if role == "all" and (not args.dry_run or needs_registry):
         # One bench, in this process. `both()` gives each phase child the LIBERO checkout on
         # PYTHONPATH and its own LIBERO_CONFIG_PATH; a single-bench run has no phase child, so
         # without this every shard -- and `planned_units` right here, which imports the benchmark to
