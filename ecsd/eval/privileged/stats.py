@@ -225,8 +225,7 @@ def records(manifest, outcomes):
     return allrows, arms
 
 
-def reproducibility(rows, arms):
-    """Estimate the second moment of ID-specific success gaps with independent evaluations."""
+def repeats(rows, arms):
     blocks = defaultdict(dict)
     for r in rows:
         blocks[r["seed"]][r["uid"]] = r
@@ -235,19 +234,25 @@ def reproducibility(rows, arms):
     x, y = blocks.values()
     if set(x) != set(y) or len(x) + len(y) != len(rows):
         raise ValueError("Different or duplicated IDs")
-    summary = []
     tracks = sorted({r["track"] for r in rows})
     for track in [*tracks, "combined"] if len(tracks) > 1 else tracks:
         uids = [uid for uid in x if track == "combined" or x[uid]["track"] == track]
         design = Clusters([x[uid] for uid in uids], population=True)
+        yield track, design, {k: np.array([[int(block[i][k]) for i in uids] for block in (x, y)]) for k in arms}
+
+
+def reproducibility(rows, arms):
+    """Estimate the second moment of ID-specific success gaps with independent evaluations."""
+    summary = []
+    for track, design, values_by_arm in repeats(rows, arms):
         for base, treatment in comparisons(arms):
-            a, b = [np.array([int(block[uid][treatment]) - int(block[uid][base]) for uid in uids]) for block in (x, y)]
+            a, b = values_by_arm[treatment] - values_by_arm[base]
             product = a * b
             result = {
                 "track": track,
                 "baseline": base,
                 "intervention": treatment,
-                "ids": len(uids),
+                "ids": len(a),
                 "tasks": design.clusters,
                 "changed_first": int(np.count_nonzero(a)),
                 "changed_second": int(np.count_nonzero(b)),
@@ -267,6 +272,46 @@ def reproducibility(rows, arms):
                 result[name + "_lo"], result[name + "_hi"] = interval(values[1:])
             summary.append(result)
     return rounded(summary)
+
+
+def transfer_between_seeds(rows, arms):
+    """Do the IDs benefiting from clean input also benefit from changing checkpoints on an independent draw?"""
+    result = []
+    for track, design, values in repeats(rows, arms):
+        for step, other in (("20", "30"), ("30", "20")):
+            p, c = "fm" + step + "_p", "fm" + step + "_c"
+            if not {p, c} <= values.keys():
+                continue
+            a, b = values[c] - values[p]
+            for base, alternative in (
+                (p, c),
+                (p, "sd" + step + "_p"),
+                (c, "sd" + step + "_c"),
+                (p, "fm" + other + "_p"),
+                (c, "fm" + other + "_c"),
+            ):
+                if alternative not in values:
+                    continue
+                m, n = values[alternative] - values[base]
+                header = {
+                    "track": track,
+                    "anchor": p,
+                    "clean": c,
+                    "baseline": base,
+                    "alternative": alternative,
+                    "ids": len(a),
+                    "tasks": design.clusters,
+                }
+                for measure, score in (
+                    ("same_draw", (a * m + b * n) / 2),
+                    ("cross_draw", (a * n + b * m) / 2),
+                    ("on_clean_wins", ((a > 0) * n + (b > 0) * m) / 2),
+                    ("on_clean_losses", ((a < 0) * n + (b < 0) * m) / 2),
+                ):
+                    scores = design.mean(score)
+                    lo, hi = interval(scores[1:])
+                    result.append({**header, "measure": measure, "mean": scores[0], "lo": lo, "hi": hi})
+    return rounded(result)
 
 
 def e2(paths):
@@ -356,6 +401,8 @@ def main():
         rates, paired = e1(rows, arms)
         if args.repeats:
             write_csv(args.docs / f"{args.label}_repeats.csv", reproducibility(rows, arms))
+            if paired_effects := transfer_between_seeds(rows, arms):
+                write_csv(args.docs / f"{args.label}_transfer.csv", paired_effects)
     write_csv(args.docs / f"{args.label}_rates.csv", rates)
     write_csv(args.docs / f"{args.label}_paired.csv", paired)
 

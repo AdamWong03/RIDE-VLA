@@ -300,10 +300,13 @@ python -m ecsd.eval.privileged.census --manifest "$J/manifest.csv" --cameras "$R
 cp "$J/weights.json" "$R/outer/"
 cp -R "$R/calibration" "$R/outer/"
 python -m ecsd.eval.privileged.setup registry --root "$R/outer" --manifest "$R/outer/manifest.csv"
-python -m ecsd.eval.privileged.run --root "$R/outer" --docs "$R/outer" --gpu 1 --model fm30 \
-    --split edge --views p c --workers 8 --graph --query-rgb
+for name in fm30 sd30
+do
+    python -m ecsd.eval.privileged.run --root "$R/outer" --docs "$R/outer" --gpu 1 --model "$name" \
+        --split edge --views p c --workers 8 --graph --query-rgb
+done
 python -m ecsd.eval.privileged.collect --root "$R/outer" --docs "$R/outer" --split edge \
-    --out "$R/edge.csv" --cameras "$R/edge_cameras.csv" --arms fm30_p fm30_c
+    --out "$R/edge.csv" --cameras "$R/edge_cameras.csv" --arms fm30_p fm30_c sd30_p sd30_c
 python -m ecsd.eval.privileged.census --manifest "$J/manifest.csv" --out "$R/census.csv" \
     --cameras "$R/cameras.csv" "$R/cameras_reserve.csv" "$R/edge_cameras.csv"
 cmp "$R/outer/census.csv" "$R/census.csv"
@@ -332,4 +335,21 @@ python -m ecsd.eval.privileged.groups --docs "$J" --study geometry --out "$R/geo
 python -m ecsd.eval.privileged.groups --docs "$J" --study layout --out "$R/layout_groups.csv" "$R/layout_outcomes.csv"
 python -m ecsd.eval.privileged.groups --docs "$J" --study language --out "$R/language_groups.csv" \
     "$R/language_outcomes.csv" "$R/language_reserve.csv" "$R/language_rest.csv"
+```
+
+With `--repeats`, [the repeated-seed tables](repeat_repeats.csv) keep one row per contrast and track. The [transfer table](repeat_transfer.csv) uses fractions over all IDs for both same- and crossed-seed products, and for the signed contribution to the alternative checkpoint's result on IDs with clean-only wins or losses on the other seed. The crossed product equals the difference between the last two contributions. See [the analysis definitions](protocol.md).
+
+### Additional continuation sample
+
+```bash
+python -m ecsd.eval.privileged.branches --root "$R" --docs "$J" --split reserve --out "$R/branches_reserve.csv"
+evaluate_frozen 1 fm30 --phase e2 --branches "$R/branches_reserve.csv" --split reserve --workers 8 --graph --query-rgb \
+    --views p c one delayed redraw redraw_c redraw_one redraw_delayed
+python -m ecsd.eval.privileged.collect --root "$R" --docs "$J" --out "$R/e2_reserve.csv" \
+    --branches "$R/branches_reserve.csv" --split reserve --arms fm30_p fm30_c fm30_one fm30_delayed \
+    fm30_redraw fm30_redraw_c fm30_redraw_one fm30_redraw_delayed
+python -m ecsd.eval.privileged.stats --docs "$R" --label e2_reserve --branches "$R/e2_reserve.csv"
+python -m ecsd.eval.privileged.factors --docs "$R" --label e2_reserve --study e2 "$R/e2_reserve.csv"
+python -m ecsd.eval.privileged.stats --docs "$R" --label e2_expanded --branches "$R/e2.csv" "$R/e2_reserve.csv"
+python -m ecsd.eval.privileged.factors --docs "$R" --label e2_expanded --study e2 "$R/e2.csv" "$R/e2_reserve.csv"
 ```

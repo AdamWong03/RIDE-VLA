@@ -137,7 +137,8 @@ def main():
         ):
             raise ValueError("Incomplete large-angle inventory")
         for tag, data in (("edge", edge), ("census", block)):
-            summary.extend(counts(data, [("fm30_p", "fm30_c")], tag, "camera", "swing>45"))
+            comparisons = [("fm30_p", "fm30_c"), ("sd30_p", "sd30_c"), ("fm30_p", "sd30_p"), ("fm30_c", "sd30_c")]
+            summary.extend(counts(data, comparisons, tag, "camera", "swing>45"))
     write_csv(args.out, rounded(summary))
 
 

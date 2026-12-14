@@ -29,7 +29,7 @@ from ecsd.eval.privileged.retrieval import decide, digest, effective, jaccard, r
 from ecsd.eval.privileged.rollout import compose, intervention, prompt_for, verify
 from ecsd.eval.privileged.signals import compare_on_fm_path, distribution, metrics, sign_gap
 from ecsd.eval.privileged.stages import markers
-from ecsd.eval.privileged.stats import Clusters, e2, records, reproducibility
+from ecsd.eval.privileged.stats import Clusters, e2, records, reproducibility, transfer_between_seeds
 from ecsd.eval.privileged.support import all_positions
 from ecsd.eval.privileged.transfer import shifts
 from ecsd.eval.privileged.transitions import informative
@@ -628,6 +628,14 @@ def test_repeat_products_separate_same_direction_from_reversed_switches():
     assert result["second_moment"] == 0.25
     assert result["conditional_variance"] == 0.625
     assert result["win_on_other_seed"] == 0.125
+    for row in rows:
+        row["sd30_p"] = row["fm30_c"]
+    shared = transfer_between_seeds(rows, ["fm30_p", "fm30_c", "sd30_p"])
+    scores = {r["measure"]: r["mean"] for r in shared if r["alternative"] == "sd30_p"}
+    assert scores["same_draw"] == result["discordance"]
+    assert scores["cross_draw"] == result["second_moment"]
+    assert scores["on_clean_wins"] == result["win_on_other_seed"]
+    assert scores["on_clean_wins"] - scores["on_clean_losses"] == scores["cross_draw"]
     with pytest.raises(ValueError, match="Different"):
         reproducibility(rows[:-1], ["fm30_p", "fm30_c"])
 
