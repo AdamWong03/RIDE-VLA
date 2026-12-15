@@ -82,7 +82,7 @@ from ecsd.eval.privileged.stats import (
     transfer_between_seeds,
 )
 from ecsd.eval.privileged.support import all_positions
-from ecsd.eval.privileged.touch import at_contact, report
+from ecsd.eval.privileged.touch import at_contact, probe_values, report
 from ecsd.eval.privileged.transfer import shifts
 from ecsd.eval.privileged.transitions import informative
 from ecsd.eval.privileged.utility import concentration, first_chunk
@@ -519,6 +519,20 @@ def test_coupling_tables_separate_noise_and_signs_from_continuous_movements():
     assert float(scores["fresh", "sign"]["full"]) == 16
     with pytest.raises(ValueError, match="Incomplete coupling"):
         list(coupling_summary(branches, data[1:]))
+
+
+def test_contact_ratio_has_a_matching_denominator_and_requires_a_switch():
+    record = {"p": "0", "late": "1", "step": "0", "paired_mse": "2", "redraw_mse": "1", "ratio": "2"}
+    assert probe_values(record)["ratio"] == 2
+    for changed in ({"redraw_mse": "0"}, {"ratio": "1"}, {"ratio": "nan"}, {"paired_mse": "-2", "ratio": "-2"}):
+        with pytest.raises(ValueError, match="ratio"):
+            probe_values({**record, **changed})
+    with pytest.raises(ValueError, match="without a switch"):
+        probe_values(dict(record, step=""))
+    missing = dict(record, step="", paired_mse="", redraw_mse="", ratio="")
+    with pytest.raises(ValueError, match="without a switch"):
+        probe_values(missing)
+    assert probe_values(dict(missing, late="0"))["ratio"] is None
 
 
 def test_contact_rule_uses_fixed_ratio_and_keeps_missing_queries_in_the_denominator():

@@ -1,0 +1,16 @@
+job,model,states,sampled_chunks,measured_s
+fields_sample,fm30,4,264,72.12
+field_fm30,fm30,64,4224,513.88
+field_released,released,68,4488,766.53
+field_fm20,fm20,68,4488,470.7
+field_sd20,sd20,68,4488,580.68
+field_sd30,sd30,68,4488,508.04
+progression_replay,,288,0,785.64
+progression,fm30,288,6336,916.29
+progression,sd30,288,5184,764.23
+descriptors,fm20,68,3264,466.11
+descriptors,fm30,68,3264,442.77
+coupling,fm30,68,4896,884.71
+coupling,sd30,68,4896,836.31
+touch_primary,fm30,480,8640,1184.82
+touch_reserve,fm30,948,17064,2326.49

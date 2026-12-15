@@ -145,6 +145,21 @@ def report(rows):
     return rounded(pairs), rounded(ranks)
 
 
+def probe_values(row):
+    """Recompute the switch statistic from both stored squared distances."""
+    outcomes = {key: int(row[key]) for key in ("p", "late")}
+    if not set(outcomes.values()) <= {0, 1}:
+        raise ValueError("Invalid contact outcome")
+    if not row["step"]:
+        if outcomes["p"] != outcomes["late"] or any(row[k] for k in ("paired_mse", "redraw_mse", "ratio")):
+            raise ValueError("Changed outcome or measured a probe without a switch")
+        return {**outcomes, "paired_mse": None, "ratio": None}
+    a, b, ratio = (float(row[k]) for k in ("paired_mse", "redraw_mse", "ratio"))
+    if not np.isfinite([a, b, ratio]).all() or a < 0 or b <= 0 or ratio != a / b:
+        raise ValueError("Invalid contact ratio")
+    return {**outcomes, "paired_mse": a, "ratio": a / b}
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--docs", type=Path, required=True)
@@ -163,8 +178,7 @@ def main():
     if [r["uid"] for r in data] != [r["uid"] for r in rows]:
         raise ValueError("Incomplete probe")
     for r, s in zip(rows, data, strict=True):
-        r.update({k: int(s[k]) for k in ("p", "late")})
-        r.update({k: float(s[k]) if s[k] else None for k in ("paired_mse", "ratio")})
+        r.update(probe_values(s))
     comparisons, ranks = report(rows)
     write_csv(args.docs / (base + "_paired.csv"), comparisons)
     write_csv(args.docs / (base + "_concordance.csv"), ranks)

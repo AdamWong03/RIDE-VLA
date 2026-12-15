@@ -1,0 +1,7 @@
+track,metric,eligible_failures,pairs,tasks,pp,lo,hi
+camera,paired_mse,23,121,11,78.426501,64.690278,90.136054
+camera,ratio,23,121,11,74.554865,61.047024,85.079493
+sensor,paired_mse,6,18,6,55.555556,27.777778,77.777778
+sensor,ratio,6,18,6,50.0,27.777778,66.666667
+combined,paired_mse,29,139,14,73.694581,59.259177,86.998708
+combined,ratio,29,139,14,69.474548,56.819728,80.389649

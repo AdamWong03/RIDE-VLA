@@ -106,20 +106,24 @@ def rebuild(d, core):
     run("groups", "--study", "e1", "--out", d / "e1_groups.csv", d / "e1.csv", d / "e1_reserve.csv")
     table("e1_reserve")
     table("expanded", "e1", "e1_reserve")
-    if core:
-        return
-    table("e1_second", factors=False)
-    table("repeat", "e1", "e1_second")
     for split in ("primary", "reserve"):
         run("touch", "--split", split)
-    names = ("language_outcomes", "language_reserve", "language_rest")
+    if core:
+        return
+    if (d / "e1_second.csv").exists():
+        table("e1_second", factors=False)
+        table("repeat", "e1", "e1_second")
+    names = ["language_outcomes"]
+    if (d / "language_reserve.csv").exists():
+        names.extend(("language_reserve", "language_rest"))
     inputs = [d / (x + ".csv") for x in names]
-    run("groups", "--study", "language", "--out", d / "language_groups.csv", *inputs)
     run("items", "--study", "language", *inputs)
     for name in names:
         table("language" if name == "language_outcomes" else name, name, study="language")
-    table("language_followup", "language_reserve", "language_rest", study="language")
-    table("language_all", *names, study="language")
+    if len(names) > 1:
+        run("groups", "--study", "language", "--out", d / "language_groups.csv", *inputs)
+        table("language_followup", "language_reserve", "language_rest", study="language")
+        table("language_all", *names, study="language")
     run("routing", *inputs)
     run("goal_stats")
 
@@ -127,17 +131,18 @@ def rebuild(d, core):
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--docs", type=Path, default=Path("docs/experiments/2026-12-15-privileged"))
-    p.add_argument("--core", action="store_true", help="Primary and reserve E1, camera, E2 and E3")
+    p.add_argument("--core", action="store_true", help="Primary and reserve E1, camera, contact, E2 and E3")
     args = p.parse_args()
     names = "manifest e1 timing e2 e2_signals e2_support primary_fm30_p_landmarks coupling"
     names += " e2_events e2_field_steps e3_commands e3_distances channel_replay"
     names += " e1_reserve e2_reserve e3_reserve_commands e3_reserve_distances geometry census"
-    names += " e2_reserve_support reserve_fm30_p_landmarks geometry_reserve"
+    names += " e2_reserve_support reserve_fm30_p_landmarks geometry_reserve touch_primary touch_reserve"
     if not args.core:
-        names += " e1_second touch_primary touch_reserve"
-        names += " language retrieval choices reach vacancy"
-        for f in ("language_outcomes", "language_reserve", "language_rest"):
-            names += " " + f + " " + f + "_stages"
+        names += " language retrieval choices reach vacancy language_outcomes language_outcomes_stages"
+        if (args.docs / "e1_second.csv").exists():
+            names += " e1_second"
+        if any((args.docs / f"language_{s}.csv").exists() for s in ("reserve", "rest")):
+            names += " language_reserve language_reserve_stages language_rest language_rest_stages"
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp)
         for name in names.split():

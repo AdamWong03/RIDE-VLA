@@ -4,11 +4,15 @@ The original server-side working directory is `runs/privileged_20261215/` under 
 
 ## Recompute the main comparisons without GPUs
 
+Run `python -m ecsd.eval.privileged.verify_tables` for the published tables, including the completed primary language comparisons and object interventions. This snapshot has no complete second evaluation seed or extended language rollouts. The stopped rows are archived separately. The language text audit covers the inventory, while policy evaluation uses 320 IDs.
+
 From the repository root run `python -m ecsd.eval.privileged.verify_tables --core`. This reselects both sets of branches from E1 outcomes and durations, checks the corresponding E2 control durations and recomputes the primary paired, factorial and signal tables. For primary and reserve it also reconstructs the six E3 outcomes and durations from the command records, checks them against E2 and recomputes the paired estimates, task counts, clipping and movement distances. The script uses a temporary directory and compares the resulting bytes with the published CSVs. Use the pinned NumPy version and one BLAS thread for exact comparisons. This checks the aggregation and selection. Verifying the simulator histories and the policy itself requires the server assets.
 
 It also checks that the camera decomposition on both splits and the primary timing controls reuse the E1 outcomes and step counts. It rebuilds the camera tables and E1 subgroups, including task-matched angle comparisons. Both E1 and E2 paired and factorial estimates are checked separately on the primary, reserve and pooled data. E2 also includes overlaps and matched contrasts. Pooled comparisons require all involved arms in every included block.
 
 For E1 the `*_view_gap_change.csv` tables use all eight paired outcomes on the same ID. At each checkpoint calculate (SD clean − SD perturbed) − (FM clean − FM perturbed). Subtract the 20k contrast from the 30k contrast before resampling whole tasks. This exploratory comparison was added after seeing both time points. It describes two historical runs with different weights at the end of warmup.
+
+The contact checks compare the original and switched outcomes and switch steps to E1. The CPU analysis reconstructs the decision ratio from the two saved squared distances and checks the resulting paired and rank tables for each split. Reconstructing the distances themselves and the adjacent forecast directions requires the probe arrays on the server.
 
 ## Environment
 
@@ -157,17 +161,12 @@ python -m ecsd.eval.privileged.stats --docs "$J" --label e1 "$J/e1.csv"
 python -m ecsd.eval.privileged.stats --docs "$J" --label e2 --branches "$J/e2.csv"
 ```
 
-For the extended comparison, keep the two seeds in one pair of tables and the two disjoint draws under the first seed in another. Pooling one draw with twice as many random streams as the other would give those IDs extra weight.
+For the extended comparison, use only the two disjoint sets of IDs under seed 20261215. All pooled estimates below use that seed.
 
 ```bash
 core=(fm20_p fm20_c fm30_p fm30_c sd20_p sd20_c sd30_p sd30_c)
-for name in fm10 sd10
-do
-    evaluate_frozen 0 "$name" --views p c --workers 8 --graph --query-rgb --seed 20261216
-done
 for name in fm20 fm30 sd20 sd30
 do
-    evaluate_frozen 0 "$name" --views p c --workers 8 --graph --query-rgb --seed 20261216
     evaluate_frozen 0 "$name" --views p c --workers 8 --graph --query-rgb --split reserve
 done
 evaluate_frozen 0 fm30 --views late --workers 8 --graph --query-rgb --split reserve
@@ -176,14 +175,10 @@ evaluate_frozen 1 fm20 --views text both --workers 8 --graph --query-rgb --split
 python -m ecsd.eval.privileged.collect --root "$R" --docs "$J" --out "$R/e1.csv" --cameras "$R/cameras.csv" \
     --arms fm10_p sd10_p fm20_p sd20_p fm30_p sd30_p fm10_c sd10_c fm20_c sd20_c fm30_c sd30_c \
     released_p released_c fm30_text fm30_both fm30_late fm20_text fm20_both
-python -m ecsd.eval.privileged.collect --root "$R" --docs "$J" --out "$R/e1_second.csv" \
-    --arms "${core[@]}" fm10_p fm10_c sd10_p sd10_c --seed 20261216
 python -m ecsd.eval.privileged.collect --root "$R" --docs "$J" --out "$R/e1_reserve.csv" \
     --arms "${core[@]}" fm30_late fm30_text fm30_both fm20_text fm20_both --split reserve --cameras "$R/cameras_reserve.csv"
 python -m ecsd.eval.privileged.stats --docs "$R" --label e1 "$R/e1.csv"
-python -m ecsd.eval.privileged.stats --docs "$R" --label e1_second "$R/e1_second.csv"
 python -m ecsd.eval.privileged.stats --docs "$R" --label e1_reserve "$R/e1_reserve.csv"
-python -m ecsd.eval.privileged.stats --docs "$R" --label repeat --repeats "$R/e1.csv" "$R/e1_second.csv"
 python -m ecsd.eval.privileged.stats --docs "$R" --label expanded "$R/e1.csv" "$R/e1_reserve.csv"
 python -m ecsd.eval.privileged.factors --docs "$R" --label e1 "$R/e1.csv"
 python -m ecsd.eval.privileged.factors --docs "$R" --label expanded "$R/e1.csv" "$R/e1_reserve.csv"
@@ -264,28 +259,12 @@ cmp "$J/judge.json" "$R/judge.json"
 cmp "$J/retrieval.csv" "$R/retrieval.csv"
 python -m ecsd.eval.privileged.history --plus "$PLUS" --docs "$R" --out "$R/history.csv"
 cmp "$J/history.csv" "$R/history.csv"
-for split in primary reserve rest
-do
-    extra=()
-    label=language_$split
-    if [[ $split == primary ]]
-    then
-        extra=(other)
-        label=language_outcomes
-    fi
-    evaluate_frozen 0 fm30 --phase language --split "$split" --views p c retrieved choice "${extra[@]}" --workers 8 --graph --query-rgb
-    evaluate_frozen 1 sd30 --phase language --split "$split" --views p c retrieved choice --workers 8 --graph --query-rgb
-    more=()
-    if [[ $split == primary ]]
-    then
-        more=(fm30_other)
-    fi
-    python -m ecsd.eval.privileged.collect --study language --split "$split" --docs "$J" --root "$R" \
-        --out "$R/$label.csv" --arms fm30_p fm30_c fm30_retrieved fm30_choice "${more[@]}" sd30_p sd30_c sd30_retrieved sd30_choice
-done
+evaluate_frozen 0 fm30 --phase language --split primary --views p c retrieved choice --workers 8 --graph --query-rgb
+evaluate_frozen 1 sd30 --phase language --split primary --views p c choice --workers 8 --graph --query-rgb
+python -m ecsd.eval.privileged.collect --study language --split primary --docs "$J" --root "$R" \
+    --out "$R/language_outcomes.csv" --arms fm30_p fm30_c fm30_retrieved fm30_choice sd30_p sd30_c sd30_choice
 python -m ecsd.eval.privileged.stats --study language --docs "$R" --label language "$R/language_outcomes.csv"
-python -m ecsd.eval.privileged.stats --study language --docs "$R" --label language_all \
-    "$R/language_outcomes.csv" "$R/language_reserve.csv" "$R/language_rest.csv"
+python -m ecsd.eval.privileged.factors --study language --docs "$R" --label language_outcomes "$R/language_outcomes.csv"
 ```
 
 The two-way choice reads only the prompt and the top two distinct tasks from GTE. It compares A and B with Qwen2.5-7B-Instruct under both permutations, averages the signed logit margins after undoing the permutation and breaks exact ties in favor of the initial leader. Prompt templates, token checks and extraction are in `retrieval.py`. Each externally selected prompt is scored on the original task, even when the retrieved name differs. The last 586 language IDs were appended in a separate block, preserving the first 951 IDs, their order and all precomputed text predictions.
@@ -457,11 +436,8 @@ python -m ecsd.eval.privileged.groups --docs "$J" --study e1 --out "$R/e1_groups
     "$R/e1.csv" "$R/e1_reserve.csv"
 python -m ecsd.eval.privileged.groups --docs "$J" --study geometry --out "$R/geometry_groups.csv" \
     "$R/geometry.csv" "$R/geometry_reserve.csv"
-python -m ecsd.eval.privileged.groups --docs "$J" --study language --out "$R/language_groups.csv" \
-    "$R/language_outcomes.csv" "$R/language_reserve.csv" "$R/language_rest.csv"
 ```
 
-With `--repeats`, the command writes one row per contrast and track to `repeat_repeats.csv`. Its second output, `repeat_transfer.csv`, uses fractions over all IDs for both same- and crossed-seed products, and for the signed contribution to the alternative checkpoint's result on IDs with clean-only wins or losses on the other seed. The crossed product equals the difference between the last two contributions. See [the analysis definitions](protocol.md).
 
 For `e1_groups_angles.csv`, `view=c-p` measures the effect of the nominal front camera within each policy. For `model=sd30-fm30`, subtract the two policy means at fixed input (`p` or `c`) or subtract their respective camera gains (`c-p`). Apply all subtractions to the same tasks within each range before taking high minus low and resampling. The analogous 20k rows use the same convention.
 
@@ -522,7 +498,7 @@ The interrupted SD20 continuation job stopped on a wrist-image mismatch on the s
 
 ```bash
 python -m ecsd.eval.privileged.prefix --plus "$PLUS" --docs "$J"
-python -m ecsd.eval.privileged.routing --docs "$J" "$J/language_outcomes.csv" "$J/language_reserve.csv" "$J/language_rest.csv"
+python -m ecsd.eval.privileged.routing --docs "$J" "$J/language_outcomes.csv"
 ```
 
 `language_decisions.csv` reports raw counts by exact label match and strict agreement of the two candidate orders. The wins and losses compare unconditional choice against using the original wording. `language_routing.csv` evaluates the prompt rule including all IDs, first on separate samples and then on the census. The `guarded` option uses the two-way choice only when the two orderings prefer the same task, otherwise the original prompt. No task label goes into this rule. If a check is wanted before completing all three blocks, supply only the finished file(s).
@@ -532,7 +508,7 @@ The [known-command check](prefix_coverage.json) computes the prefix decision on 
 Compare which item moved and what was achieved on each side of the intervention. Every `*_stages.csv` is assembled during collection from the step-level traces in Object and Spatial. The definition of a new alternative placement requires a false-to-true transition for that individual item. A correct ending has priority over all intermediate events.
 
 ```bash
-python -m ecsd.eval.privileged.items --docs "$J" --study language "$J/language_outcomes.csv" "$J/language_reserve.csv" "$J/language_rest.csv"
+python -m ecsd.eval.privileged.items --docs "$J" --study language "$J/language_outcomes.csv"
 ```
 
 ## Matched continuation checks
@@ -643,18 +619,56 @@ The separate FM30 E2 follow-up uses fresh continuation keys. At each step of the
 The job records require the full instrumented logs, including the final `served` and `complete` lines. The following command is for the original run directory, whose job and check logs carry these names. A reproduction can log the same stages separately and supply its own completed labels.
 
 ```bash
-python -m ecsd.eval.privileged.cost --root "$R" --docs "$J" --probes --verified e1 timing e2 e1_second e1_reserve e2_reserve geometry geometry_reserve language_outcomes language_reserve language_rest
+python -m ecsd.eval.privileged.cost --root "$R" --docs "$J" --probes --verified e1 timing e2 e1_reserve e2_reserve geometry geometry_reserve language_outcomes
 ```
 
 `cost.csv` counts simulated episode invocations and logical policy queries, including pilot jobs and the retained rerenders. A continuation's replay steps count toward simulator work without new queries. Two-way channel interventions cost two queries per new decision, and transfer costs three. Counts in `checks.json` refer to the validated blocks, which can share rollouts and include identically worded inputs reused after label-blind retrieval. Do not add those counts to the job counts.
 
 `probe_cost.csv` separately counts sampled chunks in completed VLA probes. For the field sweeps the time includes the logged load and the simulation-free pass on stored observations. The 66 sampled chunks per state include two actual-key trajectories and 32 new pairs. The additional Euler field comparisons at fixed coordinates are included in elapsed time and do not each produce another sampled chunk. The progression replay is timed separately from its two probes. Contact counts include both consecutive states when available. Progression includes four extra array-layout checks per FM30 landmark. Batching padding, setup checks, text-only retrieval, preprocessing, uncompleted diagnostics and analysis outside timed sections are excluded from these chunk counts. Times across concurrent jobs describe accumulated work. They cannot be used as total elapsed time or GPU-active time.
 
+### Stopped second evaluation seed
+
+Two jobs were terminated with exit code 143 before their first views were complete. Their original logs remain in the run directory. Exact copies with the `_incomplete_stop.log` suffix and corresponding `.exit` files allow the accounting command to include only saved episodes. The incomplete logs do not supply a total wall time. The 148 FM10 and 201 FM30 rows have 64,808 simulator steps and 13,089 saved queries. They are excluded from all comparisons. The following read-only trace check reconstructs the [archive](stopped_second_seed.csv) in the server run directory.
+
+```bash
+export R J
+python - <<'PY'
+from pathlib import Path
+import json, os
+import numpy as np
+from ecsd.eval.privileged.audit import validate
+from ecsd.eval.privileged.manifest import read, write_csv
+from ecsd.eval.privileged.rollout import raw_file, result_file
+from ecsd.eval.privileged.run import directory
+
+root, docs = (Path(os.environ[k]) for k in ("R", "J"))
+rows = []
+for model in ("fm10", "fm30"):
+    folder = directory(root, "e1", "primary", 20261216, model, "p")
+    for item in read(docs / "manifest.csv"):
+        if item["split"] != "primary":
+            continue
+        path = result_file(folder, item, None)
+        if not path.is_file():
+            continue
+        result = json.loads(path.read_text())
+        assert (result["model"], result["view"], result["uid"], result["seed"], result["branch"]) == (
+            model, "p", item["uid"], 20261216, None)
+        with np.load(raw_file(folder, item, None)) as z:
+            validate(item, result, dict(z))
+        keys = ("seed", "uid", "track", "suite", "task", "model", "view", "steps", "replans", "success")
+        rows.append({"split": "primary", **{k: result[k] for k in keys}})
+assert len({(r["model"], r["uid"]) for r in rows}) == len(rows)
+write_csv(root / "stopped_second_seed.csv", rows)
+PY
+cmp "$R/stopped_second_seed.csv" "$J/stopped_second_seed.csv"
+```
+
 ### Extra controls triggered by the first results
 
 The `*_matched.csv` files compare fresh action draws on complete E2 history pairs only. Gains and losses count branches. Each history first averages its own branch effects relative to `fm30_redraw`. The difference is the failure-history effect minus the matched success-history effect in percentage points. Task resampling keeps both histories together. The regular continuation tables still use all failures. The reserve selection in [branches_reserve.csv](branches_reserve.csv) has SHA-256 `757e8adf48470038ab5995eee80bfe0f40ccc4e79d1d8234bfc744ae1406ff5d`.
 
-The primary language results first included FM30 GTE and both models' two-way choices. The separate `other` test uses the unchosen candidate even when that candidate is the correct task. Keep the original instruction, reference, retrieval, selected and unselected outcomes separate. Identical commands reuse one simulation at a given model and ID. The updated primary table adds the unchosen candidate on FM30 and direct retrieval on SD30. In [the candidate comparison](language_candidates.csv), `name_fixed` counts an unmatched command becoming an exact match. Its wins and losses use outcome transitions only in these cases. The opposite direction has separate columns. The `prefix_gte` option in [the prompt comparison](language_routing.csv) needs only the prefix check and direct GTE ranking. It never queries the second model.
+The primary language comparison uses FM30 GTE retrieval and both models’ two-way choices. Identical commands reuse one simulation per model and ID. The unchosen candidate and SD30 direct retrieval were not run. In [the candidate comparison](language_candidates.csv), `name_fixed` counts an unmatched command becoming an exact match. Its wins and losses use outcome transitions only in these cases. The opposite direction has separate columns. The `prefix_gte` option in [the prompt comparison](language_routing.csv) needs only the prefix check and direct GTE ranking. It never queries the second model.
 
 ### Text-only replay without the language registry
 
