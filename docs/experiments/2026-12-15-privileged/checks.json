@@ -48,16 +48,17 @@
       "reuse": 0
     },
     "e2": {
-      "replans": 39438,
-      "episodes": 1360,
-      "steps_including_replay": 389477,
-      "elapsed_worker_s": 71497.65500000004,
-      "camera_frames": 29258,
+      "replans": 53060,
+      "episodes": 1836,
+      "steps_including_replay": 524865,
+      "elapsed_worker_s": 99633.82499999994,
+      "camera_frames": 39357,
       "same_pixels": 0,
       "first_chunk_audits": 272,
       "channel_audits": 272,
       "same_sign_throughout": 172,
-      "sensor_frames": 10180,
+      "paired_velocity_audits": 204,
+      "sensor_frames": 13703,
       "reuse": 0
     },
     "language_outcomes": {
