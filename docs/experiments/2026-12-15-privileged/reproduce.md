@@ -6,7 +6,9 @@ The original server-side working directory is `runs/privileged_20261215/` under 
 
 From the repository root run `python -m ecsd.eval.privileged.verify_tables --core`. This reselects both sets of branches from E1 outcomes and durations, checks the corresponding E2 control durations and recomputes the primary paired, factorial and signal tables. For primary and reserve it also reconstructs the six E3 outcomes and durations from the command records, checks them against E2 and recomputes the paired estimates, task counts, clipping and movement distances. The script uses a temporary directory and compares the resulting bytes with the published CSVs. Use the pinned NumPy version and one BLAS thread for exact comparisons. This checks the aggregation and selection. Verifying the simulator histories and the policy itself requires the server assets.
 
-It also checks that the camera decomposition on both splits and the primary timing controls reuse the E1 outcomes and step counts. It rebuilds the camera tables and E1 subgroups, including task-matched angle comparisons. E2 paired contrasts, factorial effects, overlaps and matched estimates are checked separately on the primary, reserve and pooled branches. Pooled comparisons require all involved arms in every included block.
+It also checks that the camera decomposition on both splits and the primary timing controls reuse the E1 outcomes and step counts. It rebuilds the camera tables and E1 subgroups, including task-matched angle comparisons. Both E1 and E2 paired and factorial estimates are checked separately on the primary, reserve and pooled data. E2 also includes overlaps and matched contrasts. Pooled comparisons require all involved arms in every included block.
+
+For E1 the `*_view_gap_change.csv` tables use all eight paired outcomes on the same ID. At each checkpoint calculate (SD clean − SD perturbed) − (FM clean − FM perturbed). Subtract the 20k contrast from the 30k contrast before resampling whole tasks. This exploratory comparison was added after seeing both time points. It describes two historical runs with different weights at the end of warmup.
 
 ## Environment
 
@@ -188,7 +190,7 @@ python -m ecsd.eval.privileged.factors --docs "$R" --label expanded "$R/e1.csv" 
 python -m ecsd.eval.privileged.factors --docs "$R" --label e1_reserve "$R/e1_reserve.csv"
 ```
 
-For the original server's E1 reserve run add `--start-replay "$R/technical/SD30start" "$R/technical/FM30textstart"` to its collection command. Two starts had a different wrist hash from the FM30 native control. The original files were kept untouched. Repeat the affected conditions in separate output roots with the same seed. The collector keeps the first exact start per view and records all versions. The check allows changes in wrist pixels and the associated policy images only. It rejects a new front camera frame, altered physics, controller, clock or random stream. The original outcome has no role in selection. Omit the flag for a new run with all starts already identical.
+For the original server's E1 reserve run add `--start-replay "$R/technical/SD30start" "$R/technical/FM30textstart" "$R/technical/SD20start"` to its collection command. Three starts on one ID had a different wrist hash from the FM30 native control. The original files were kept untouched. Repeat the affected conditions in separate output roots with the same seed. The collector keeps the first exact start per view and records all versions. The check allows changes in wrist pixels and the associated policy images only. It rejects a new front camera frame, altered physics, controller, clock or random stream. The original outcome has no role in selection. Omit the flag for a new run with all starts already identical.
 
 ```bash
 replay_reserve_start() {
@@ -206,6 +208,7 @@ replay_reserve_start() {
 }
 replay_reserve_start SD30start 1 sd30 libero_goal-0817 p c
 replay_reserve_start FM30textstart 0 fm30 libero_goal-0817 text
+replay_reserve_start SD20start 1 sd20 libero_goal-0817 p c
 replay_reserve_start Late1 0 fm30 libero_goal-1006 late
 replay_reserve_start Late2 0 fm30 libero_spatial-0870 late
 replay_reserve_start Late3 0 fm30 'libero_goal-0974|libero_spatial-0719' late

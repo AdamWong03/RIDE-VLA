@@ -68,6 +68,17 @@
       "sensor_frames": 14723,
       "reuse": 0
     },
+    "e1_reserve": {
+      "replans": 204293,
+      "episodes": 6162,
+      "steps_including_replay": 1009943,
+      "elapsed_worker_s": 274924.27699999925,
+      "sensor_frames": 67946,
+      "same_pixels": 0,
+      "switch_audits": 474,
+      "camera_frames": 136347,
+      "reuse": 0
+    },
     "e2_reserve": {
       "replans": 68980,
       "episodes": 2160,
@@ -86,16 +97,6 @@
       "redraw_absolute_outside": 0,
       "redraw_absolute_outside_original": 0,
       "sensor_frames": 17566,
-      "reuse": 0
-    },
-    "text20only": {
-      "replans": 65166,
-      "episodes": 1896,
-      "steps_including_replay": 322301,
-      "elapsed_worker_s": 75874.67000000014,
-      "sensor_frames": 21143,
-      "same_pixels": 0,
-      "camera_frames": 44023,
       "reuse": 0
     },
     "geometry": {

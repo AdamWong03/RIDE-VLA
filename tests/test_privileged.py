@@ -36,7 +36,7 @@ from ecsd.eval.privileged.descriptor import choose
 from ecsd.eval.privileged.descriptor import sensitivity as descriptor_sensitivity
 from ecsd.eval.privileged.directions import COMPLEMENTS, HALVES, at_switch, forecast_error, moments, projected_energy
 from ecsd.eval.privileged.directions import summarize as direction_table
-from ecsd.eval.privileged.factors import contrasts, overlap, suffix_change, summarize
+from ecsd.eval.privileged.factors import contrasts, overlap, suffix_change, summarize, view_gap_change
 from ecsd.eval.privileged.geometry import camera_pose, split_rotation
 from ecsd.eval.privileged.goal_stats import condition, vacancy_table
 from ecsd.eval.privileged.groups import angle_contrasts, groups
@@ -884,6 +884,20 @@ def test_suffix_change_preserves_eight_way_pairing():
         {"track": "camera", "units": 2, "tasks": 1, "pp": 100.0, "lo": 100.0, "hi": 100.0}
     ]
     assert not suffix_change(rows, arms[:-1])
+
+
+def test_view_gap_change_compares_sd_minus_fm_at_both_checkpoints_on_the_same_ids():
+    row = {"suite": "s", "task": "a", "track": "camera", "population": 10}
+    outcomes = {
+        "fm20_p": 0, "fm20_c": 1, "sd20_p": 1, "sd20_c": 1,
+        "fm30_p": 0, "fm30_c": 0, "sd30_p": 0, "sd30_c": 1,
+    }
+    # SD minus FM in clean gain goes from -1 to +1. A second ID has no change.
+    rows = [{**row, **outcomes}, {**row, **dict.fromkeys(outcomes, 1)}]
+    assert view_gap_change(rows, outcomes) == [
+        {"track": "camera", "units": 2, "tasks": 1, "pp": 100.0, "lo": 100.0, "hi": 100.0}
+    ]
+    assert not view_gap_change(rows, set(outcomes) - {"sd20_c"})
 
 
 def test_descriptor_matches_token_count_and_keeps_the_requested_task():

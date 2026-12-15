@@ -110,9 +110,8 @@ def summarize(rows, arms, *, branches):
     return rounded(estimates), patterns
 
 
-def suffix_change(rows, arms):
-    """Difference of two paired interactions between text and image, keeping all eight outcomes together."""
-    names = [[model + "_" + k for k in ("p", "text", "c", "both")] for model in ("fm20", "fm30")]
+def interaction_change(rows, arms, names):
+    """Subtract two within-ID interactions before resampling the tasks."""
     if any(not set(group).issubset(arms) for group in names):
         return []
     result = []
@@ -123,6 +122,18 @@ def suffix_change(rows, arms):
         old, new = [contrasts(np.array([[int(r[k]) for k in group] for r in sample]))["interaction"] for group in names]
         result.append({"track": track, "units": len(sample), "tasks": design.clusters, **design.estimate(new - old)})
     return rounded(result)
+
+
+def suffix_change(rows, arms):
+    """Change in the text by image interaction for FM from 20k to 30k."""
+    names = [[model + "_" + k for k in ("p", "text", "c", "both")] for model in ("fm20", "fm30")]
+    return interaction_change(rows, arms, names)
+
+
+def view_gap_change(rows, arms):
+    """Change from 20k to 30k in the SD minus FM difference of clean minus perturbed outcomes."""
+    names = [[m + step + v for v in ("_p", "_c") for m in ("fm", "sd")] for step in ("20", "30")]
+    return interaction_change(rows, arms, names)
 
 
 def overlap(rows, arms):
@@ -190,6 +201,8 @@ def main():
         rows, arms = records(source, args.blocks)
         if change := suffix_change(rows, arms):
             write_csv(args.docs / (args.label + "_suffix_change.csv"), change)
+        if change := view_gap_change(rows, arms):
+            write_csv(args.docs / (args.label + "_view_gap_change.csv"), change)
     effects, counts = summarize(rows, arms, branches=branches)
     if not effects:
         raise ValueError("No complete factorial block")
