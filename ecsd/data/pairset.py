@@ -152,9 +152,8 @@ class PairedDataset:
     exactly as in evaluation; normalising it here would apply the quantile transform twice.
 
     ``prompt`` is never rewritten. A verified paraphrase is drawn into ``prompt_perturbed``
-    only, and only for the perturbed branch: the clean branch and the frozen reference must
-    keep the canonical instruction, or the reference would be measured against a different
-    label than the one the student is being taught. ``train.py`` picks which key each row uses.
+    only; the direct-from-Base trainer feeds the student's ``prompt_perturbed`` tokens to both
+    the student and the reference so the branches see identical instructions.
     """
 
     def __init__(
@@ -237,8 +236,8 @@ class PairedDataset:
         """``task`` or one of its verified rewrites, drawn from this worker's own stream.
 
         The rewrite is only ever stored under ``prompt_perturbed``; nothing here touches
-        ``prompt``, because the frozen reference and the clean-FM anchor are read off that key.
-        A task the bank does not cover keeps the canonical instruction.
+        ``prompt``, which stays the canonical instruction for callers that need it. A task the
+        bank does not cover keeps the canonical instruction.
         """
         options = None if self.paraphrases is None else self.paraphrases.get(task)
         if not options or self.rng.random() >= self.paraphrase_prob:

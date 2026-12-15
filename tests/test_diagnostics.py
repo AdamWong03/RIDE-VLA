@@ -50,7 +50,7 @@ def test_teacher_view_errors_report_both_gaps():
     assert report["student_perturbed"] == pytest.approx(1.0)
     assert report["teacher_perturbed"] == pytest.approx(4.0)
     assert report["teacher_nominal"] == pytest.approx(9.0)
-    assert report["teacher_minus_student_perturbed"] == pytest.approx(-3.0)
+    assert report["teacher_minus_student_perturbed"] == pytest.approx(3.0)
     assert report["teacher_view_gain"] == pytest.approx(4.0 - 9.0)
     same = teacher_view_errors(student, reference, prepared(0.0), arm="same_view", device="cpu")
     assert same["teacher_nominal"] == pytest.approx(4.0)

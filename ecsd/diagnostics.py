@@ -67,9 +67,9 @@ def prepare_effective_batch(batches, *, accum: int, model, inputs, device, arm: 
     return prepared
 
 
-@torch.inference_mode()
+@torch.no_grad()
 def teacher_view_errors(student_net, reference_net, prepared: list[PreparedBatch], *, arm: str,
-                        device) -> dict:
+                        device, world: int = 1) -> dict:
     sums = {"student_perturbed": torch.zeros((), device=device),
             "teacher_perturbed": torch.zeros((), device=device),
             "teacher_nominal": torch.zeros((), device=device)}
@@ -84,11 +84,18 @@ def teacher_view_errors(student_net, reference_net, prepared: list[PreparedBatch
                            ("teacher_nominal", teacher_n)):
             sums[key] += (value[..., :7].float() - target).pow(2).sum()
         elements += target.numel()
+    rows = sum(batch.u_t.shape[0] for batch in prepared)
+    if world > 1 and dist.is_initialized():
+        for value in sums.values():
+            dist.all_reduce(value)
+        counts = torch.tensor([elements, rows], dtype=torch.float64, device=device)
+        dist.all_reduce(counts)
+        elements, rows = int(counts[0].item()), int(counts[1].item())
     values = {key: float(value / max(1, elements)) for key, value in sums.items()}
     values |= {
-        "teacher_minus_student_perturbed": values["student_perturbed"] - values["teacher_perturbed"],
+        "teacher_minus_student_perturbed": values["teacher_perturbed"] - values["student_perturbed"],
         "teacher_view_gain": values["teacher_perturbed"] - values["teacher_nominal"],
-        "rows": sum(batch.u_t.shape[0] for batch in prepared),
+        "rows": rows,
         "scope": "training_distribution_diagnostic",
         "loss": "mse7_velocity",
     }
@@ -178,7 +185,8 @@ def run_diagnostics(*, student, student_net, reference_net, model, inputs, batch
         try:
             prepared = prepare_effective_batch(batches, accum=accum, model=model, inputs=inputs,
                                                device=device, arm=arm, online_aug_prob=online_aug_prob)
-            teacher = teacher_view_errors(student_net, reference_net, prepared, arm=arm, device=device)
+            teacher = teacher_view_errors(student_net, reference_net, prepared, arm=arm, device=device,
+                                          world=world)
             geometry = gradient_geometry(student, student_net, reference_net, prepared,
                                          device=device, weight=weight, world=world)
         finally:
