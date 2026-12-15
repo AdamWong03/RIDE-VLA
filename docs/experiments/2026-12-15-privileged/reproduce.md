@@ -163,13 +163,14 @@ do
 done
 evaluate_frozen 0 fm30 --views late --workers 8 --graph --query-rgb --split reserve
 evaluate_frozen 0 fm30 --views text both --workers 8 --graph --query-rgb --split reserve
+evaluate_frozen 1 fm20 --views text both --workers 8 --graph --query-rgb --split reserve
 python -m ecsd.eval.privileged.collect --root "$R" --docs "$J" --out "$R/e1.csv" --cameras "$R/cameras.csv" \
     --arms fm10_p sd10_p fm20_p sd20_p fm30_p sd30_p fm10_c sd10_c fm20_c sd20_c fm30_c sd30_c \
     released_p released_c fm30_text fm30_both fm30_early fm30_late fm20_text fm20_both
 python -m ecsd.eval.privileged.collect --root "$R" --docs "$J" --out "$R/e1_second.csv" \
     --arms "${core[@]}" fm10_p fm10_c sd10_p sd10_c --seed 20261216
 python -m ecsd.eval.privileged.collect --root "$R" --docs "$J" --out "$R/e1_reserve.csv" \
-    --arms "${core[@]}" fm30_late fm30_text fm30_both --split reserve --cameras "$R/cameras_reserve.csv"
+    --arms "${core[@]}" fm30_late fm30_text fm30_both fm20_text fm20_both --split reserve --cameras "$R/cameras_reserve.csv"
 python -m ecsd.eval.privileged.stats --docs "$R" --label e1 "$R/e1.csv"
 python -m ecsd.eval.privileged.stats --docs "$R" --label e1_second "$R/e1_second.csv"
 python -m ecsd.eval.privileged.stats --docs "$R" --label e1_reserve "$R/e1_reserve.csv"
@@ -407,10 +408,13 @@ The interrupted SD20 continuation job stopped on a wrist-image mismatch on the s
 ## Cost of wrong choices in the language intervention
 
 ```bash
+python -m ecsd.eval.privileged.prefix --plus "$PLUS" --docs "$J"
 python -m ecsd.eval.privileged.routing --docs "$J" "$J/language_outcomes.csv" "$J/language_reserve.csv" "$J/language_rest.csv"
 ```
 
 `language_decisions.csv` reports raw counts by exact label match and strict agreement of the two candidate orders. The wins and losses compare unconditional choice against using the original wording. `language_routing.csv` evaluates the prompt rule including all IDs, first on separate samples and then on the census. The `guarded` option uses the two-way choice only when the two orderings prefer the same task, otherwise the original prompt. No task label goes into this rule. If a check is wanted before completing all three blocks, supply only the finished file(s).
+
+The [known-command check](prefix_coverage.json) computes the prefix decision on all 10,030 raw task instructions before joining categories. Exact raw prompt hashes match the earlier retrieval inputs for all 1,537 language cases. On 28 of these the command already begins with one of the 40 known commands after word normalization. The prefix rule keeps these unchanged, as it does all 8,493 other cases. The 1,509 activations are a count of IDs. The same number of distinct query texts in the complete language block is coincidental. In `language_routing.csv`, `prefix` applies the two-way choice on the activated IDs and `prefix_guarded` additionally requires order agreement. The paired delta on the full inventory can be accounted for by the changed inputs alone once the complete language block is present. This gives a difference under matched inference, without estimating the absolute success count on unchanged inputs or requiring a language-category indicator at runtime.
 
 Compare which item moved and what was achieved on each side of the intervention. Every `*_stages.csv` is assembled during collection from the step-level traces in Object and Spatial. The definition of a new alternative placement requires a false-to-true transition for that individual item. A correct ending has priority over all intermediate events.
 
@@ -444,3 +448,35 @@ The movement transfer arm uses a separate process loading the pinned FM30 and FM
 The transfer pilot saved three of four outcomes before the process exited with status 143. The cause is unknown. The interrupted log and separate `.exit` status are retained. All three saved command sequences matched their controls. The full run resumes missing units, including the unfinished absolute substitution at `libero_goal-0756` decision 20. As with the interrupted SD20 job, these three completed units contribute a lower bound on queries and no wall time.
 
 The [direction summary](e2_directions.csv) uses the actual [branch inner products](e2_inner_products.csv). In a checkout with Matplotlib 3.10.3 and Droid Sans Fallback installed, `python -m ecsd.eval.privileged.figures --docs "$J"` draws the figures directly from the CSVs. Vertical jitter in the direction panel only separates overlapping points.
+
+### Testing the generated numeric suffix
+
+The additional `*_suffix_change.csv` tables compare the checkpoints' text × image interactions. In the four-cell order used above, compute the interaction at 30k minus that at 20k before resampling whole tasks. All eight outcomes are paired by ID. Also repeat the measurement on the reserve, retaining its own table.
+
+```bash
+CUDA_VISIBLE_DEVICES=0 python -m ecsd.eval.privileged.descriptor --root "$R" --docs "$J"
+```
+
+For the action check, take the [descriptor substitutions](descriptor_pairs.csv) drawn by ID. Reuse the first eight independent noises of the E2 probe at each branch and require exact agreement of both original inputs' 10 × 7 normalized outputs for every noise. The [energy table](descriptor_energy.csv) uses the front five normalized six-channel motions. Average the squared coordinates of changes X and Y and their difference over draws and states. The ratio is mean square Y / mean square X. The [direction table](descriptor_directions.csv) compares mean changes using the cross-draw formulas above. In that table positive reduction measures agreement with X and does not use a task label.
+
+| Probe | Reference X | Candidate Y |
+|---|---|---|
+| numbers_p, numbers_c | Remove the descriptor at fixed RGB | Change only its numbers at equal token length |
+| image_only | Replace both image and descriptor with nominal image and bare task | Replace image only |
+| text_only | Same joint change | Remove descriptor only |
+| image_bare | Change image with benchmark wording | Change image with bare task |
+| image_other | Change image with benchmark wording | Change image with equal-length alternative numbers |
+
+The original, bare and alternative prompts are identical between the two checkpoint probes. Camera and sensor tracks share the diagnostic, but the numerical fields have different meanings. There is no outcome-based selection of which numerical replacement to use.
+
+### Accounting for runs
+
+The job records require the full instrumented logs, including the final `served` and `complete` lines. The following command is for the original run directory, whose job and check logs carry these names. A reproduction can log the same stages separately and supply its own completed labels.
+
+```bash
+python -m ecsd.eval.privileged.cost --root "$R" --docs "$J" --probes --verified e1 e2 e1_second e1_reserve e2_reserve geometry geometry_reserve language_outcomes language_reserve language_rest layout_outcomes edge
+```
+
+`cost.csv` counts simulated episode invocations and logical policy queries, including pilot jobs and the retained rerenders. A continuation's replay steps count toward simulator work without new queries. Two-way channel interventions cost two queries per new decision, and transfer costs three. Counts in `checks.json` refer to the validated blocks, which can share rollouts and include identically worded inputs reused after label-blind retrieval. Do not add those counts to the job counts.
+
+`probe_cost.csv` separately counts sampled chunks in completed VLA probes. For the field sweeps the time includes the logged load and the simulation-free pass on stored observations. The 66 sampled chunks per state include two actual-key trajectories and 32 new pairs. The additional Euler field comparisons at fixed coordinates are included in elapsed time and do not each produce another sampled chunk. The progression replay is timed separately from its two probes. Contact counts include both consecutive states when available. Progression includes four extra array-layout checks per FM30 landmark. Batching padding, setup checks, text-only retrieval, preprocessing, uncompleted diagnostics and analysis outside timed sections are excluded from these chunk counts. Times across concurrent jobs describe accumulated work. They cannot be used as total elapsed time or GPU-active time.

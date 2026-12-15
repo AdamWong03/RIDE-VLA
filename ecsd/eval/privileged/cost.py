@@ -10,6 +10,7 @@ from pathlib import Path
 
 from ecsd.eval.privileged.manifest import write_csv
 from ecsd.eval.privileged.rollout import CHANNELS, TRANSFER
+from ecsd.eval.privileged.stats import load_csv
 
 
 def match(text, pattern):
@@ -128,11 +129,71 @@ def checks(root, labels):
     }
 
 
+def probe_cost(root, docs):
+    """Count only measured sections of additional frozen probes, excluding rollout queries and padding."""
+    logs = root / "logs"
+
+    def record(name, model, states, per_state, elapsed):
+        return {
+            "job": name,
+            "model": model,
+            "states": states,
+            "sampled_chunks": states * per_state,
+            "measured_s": round(elapsed, 2),
+        }
+
+    def last(text, pattern):
+        records = re.findall(pattern, text, re.M)
+        if not records:
+            raise ValueError(f"Missing completed probe: {pattern}")
+        n, seconds = records[-1]
+        return int(n), float(seconds)
+
+    states = len(load_csv(docs / "branches.csv"))
+    for model in ("fm30", "released", "fm20", "sd20", "sd30"):
+        count = 0
+        for name in (["fields_sample"] if model == "fm30" else []) + ["field_" + model]:
+            log = (logs / (name + ".log")).read_text()
+            draws = int(match(log, rf"^device \d+ {model} (\d+)$"))
+            load = float(match(log, rf"^ready {model} ([\d.]+) s$"))
+            n, seconds = last(log, r"^(\d+) branches ([\d.]+) s$")
+            count += n
+            yield record(name, model, n, 2 * (1 + draws), load + seconds)
+        if count != states:
+            raise ValueError(f"Incomplete field count for {model}")
+
+    log = (logs / "progression.log").read_text()
+    n, elapsed = last(log, r"^landmarks (\d+) ([\d.]+)$")
+    yield record("progression_replay", "", n, 0, elapsed)
+    for model in ("fm30", "sd30"):
+        end = float(match(log, rf"^done {model} ([\d.]+)$"))
+        # Four extra queries per FM30 landmark check the non-contiguous storage control.
+        yield record("progression", model, n, 22 if model == "fm30" else 18, end - elapsed)
+        elapsed = end
+
+    log = (logs / "descriptors.log").read_text()
+    for model in ("fm20", "fm30"):
+        n, seconds = last(log, rf"^{model} (\d+) matched ([\d.]+) s$")
+        if n != states:
+            raise ValueError("Incomplete descriptor count")
+        yield record("descriptors", model, n, 3 * 2 * 8, seconds)
+
+    for split in ("primary", "reserve"):
+        text = (logs / ("touch_" + split + ".log")).read_text()
+        n, seconds = last(text, r"^complete (\d+) ([\d.]+) s$")
+        data = load_csv(docs / ("touch_" + split + ".csv"))
+        if len(data) != n:
+            raise ValueError("Incomplete contact count")
+        queries = sum(1 + (int(row["step"]) > 0) for row in data if row["step"])
+        yield record("touch_" + split, "fm30", queries, 2 * 9, seconds)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, required=True)
     parser.add_argument("--docs", type=Path, required=True)
     parser.add_argument("--verified", nargs="+", help="Names of completed collect blocks to include in checks.json")
+    parser.add_argument("--probes", action="store_true", help="Account for the additional completed VLA probes")
     args = parser.parse_args()
     pins = json.loads((args.docs / "weights.json").read_text())
     runs = []
@@ -149,6 +210,10 @@ def main():
     write_csv(args.docs / "cost.csv", runs)
     if args.verified:
         (args.docs / "checks.json").write_text(json.dumps(checks(args.root, args.verified), indent=2) + "\n")
+    if args.probes:
+        probes = list(probe_cost(args.root, args.docs))
+        write_csv(args.docs / "probe_cost.csv", probes)
+        print("probes", {k: sum(x[k] for x in probes) for k in ("sampled_chunks", "measured_s")})
     print({k: sum(float(x[k] or 0) for x in runs) for k in ("episodes", "queries", "steps_including_replay", "wall_s")})
 
 

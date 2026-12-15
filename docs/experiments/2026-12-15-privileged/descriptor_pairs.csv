@@ -1,0 +1,35 @@
+uid,replacement,tokens,bare_tokens,choices
+libero_10-0844,view 345 15 100 0 0 initstate 0,41,21,56
+libero_10-0853,view 48 0 100 0 0 initstate 0,39,21,51
+libero_10-0854,view 66 15 100 0 0 initstate 0,40,21,113
+libero_10-0856,view 60 15 100 0 0 initstate 0,40,21,113
+libero_10-0924,view 0 0 100 4 6 initstate 0,37,20,68
+libero_10-0959,view 46 15 100 0 0 initstate 0,39,20,113
+libero_10-1054,view 0 0 100 10 352 initstate 0,30,10,56
+libero_10-1055,view 344 0 100 0 0 initstate 0,29,10,113
+libero_10-1063,view 0 0 180 0 0 initstate 0,31,14,68
+libero_10-1085,view 326 15 100 0 0 initstate 0,34,14,56
+libero_10-1667,view 0 0 100 0 0 initstate 0 noise 4,41,21,8
+libero_10-1676,view 0 0 100 0 0 initstate 0 noise 47,42,21,39
+libero_10-1844,view 0 0 100 0 0 initstate 0 noise 1,30,10,8
+libero_10-1866,view 0 0 100 0 0 initstate 0 noise 13,31,10,39
+libero_goal-0721,view 52 15 100 0 0 initstate 0,27,8,113
+libero_goal-0725,view 11 15 100 0 0 initstate 0,27,8,113
+libero_goal-0752,view 0 0 148 0 0 initstate 0,28,11,68
+libero_goal-0756,view 38 0 100 0 0 initstate 0,29,11,51
+libero_goal-0894,view 53 15 100 0 0 initstate 0,30,11,113
+libero_goal-0921,view 21 15 100 0 0 initstate 0,30,11,113
+libero_goal-1723,view 0 0 100 0 0 initstate 0 noise 16,32,11,39
+libero_goal-1736,view 0 0 100 0 0 initstate 0 noise 21,32,11,39
+libero_object-0659,view 21 0 100 0 0 initstate 0,31,13,51
+libero_object-0660,view 35 0 100 0 0 initstate 0,31,13,51
+libero_object-0787,view 0 0 192 0 0 initstate 0,29,12,68
+libero_object-0826,view 15 15 100 0 0 initstate 0,31,12,113
+libero_object-0837,view 0 0 190 0 0 initstate 0,30,13,68
+libero_object-0839,view 0 0 100 350 8 initstate 0,32,13,113
+libero_object-0862,view 344 15 100 0 0 initstate 0,33,13,56
+libero_object-0869,view 0 0 100 358 6 initstate 0,32,13,113
+libero_spatial-0921,view 0 0 198 0 0 initstate 0,34,17,68
+libero_spatial-0946,view 334 15 100 0 0 initstate 0,37,17,56
+libero_spatial-1497,view 0 0 100 0 0 initstate 0 noise 46,38,17,39
+libero_spatial-1502,view 0 0 100 0 0 initstate 0 noise 48,38,17,39

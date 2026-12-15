@@ -15,7 +15,10 @@ from ecsd.eval.privileged.census import extension
 from ecsd.eval.privileged.clocks import reversals
 from ecsd.eval.privileged.clocks import scores as clock_scores
 from ecsd.eval.privileged.collect import PREFIX, verify_channels, verify_first_chunk, verify_switch, verify_transfer
-from ecsd.eval.privileged.cost import job
+from ecsd.eval.privileged.cost import job, probe_cost
+from ecsd.eval.privileged.descriptor import changes as descriptor_changes
+from ecsd.eval.privileged.descriptor import choose
+from ecsd.eval.privileged.descriptor import sensitivity as descriptor_sensitivity
 from ecsd.eval.privileged.directions import at_switch, moments
 from ecsd.eval.privileged.directions import summarize as direction_table
 from ecsd.eval.privileged.factors import contrasts, overlap, suffix_change, summarize
@@ -29,6 +32,8 @@ from ecsd.eval.privileged.movement import project
 from ecsd.eval.privileged.objects import PARK, classify, exchange, relocate_item, rows_for
 from ecsd.eval.privileged.observe import hold_rgb, render_nominal
 from ecsd.eval.privileged.occupancy import nearest
+from ecsd.eval.privileged.prefix import activate
+from ecsd.eval.privileged.prefix import audit as audit_prefix
 from ecsd.eval.privileged.profiles import landmarks, metric
 from ecsd.eval.privileged.progression import points, scores, wire_images
 from ecsd.eval.privileged.retrieval import decide, digest, effective, jaccard, rank, routed
@@ -194,6 +199,31 @@ def test_cost_includes_saved_continuations_from_interrupted_runs_only(tmp_path):
     path.with_suffix(".exit").write_text("0\n")
     with pytest.raises(ValueError, match="interrupted worker"):
         job(path, {"fm30": {"sha256": "abc"}})
+
+
+def test_probe_accounting_splits_cumulative_time_and_counts_only_measured_states(tmp_path):
+    logs = tmp_path / "logs"
+    logs.mkdir()
+    (tmp_path / "branches.csv").write_text("uid\na\nb\n")
+    for name in ("fm30", "sd30", "released", "fm20", "sd20"):
+        n = 1 if name == "fm30" else 2
+        text = f"device 0 {name} 32\nready {name} 2.0 s\n{n} branches 4.0 s\n"
+        (logs / f"field_{name}.log").write_text(text)
+        if name == "fm30":
+            (logs / "fields_sample.log").write_text(text)
+    (logs / "progression.log").write_text("landmarks 3 5.0\ndone fm30 8.2\ndone sd30 10.7\n")
+    (logs / "descriptors.log").write_text("fm20 2 matched 3.1 s\nfm30 2 matched 4.0 s\n")
+    for split in ("primary", "reserve"):
+        (logs / f"touch_{split}.log").write_text("complete 3 3.0 s\n")
+        (tmp_path / f"touch_{split}.csv").write_text("uid,step\na,\nb,0\nc,10\n")
+    records = list(probe_cost(tmp_path, tmp_path))
+    assert sum(r["sampled_chunks"] for r in records[:6]) == 2 * 5 * 2 * 33
+    assert sum(r["measured_s"] for r in records[6:9]) == pytest.approx(10.7)
+    assert records[9]["sampled_chunks"] == 96
+    assert records[-1]["sampled_chunks"] == 54
+    (tmp_path / "branches.csv").write_text("uid\na\nb\nc\n")
+    with pytest.raises(ValueError, match="Incomplete field count"):
+        list(probe_cost(tmp_path, tmp_path))
 
 
 def test_contact_rule_uses_fixed_ratio_and_keeps_missing_queries_in_the_denominator():
@@ -466,6 +496,41 @@ def test_suffix_change_preserves_eight_way_pairing():
         {"track": "camera", "units": 2, "tasks": 1, "pp": 100.0, "lo": 100.0, "hi": 100.0}
     ]
     assert not suffix_change(rows, arms[:-1])
+
+
+def test_descriptor_matches_token_count_and_keeps_the_requested_task():
+    def tokenize(text):
+        return np.zeros(16), np.arange(16) < len(text.split())
+
+    bare = "pick up"
+    args = ("t", bare + " view 1 2", bare, [" view 1 2", " view 3", " view 4 5"])
+    replacement, info = choose(*args, tokenize)
+    assert replacement == bare + " view 4 5"
+    assert info == {"uid": "t", "replacement": "view 4 5", "tokens": 5, "bare_tokens": 2, "choices": 1}
+    with pytest.raises(ValueError, match="token-matched"):
+        choose(*args[:3], args[3][:2], tokenize)
+    with pytest.raises(ValueError, match="Truncated"):
+        choose(*args, lambda s: (np.zeros(2), np.ones(2)))
+
+
+def test_descriptor_action_differences_hold_the_other_factor_constant():
+    values = np.array([[0, 1], [3, 7], [5, 9]], float)
+    assert {k: (x, y) for k, x, y in descriptor_changes(values)} == {
+        "numbers_p": (3, 5),
+        "numbers_c": (6, 8),
+        "image_only": (7, 1),
+        "text_only": (7, 3),
+        "image_bare": (1, 4),
+        "image_other": (1, 4),
+    }
+    sensitivity = descriptor_sensitivity(np.array([4, 1, 0]), np.array([2, 1, 1]), np.array([0, 1, 1]))
+    assert sensitivity == {
+        "y_smaller": 1,
+        "defined": 2,
+        "median_ratio": 0.75,
+        "delete_task_min": 0.5,
+        "delete_task_max": 2,
+    }
 
 
 def test_concentration_deletes_whole_tasks_and_leaves_empty_weights_undefined():
@@ -800,6 +865,21 @@ def test_switch_uses_the_first_contact_even_if_already_released_at_replan():
         verify_switch("late", trace, base)
 
 
+def test_prefix_gate_only_observes_whole_command_words():
+    commands = {"pick up the cup"}
+    assert not activate("Pick up the CUP, carefully", commands)
+    assert not activate("pick up the cup", commands)
+    assert activate("pick up the cupcake", commands)
+    assert activate("now pick up the cup", commands)
+    cases = [("a", "pick up the cup", "Language Instructions"), ("b", "same words", "camera")]
+    key = hashlib.sha256(b"pick up the cup").hexdigest()
+    coverage = audit_prefix(cases, commands, {"a": key})
+    assert coverage["active_outside_language"] == ["b"]
+    assert coverage["keep_language"] == ["a"]
+    with pytest.raises(ValueError, match="mismatch"):
+        audit_prefix(cases, commands, {"b": key})
+
+
 def test_language_fallback_does_not_consult_the_reference_or_success():
     assert consensus(2, -1)
     assert consensus(-1, 2)
@@ -821,6 +901,9 @@ def test_language_fallback_does_not_consult_the_reference_or_success():
     assert [x["guarded"] for x in decisions([row], guesses)] == [0, 1]
     guesses[0].update(ba=-1.0)
     assert [x["guarded"] for x in decisions([row], guesses)] == [1, 0]
+    assert [x["prefix"] for x in decisions([row], guesses, {"x"})] == [0, 1]
+    assert [x["prefix_guarded"] for x in decisions([row], guesses, {"x"})] == [0, 1]
+    assert [x["prefix_guarded"] for x in decisions([row], guesses)] == [1, 0]
     with pytest.raises(ValueError, match="reuse"):
         list(decisions([dict(row, sd30_c=1)], guesses))
     row.update(fm30_choice_source="choice", sd30_choice_source="choice")
