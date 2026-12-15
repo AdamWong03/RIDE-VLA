@@ -619,3 +619,48 @@ The `*_support.csv` files for E2 carry the pre-intervention distances from the o
 The independent prompt run with both text models took 632.29 s including loading and file checks on a shared GPU. [The replay record](prefix_replay.json) lists any output changes and their string hashes. For each change, the [replay table](language_replay.csv) uses only measured commands with the same output hash at that ID. Both affected strings matched the corresponding unguarded two-way choices. The follow-up rows pool the two disjoint blocks beyond the initial 320. The original routing table remains available for comparison.
 
 One pair of workers interleaved their console writes in the original `EFreserve.log`. The 231-step `libero_goal-1653` (p) and 220-step `libero_spatial-1668` (c) records still contain their full model, view, ID, branch and step spans. Both saved results confirm the step counts. The original log is preserved. Where this occurs the accounting check requires every span to be complete and unique, with the exact number of queries served. Here all 948 independently collected rollouts agree with the 31,643 replans and 156,474 physical steps. Subsequent workers write an entire status record in one operation.
+
+## Checking the proposed controls without a model
+
+This CPU-only check reconstructs the relevant arguments directly. The directory names are placeholders. It checks parser behavior and the objective switch, calls the scalar weight formula and compares two draws on the same synthetic image pair. No launcher is run.
+
+```bash
+CUDA_VISIBLE_DEVICES="" python - <<'PY'
+import contextlib, io
+import torch
+from ecsd.model import online_augmentation
+from ecsd.train import distillation_enabled, parse_args, weight_for_grad_share
+
+base = ("--init pi05_base_jax2pt --data dummy --norm-stats dummy --out dummy "
+        "--steps 30000 --teacher ema --teacher-ema-every 1 --no-freeze-expert "
+        "--clean-fm-prob 0 --aefd-weight 0 --no-discrete-state").split()
+for share in ("0", "0.2"):
+    args = base + ["--sd-target-share", share]
+    official = ["--official-data", "dummy"]
+    active = distillation_enabled(parse_args(args + official + ["--task-warmup", "10000"]))
+    error = io.StringIO()
+    with contextlib.redirect_stderr(error):
+        try:
+            parse_args(args + official + ["--task-warmup", "0"])
+        except SystemExit as e:
+            assert e.code == 2 and "--official-data is only used" in error.getvalue()
+        else:
+            raise AssertionError("accepted unused official data")
+    zero = distillation_enabled(parse_args(args + ["--task-warmup", "0"]))
+    assert active == (share == "0.2") and not zero
+    print(share, "historical", active, "no warmup, no official data", zero)
+try:
+    weight_for_grad_share(0., .2)
+except ValueError as e:
+    assert "positive" in str(e)
+else:
+    raise AssertionError("accepted zero ratio")
+torch.manual_seed(42)
+x = torch.linspace(-1, 1, 2*3*16*16).view(1, 2, 3, 16, 16)
+for replay in (False, True):
+    aug = online_augmentation(torch.tensor([False]), ["move the mug"], 1., "cpu", replay=replay)
+    a, b = aug(x), aug(x)
+    print("replay", replay, "unequal values", int((a != b).sum()), "/", x.numel())
+    assert torch.equal(a, b) == replay
+PY
+```
