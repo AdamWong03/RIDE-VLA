@@ -114,13 +114,66 @@ def paired(signal, outcomes):
     return rounded(scale), rounded(utility)
 
 
+def first_chunk(outcomes, events, fields, signals):
+    """Match the original FM30 outcome cells to the first decision and its velocity probe."""
+    parts = ("front_motion", "back_motion", "front_grip", "back_grip")
+
+    def index(rows, column, value, *extra):
+        selected = [r for r in rows if r[column] == value]
+        result = {(r["uid"], r["branch"], *(r[k] for k in extra)): r for r in selected}
+        if len(result) != len(selected):
+            raise ValueError("Duplicated first-decision record")
+        return result
+
+    actions = index(events, "arm", "fm30_c")
+    steps = index(fields, "model", "fm30", "k")
+    summary = index(signals, "model", "fm30", "part")
+    cells = defaultdict(list)
+    for r in outcomes:
+        key = r["uid"], r["branch"]
+        actual = actions.pop(key)
+        if actual["success"] != r["fm30_c"] or r["original_success"] != r["fm30_p"]:
+            raise ValueError("Outcome does not match the probe")
+        curve = [steps.pop((*key, str(i))) for i in range(10)]
+        values = {}
+        for part in parts:
+            signal = summary.pop((*key, part))
+            if any(x["fm30_clean"] != r["fm30_c"] or x["original_success"] != r["fm30_p"] for x in [signal, *curve]):
+                raise ValueError("Field probe in wrong outcome cell")
+            mean = np.mean([float(x[part]) for x in curve])
+            if not np.isclose(mean, float(signal["field_mse"]), atol=0, rtol=2e-8):
+                raise ValueError("Inconsistent field time average")
+            values[part] = mean
+        cells[r["fm30_p"], r["fm30_c"]].append((r, actual, values))
+    if actions or steps or summary:
+        raise ValueError("Unexpected probe record")
+    for (p, c), rows in sorted(cells.items()):
+        yield {
+            "original_success": p,
+            "clean_success": c,
+            "branches": len(rows),
+            "histories": len({r["uid"] for r, _, _ in rows}),
+            "tasks": len({(r["suite"], r["task"]) for r, _, _ in rows}),
+            "motion_changed_at_step0": sum(a["first_motion_divergence"] == "0" for _, a, _ in rows),
+            "branches_with_grip_flip": sum(bool(a["first_grip_divergence"]) for _, a, _ in rows),
+            "median_motion_rms": np.median([float(a["first_motion_rms"]) for _, a, _ in rows]),
+            **{part: np.median([d[part] for _, _, d in rows]) for part in parts},
+        }
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--docs", required=True, type=Path)
     p.add_argument("--label", default="e2")
     args = p.parse_args()
     prefix = args.docs / args.label
-    scale, mass = paired(load_csv(prefix.with_name(prefix.name + "_signals.csv")), load_csv(prefix.with_suffix(".csv")))
+    outcomes = load_csv(prefix.with_suffix(".csv"))
+    signals = load_csv(prefix.with_name(prefix.name + "_signals.csv"))
+    scale, mass = paired(signals, outcomes)
+    if args.label == "e2":
+        events = load_csv(args.docs / "e2_events.csv")
+        fields = load_csv(args.docs / "e2_field_steps.csv")
+        write_csv(args.docs / "e2_first.csv", rounded(first_chunk(outcomes, events, fields, signals)))
     for suffix, data in (("scale", scale), ("mass", mass)):
         write_csv(prefix.with_name(prefix.name + "_" + suffix + ".csv"), data)
 

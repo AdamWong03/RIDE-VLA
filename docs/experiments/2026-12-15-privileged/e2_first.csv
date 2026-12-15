@@ -1,0 +1,5 @@
+original_success,clean_success,branches,histories,tasks,motion_changed_at_step0,branches_with_grip_flip,median_motion_rms,front_motion,back_motion,front_grip,back_grip
+0,0,27,15,12,27,2,0.021995,0.011634,0.014742,0.000181,0.000159
+0,1,7,5,4,7,0,0.070554,0.043219,0.011052,0.000166,0.000195
+1,0,2,2,2,2,0,0.025685,0.015181,0.014528,0.000185,0.000246
+1,1,32,17,12,32,0,0.020014,0.005892,0.003697,7e-05,8.5e-05

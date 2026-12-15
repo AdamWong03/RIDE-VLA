@@ -110,7 +110,7 @@ def main():
     p.add_argument("--core", action="store_true", help="Only the primary E1, E2 and E3 tables")
     args = p.parse_args()
     names = "manifest e1 timing e2 e2_signals e2_support primary_fm30_p_landmarks coupling"
-    names += " e3_commands e3_distances channel_replay"
+    names += " e2_events e2_field_steps e3_commands e3_distances channel_replay"
     if not args.core:
         names += " e1_second e1_reserve e2_reserve geometry geometry_reserve touch_primary touch_reserve"
         names += " e2_reserve_support reserve_fm30_p_landmarks"

@@ -83,7 +83,7 @@ from ecsd.eval.privileged.support import all_positions
 from ecsd.eval.privileged.touch import at_contact, report
 from ecsd.eval.privileged.transfer import shifts
 from ecsd.eval.privileged.transitions import informative
-from ecsd.eval.privileged.utility import concentration
+from ecsd.eval.privileged.utility import concentration, first_chunk
 
 DOCS = Path(__file__).resolve().parents[1] / "docs/experiments/2026-12-15-privileged"
 
@@ -828,6 +828,26 @@ def test_descriptor_action_differences_hold_the_other_factor_constant():
         "delete_task_min": 0.5,
         "delete_task_max": 2,
     }
+
+
+def test_first_decision_matches_fields_and_does_not_confuse_step_zero_with_no_flip():
+    key = {"uid": "x", "branch": "2", "original_success": "0"}
+    outcome = dict(**key, fm30_p="0", fm30_c="1", suite="A", task="B")
+    clean = dict(**key, arm="fm30_c", success="1", first_motion_rms="0.4")
+    clean.update(first_motion_divergence="", first_grip_divergence="0")
+    fm = dict(**key, model="fm30", fm30_clean="1")
+    parts = ["front_motion", "back_motion", "front_grip", "back_grip"]
+    fields = [dict(**fm, k=str(i), **dict.fromkeys(parts, str(i))) for i in range(10)]
+    summary = [dict(**fm, part=p, field_mse="4.5") for p in parts]
+    (row,) = first_chunk([outcome], [clean], fields, summary)
+    assert row["branches_with_grip_flip"] == 1
+    assert row["motion_changed_at_step0"] == 0
+    assert row["back_motion"] == 4.5
+    with pytest.raises(ValueError, match="Duplicated"):
+        list(first_chunk([outcome], [clean], fields + fields, summary))
+    fields[0]["front_motion"] = "0.01"
+    with pytest.raises(ValueError, match="time average"):
+        list(first_chunk([outcome], [clean], fields, summary))
 
 
 def test_concentration_deletes_whole_tasks_and_leaves_empty_weights_undefined():
