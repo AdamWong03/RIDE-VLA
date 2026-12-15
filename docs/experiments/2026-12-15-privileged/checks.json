@@ -97,6 +97,16 @@
       "camera_frames": 44023,
       "reuse": 0
     },
+    "geometry": {
+      "replans": 22151,
+      "episodes": 640,
+      "steps_including_replay": 109526,
+      "elapsed_worker_s": 31519.802000000032,
+      "camera_frames": 22151,
+      "same_pixels": 0,
+      "axial_nulls": 58,
+      "reuse": 0
+    },
     "language_outcomes": {
       "replans": 73623,
       "episodes": 2240,

@@ -17,6 +17,7 @@ from ecsd.eval.privileged.clocks import reversals
 from ecsd.eval.privileged.clocks import scores as clock_scores
 from ecsd.eval.privileged.collect import (
     PREFIX,
+    first_matching_null,
     first_matching_start,
     timing_pair,
     verify_channels,
@@ -122,8 +123,22 @@ def test_angle_contrast_requires_coverage_in_both_ranges_within_task():
     rows = [low, high, dict(high, task="b"), dict(high, task="c", subtype="orbit_2d")]
     assert list(groups(low)) == ["orbit_z", "swing<=45", "twist<=6"]
     results = list(angle_contrasts(rows, "primary"))
+    # A checkpoint in the first block alone cannot define a pooled contrast.
+    partial = [dict(low, sd20_p=0, sd20_c=1), *rows[1:]]
+    assert list(angle_contrasts(partial, "primary")) == results
     assert [r["tasks"] for r in results] == [1, 1]
     assert [r["pp"] for r in results] == [200, 200]
+
+
+def test_angle_policy_contrast_keeps_the_same_tasks_and_weights_in_both_views():
+    base = {"suite": "s", "track": "camera", "subtype": "orbit_z", "sd30_p": 1, "sd30_c": 1}
+    low = dict(base, task="a", swing_deg=45, fm30_p=1, fm30_c=0)
+    high = dict(base, task="a", swing_deg=46, fm30_p=0, fm30_c=1)
+    # In task A the SD-FM difference rises by one on P and falls by one on C.
+    # Task B has no change. Duplicating A or adding an unmatched task cannot alter their weights.
+    rows = [low, high, high, dict(low, task="b"), dict(low, task="b", swing_deg=50), dict(high, task="c")]
+    out = {r["view"]: r["pp"] for r in angle_contrasts(rows, "reserve") if r["model"] == "sd30-fm30"}
+    assert out == {"p": 50, "c": -50, "c-p": -100}
 
 
 def test_systematic_draw_has_equal_inclusion_for_small_strata():
@@ -247,6 +262,28 @@ def test_first_matching_start_is_outcome_blind_and_does_not_cover_up_physics_dri
         first_matching_start(base, [dict(first, physics=[3, 2]), exact])
     with pytest.raises(ValueError, match="identical wrist"):
         first_matching_start(base, [dict(first, wrist=[1, 2]), exact])
+
+
+def test_camera_null_rerender_must_match_the_original_control_through_termination():
+    ref = {k: np.arange(3) for k in (*PREFIX, "actions", "normalized")}
+    ref.update(step=np.array([0, 5, 10]), contacts=np.arange(16), measured=np.arange(16),
+               terminal="end", end_state=[1], success=0)
+    exact = dict(ref, auxiliary=ref["clean"])
+    # First different wrist and policy inputs at decision 1, then changed
+    # action and state. The original happens to succeed while the control failed.
+    initial = dict(exact, wrist=[0, 9, 2], clean=[0, 7, 2], auxiliary=[0, 7, 2], actions=[0, 4, 5],
+                   physics=[0, 1, 8], success=1)
+    assert first_matching_null(ref, [initial, exact, exact], "clean") == 1
+    with pytest.raises(ValueError, match="Missing exact"):
+        first_matching_null(ref, [initial], "clean")
+    with pytest.raises(ValueError, match="Unmatched wrist"):
+        first_matching_null(ref, [dict(initial, actions=[8, 4, 5]), exact], "clean")
+    with pytest.raises(ValueError, match="Changed null prefix"):
+        first_matching_null(ref, [dict(initial, measured=np.zeros(16)), exact], "clean")
+    with pytest.raises(ValueError, match="changed pixels"):
+        first_matching_null(ref, [initial, exact], "perturbed")
+    with pytest.raises(ValueError, match="identical wrist"):
+        first_matching_null(ref, [dict(exact, terminal="changed"), exact], "clean")
 
 
 def test_wrist_rerender_requires_exact_raw_hash_and_unchanged_state(monkeypatch):

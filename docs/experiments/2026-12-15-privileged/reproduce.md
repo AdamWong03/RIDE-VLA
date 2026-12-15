@@ -6,6 +6,8 @@ The original server-side working directory is `runs/privileged_20261215/` under 
 
 From the repository root run `python -m ecsd.eval.privileged.verify_tables --core`. This reselects both sets of branches from E1 outcomes and durations, checks the corresponding E2 control durations and recomputes the primary paired, factorial and signal tables. For primary and reserve it also reconstructs the six E3 outcomes and durations from the command records, checks them against E2 and recomputes the paired estimates, task counts, clipping and movement distances. The script uses a temporary directory and compares the resulting bytes with the published CSVs. Use the pinned NumPy version and one BLAS thread for exact comparisons. This checks the aggregation and selection. Verifying the simulator histories and the policy itself requires the server assets.
 
+It also rebuilds the primary camera decomposition and the E1 subgroups, including task-matched angle comparisons. Pooled comparisons require both views of the indicated policy in every included block.
+
 ## Environment
 
 The original evaluation implementation is based on `a76410a`. The sample, pins and first version of the runner are in `951f1a2`. OpenPI is at `215abfb217dbac7d5f1273282331b9b1866c0479`. We used Python 3.11.15, PyTorch 2.7.1, NumPy 1.26.4, MuJoCo 2.3.7, robosuite 1.4.0, Transformers 4.53.2, scikit-image 0.26.0, Numba 0.61.2, OpenCV 4.11.0.86, Wand 0.7.2 and Pillow 11.2.1. Each local RTX A6000 served one replica per run, except for the two-replica movement transfer check. Simulations used CPU workers and EGL. The two GPUs and all workers shared a 60 GiB host-memory limit.
@@ -289,10 +291,52 @@ The camera audit reads scalar specifications and lengths from every file in the 
 python -m ecsd.eval.privileged.geometry --data "$DATASET" --out "$R/camera_support.csv"
 cmp "$J/camera_support.csv" "$R/camera_support.csv"
 python -m ecsd.eval.privileged.check --root "$R" --manifest "$J/manifest.csv" --geometry
-evaluate_frozen 0 fm30 --views swing twist --workers 8 --graph
-python -m ecsd.eval.privileged.collect --camera-only --docs "$J" --root "$R" \
-    --out "$R/geometry.csv" --cameras "$R/geometry_poses.csv" --arms fm30_p fm30_c fm30_swing fm30_twist
-python -m ecsd.eval.privileged.stats --camera-only --docs "$R" --label geometry "$R/geometry.csv"
+for split in primary reserve
+do
+    evaluate_frozen 0 fm30 --split "$split" --views swing twist --workers 8 --graph --query-rgb
+done
+```
+
+On the original host, two primary identities differed from the existing C runs at the wrist sensor. Keep those runs and reproduce only the affected conditions in a separate directory. Omit this step and leave the replay array empty if identities already match.
+
+```bash
+replay_camera_identity() {
+    local W="$R/technical/$1" split="$2" view="$3" ids="$4"
+    mkdir -p "$W/docs"
+    for item in calibration catalog.json load.lock
+    do
+        ln -s "$(realpath "$R/$item")" "$W/$item"
+    done
+    cp "$J/weights.json" "$W/docs/"
+    awk -F, -v ids="$ids" 'NR == 1 || $5 ~ ("^(" ids ")$")' "$J/manifest.csv" > "$W/docs/manifest.csv"
+    python -m ecsd.eval.privileged.run --root "$W" --docs "$W/docs" --gpu 0 --model fm30 \
+        --split "$split" --seed 20261215 --views "$view" --workers 1 --graph
+}
+replay_camera_identity G0null primary twist 'libero_10-0738|libero_goal-0988'
+```
+
+Collect after the ordinary P and C controls are available. The collector checks the unchanged prefix through the first wrist discrepancy and requires a full identity match. Pass repeat roots in acquisition order. In a fresh run supply only roots for the actual mismatches in that run.
+
+```bash
+for split in primary reserve
+do
+    name=geometry
+    replay=()
+    if [[ "$split" == primary ]]
+    then
+        replay=(--null-replay "$R/technical/G0null")
+    else
+        name=geometry_reserve
+    fi
+    python -m ecsd.eval.privileged.collect --camera-only --docs "$J" --root "$R" \
+        --split "$split" --out "$R/$name.csv" --arms fm30_p fm30_c fm30_swing fm30_twist "${replay[@]}"
+    python -m ecsd.eval.privileged.stats --camera-only --docs "$R" --label "geometry_$split" "$R/$name.csv"
+    python -m ecsd.eval.privileged.factors --study geometry --docs "$R" --label "geometry_$split" "$R/$name.csv"
+done
+python -m ecsd.eval.privileged.stats --camera-only --docs "$R" --label geometry \
+    "$R/geometry.csv" "$R/geometry_reserve.csv"
+python -m ecsd.eval.privileged.factors --study geometry --docs "$R" --label geometry \
+    "$R/geometry.csv" "$R/geometry_reserve.csv"
 ```
 
 ## Clocks and support in demonstrations
@@ -407,6 +451,8 @@ python -m ecsd.eval.privileged.groups --docs "$J" --study language --out "$R/lan
 ```
 
 With `--repeats`, [the repeated-seed tables](repeat_repeats.csv) keep one row per contrast and track. The [transfer table](repeat_transfer.csv) uses fractions over all IDs for both same- and crossed-seed products, and for the signed contribution to the alternative checkpoint's result on IDs with clean-only wins or losses on the other seed. The crossed product equals the difference between the last two contributions. See [the analysis definitions](protocol.md).
+
+For `e1_groups_angles.csv`, `view=c-p` measures the effect of the nominal front camera within each policy. For `model=sd30-fm30`, subtract the two policy means at fixed input (`p` or `c`) or subtract their respective camera gains (`c-p`). Apply all subtractions to the same tasks within each range before taking high minus low and resampling. The analogous 20k rows use the same convention.
 
 ### Additional continuation sample
 

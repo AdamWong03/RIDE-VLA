@@ -88,9 +88,39 @@ def first_matching_start(base, traces):
     return matches.index(True)
 
 
-def start_source(args, row, model, view, base, audit):
+def first_matching_null(control, traces, key):
+    """For an identity camera transformation require the entire existing trajectory."""
+    matches = []
+    for trace in traces:
+        if not np.array_equal(trace["auxiliary"], trace[key]):
+            raise ValueError("Axial null control changed pixels")
+        if np.array_equal(trace["wrist"], control["wrist"]):
+            for field in (*PREFIX, "normalized", "actions", "contacts", "measured", "terminal", "end_state", "success"):
+                if not np.array_equal(control[field], trace[field]):
+                    raise ValueError(f"Changed null control at identical wrist: {field}")
+            matches.append(True)
+            continue
+        # A different wrist image can change all later actions. Check the entire
+        # shared prefix and the non-image inputs at the first discrepancy.
+        j = wrist_difference(control, trace)
+        for field in (*PREFIX, "normalized"):
+            stop = j if field in ("clean", "perturbed", "wrist", "normalized") else j + 1
+            if not np.array_equal(control[field][:stop], trace[field][:stop]):
+                raise ValueError(f"Changed null prefix: {field}")
+        stop = 5 * j + 1
+        for field in ("measured", "contacts"):
+            if not np.array_equal(control[field][:stop], trace[field][:stop]):
+                raise ValueError(f"Changed null prefix: {field}")
+        matches.append(False)
+    if not any(matches):
+        raise ValueError("Missing exact null control")
+    return matches.index(True)
+
+
+def replay_source(args, row, model, view, base, audit, *, null=False):
     paths = []
-    for root in [args.root, *args.start_replay]:
+    roots = args.null_replay if null else args.start_replay
+    for root in [args.root, *roots]:
         d = directory(root, "e1", args.split, args.seed, model, view)
         if root == args.root or result_file(d, row, None).is_file():
             paths.append(d)
@@ -105,8 +135,23 @@ def start_source(args, row, model, view, base, audit):
             z = dict(data)
         validate(row, out, z)
         traces.append(z)
-    chosen = first_matching_start(base, traces)
+    j = 0
+    if null:
+        source, key = ("p", "perturbed") if view == "swing" else ("c", "clean")
+        d = directory(args.root, "e1", args.split, args.seed, model, source)
+        with np.load(raw_file(d, row, None)) as original:
+            control = dict(original)
+        chosen = first_matching_null(control, traces, key)
+        if not chosen:
+            raise ValueError("Unexpected repeat of an already exact null control")
+        j = wrist_difference(control, traces[0])
+    else:
+        chosen = first_matching_start(base, traces)
+    fields = ("physics", "controller", "rng", "raw_clean", "wrist", "perturbed", "clean")
     for i, z in enumerate(traces):
+        # A second unmatched attempt may already have ended at the first
+        # attempt's discrepancy. Report its own first discrepancy in that case.
+        index = wrist_difference(control, z) if null and len(z["wrist"]) <= j else j
         audit.append(
             {
                 "uid": row["uid"],
@@ -116,7 +161,8 @@ def start_source(args, row, model, view, base, audit):
                 "selected": int(i == chosen),
                 "success": int(z["success"]),
                 "steps": len(z["measured"]) - 1,
-                **{k: z[k][0] for k in ("physics", "controller", "rng", "raw_clean", "wrist", "perturbed", "clean")},
+                **({"j": index, "reference_wrist": control["wrist"][index]} if null else {}),
+                **{k: z[k][index] for k in fields},
             }
         )
     return paths[chosen]
@@ -364,6 +410,16 @@ def collect(args):
     arms = args.arms
     rerenders = []
     starts = []
+    nulls = []
+    if args.null_replay and (
+        phase != "e1"
+        or not args.camera_only
+        or args.start_replay
+        or args.timing_replay
+        or arms[:2] != ["fm30_p", "fm30_c"]
+        or set(arms[2:]) != {"fm30_swing", "fm30_twist"}
+    ):
+        raise ValueError("Null control repeats require the four ordered camera arms")
     if args.start_replay and (phase != "e1" or args.timing_replay):
         raise ValueError("Start rerenders require an ordinary E1 block")
     if args.timing_replay and (
@@ -410,7 +466,9 @@ def collect(args):
             seen.add((model, view))
             dest = override.get(view) or directory(args.root, phase, args.split, args.seed, model, view)
             if args.start_replay:
-                dest = start_source(args, row, model, view, base, starts)
+                dest = replay_source(args, row, model, view, base, starts)
+            if args.null_replay and view in AXIAL and abs(cameras[-1]["twist_deg"]) < 1e-10:
+                dest = replay_source(args, row, model, view, base, nulls, null=True)
             out = json.loads(result_file(dest, row, branch).read_text())
             if (
                 out["uid"] != uid
@@ -479,12 +537,11 @@ def collect(args):
                 if abs(cameras[-1]["twist_deg"]) < 1e-10:
                     source_view, key = ("p", "perturbed") if view == "swing" else ("c", "clean")
                     original = directory(args.root, phase, args.split, args.seed, model, source_view)
-                    if not np.array_equal(trace["auxiliary"], trace[key]):
-                        raise ValueError("Axial null control changed pixels")
                     with np.load(raw_file(original, row, None)) as f:
-                        for field in ("actions", "measured", "terminal", "end_state", "success"):
-                            if not np.array_equal(trace[field], f[field]):
-                                raise ValueError(f"Axial null control changed trajectory {uid}")
+                        try:
+                            first_matching_null(dict(f), [trace], key)
+                        except ValueError as error:
+                            raise ValueError(f"Axial null check failed for {uid} {view}: {error}") from error
                     checked["axial_nulls"] += 1
             for k in ("physics", "controller", "rng", "perturbed", "clean", "action_seed"):
                 if trace[k][0] != out["start_" + k] or trace[k][0] != base[k][branch or 0]:
@@ -518,6 +575,8 @@ def collect(args):
         write_csv(args.out.with_name("switch_replay.csv"), rerenders)
     if starts:
         write_csv(args.out.with_name(args.out.stem + "_start_replay.csv"), starts)
+    if nulls:
+        write_csv(args.out.with_name(args.out.stem + "_null_replay.csv"), nulls)
     if stages:
         write_csv(args.out.with_name(args.out.stem + "_stages.csv"), stages)
     write_csv(args.root / (args.out.stem + "_events.csv"), rounded(logs))
@@ -542,6 +601,7 @@ def main():
     parser.add_argument("--camera-only", action="store_true")
     parser.add_argument("--timing-replay", type=Path, nargs="+", help="Chronological roots with both timing arms")
     parser.add_argument("--start-replay", type=Path, nargs="+", help="E1 rerenders, ordered by acquisition time")
+    parser.add_argument("--null-replay", type=Path, nargs="+", help="Rerenders of zero-twist camera controls, in order")
     collect(parser.parse_args())
 
 

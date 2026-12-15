@@ -75,6 +75,8 @@ def rebuild(d, core):
     run("coupling")
     run("utility")
     run("recovery", *([] if core else ["--reserve"]))
+    table("geometry_primary", "geometry", study="geometry")
+    run("groups", "--study", "e1", "--out", d / "e1_groups.csv", d / "e1.csv", d / "e1_reserve.csv")
     if core:
         return
     table("e1_reserve")
@@ -83,11 +85,11 @@ def rebuild(d, core):
     table("repeat", "e1", "e1_second")
     table("e2_reserve", study="e2")
     table("e2_expanded", "e2", "e2_reserve", study="e2")
+    table("geometry_reserve", study="geometry")
     table("geometry", "geometry", "geometry_reserve", study="geometry")
     for split in ("primary", "reserve"):
         run("touch", "--split", split)
     tables = {
-        "e1": ["e1", "e1_reserve"],
         "geometry": ["geometry", "geometry_reserve"],
         "language": ["language_outcomes", "language_reserve", "language_rest"],
     }
@@ -107,15 +109,15 @@ def rebuild(d, core):
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--docs", type=Path, default=Path("docs/experiments/2026-12-15-privileged"))
-    p.add_argument("--core", action="store_true", help="Primary E1 and E2, plus E3 on both splits")
+    p.add_argument("--core", action="store_true", help="Primary E1, E2 and camera study, E1 groups and both E3 splits")
     args = p.parse_args()
     names = "manifest e1 timing e2 e2_signals e2_support primary_fm30_p_landmarks coupling"
     names += " e2_events e2_field_steps e3_commands e3_distances channel_replay"
-    names += " e1_reserve e2_reserve e3_reserve_commands e3_reserve_distances"
+    names += " e1_reserve e2_reserve e3_reserve_commands e3_reserve_distances geometry census"
     if not args.core:
-        names += " e1_second geometry geometry_reserve touch_primary touch_reserve"
+        names += " e1_second geometry_reserve touch_primary touch_reserve"
         names += " e2_reserve_support reserve_fm30_p_landmarks"
-        names += " census language retrieval choices reach vacancy"
+        names += " language retrieval choices reach vacancy"
         for f in ("language_outcomes", "language_reserve", "language_rest"):
             names += " " + f + " " + f + "_stages"
     with tempfile.TemporaryDirectory() as tmp:

@@ -48,7 +48,7 @@ def counts(block, comparisons, split, track, group):
 
 
 def angle_contrasts(rows, split):
-    """Average the clean gain difference across tasks offering both ranges."""
+    """Difference across angle ranges within tasks, then equal weight across tasks."""
     for orbits in (False, True):
         cells = defaultdict(lambda: ([], []))
         for r in rows:
@@ -58,18 +58,31 @@ def angle_contrasts(rows, split):
         if not matched:
             continue
         design = Clusters([a[0] for a, _ in matched], population=False)
+        # Keep exactly the same tasks and IDs on the two sides of every
+        # subtraction. A partial checkpoint must not change the population.
+        common = set.intersection(*(set(r) for r in rows if r["track"] == "camera"))
+        means = {}
         for model in ("fm20", "fm30", "sd20", "sd30"):
-            if not {model + "_p", model + "_c"} <= rows[0].keys():
-                continue
-
-            def gain(block, name=model):
-                return np.mean([int(x[name + "_c"]) - int(x[name + "_p"]) for x in block])
-
-            low, high = np.array([(gain(a), gain(b)) for a, b in matched]).T
+            if {model + "_p", model + "_c"} <= common:
+                for view in ("p", "c"):
+                    arm = model + "_" + view
+                    means[model, view] = np.array(
+                        [[np.mean([int(r[arm]) for r in block]) for block in pair] for pair in matched]
+                    )
+                means[model, "c-p"] = means[model, "c"] - means[model, "p"]
+        contrasts = {k: v for k, v in means.items() if k[1] == "c-p"}
+        for step in ("20", "30"):
+            fm, sd = "fm" + step, "sd" + step
+            if (fm, "c-p") in means and (sd, "c-p") in means:
+                for view in ("p", "c", "c-p"):
+                    contrasts[sd + "-" + fm, view] = means[sd, view] - means[fm, view]
+        for (model, view), values in contrasts.items():
+            low, high = values.T
             yield {
                 "split": split,
                 "orbits_only": int(orbits),
                 "model": model,
+                "view": view,
                 "tasks": len(matched),
                 "low_n": sum(len(a) for a, _ in matched),
                 "high_n": sum(len(b) for _, b in matched),
@@ -98,7 +111,7 @@ def main():
         raise ValueError("One seed per table")
     contrasts = {
         "e1": [(m + "_p", m + "_c") for m in ("fm20", "fm30", "sd20", "sd30")]
-        + [("fm20_p", "sd20_p"), ("fm30_p", "sd30_p")],
+        + [(f"fm{step}_{v}", f"sd{step}_{v}") for step in (20, 30) for v in ("p", "c")],
         "geometry": [
             ("fm30_p", "fm30_swing"),
             ("fm30_p", "fm30_twist"),
