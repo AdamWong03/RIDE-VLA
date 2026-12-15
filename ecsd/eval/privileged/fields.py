@@ -26,13 +26,13 @@ def path_for(root, split, seed, model, uid, j):
     return root / "fields" / split / f"s{seed}" / model / f"{uid}_j{j}.npz"
 
 
-def requests(args, rows, branches):
+def requests(args, rows, branches, *, resume=True):
     meta = json.loads((args.root / "catalog.json").read_text())
     source = directory(args.root, "e2", args.split, args.seed, "fm30", "p")
     for item in branches:
         uid, j = item["uid"], int(item["branch"])
         file = path_for(args.root, args.split, args.seed, args.model, uid, j)
-        if file.exists():
+        if resume and file.exists():
             with np.load(file) as z:
                 if len(z["draw_p"]) != args.draws:
                     raise ValueError("Independent draw count changed")

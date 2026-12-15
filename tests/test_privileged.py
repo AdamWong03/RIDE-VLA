@@ -18,11 +18,15 @@ from ecsd.eval.privileged.collect import (
     PREFIX,
     timing_pair,
     verify_channels,
+    verify_coupled,
     verify_first_chunk,
     verify_switch,
     verify_transfer,
 )
 from ecsd.eval.privileged.cost import job, probe_cost
+from ecsd.eval.privileged.coupling import groups as output_groups
+from ecsd.eval.privileged.coupling import integrate, observations
+from ecsd.eval.privileged.coupling import summary as coupling_summary
 from ecsd.eval.privileged.descriptor import changes as descriptor_changes
 from ecsd.eval.privileged.descriptor import choose
 from ecsd.eval.privileged.descriptor import sensitivity as descriptor_sensitivity
@@ -49,7 +53,15 @@ from ecsd.eval.privileged.progression import points, scores, wire_images
 from ecsd.eval.privileged.recovery import join as join_support
 from ecsd.eval.privileged.recovery import paired_ranks, recovery
 from ecsd.eval.privileged.retrieval import decide, digest, effective, jaccard, rank, routed
-from ecsd.eval.privileged.rollout import ReplayPixelsError, compose, intervention, prompt_for, transfer, verify
+from ecsd.eval.privileged.rollout import (
+    ReplayPixelsError,
+    compose,
+    intervention,
+    paired_query,
+    prompt_for,
+    transfer,
+    verify,
+)
 from ecsd.eval.privileged.routing import candidates, consensus, decisions, replay_sources
 from ecsd.eval.privileged.run import predict_triples
 from ecsd.eval.privileged.setup import digest as image_hash
@@ -249,6 +261,8 @@ def test_probe_accounting_splits_cumulative_time_and_counts_only_measured_states
             (logs / "fields_sample.log").write_text(text)
     (logs / "progression.log").write_text("landmarks 3 5.0\ndone fm30 8.2\ndone sd30 10.7\n")
     (logs / "descriptors.log").write_text("fm20 2 matched 3.1 s\nfm30 2 matched 4.0 s\n")
+    for model in ("fm30", "sd30"):
+        (logs / f"coupling_{model}.log").write_text(f"{model} 2 verified 3.1 s\n")
     for split in ("primary", "reserve"):
         (logs / f"touch_{split}.log").write_text("complete 3 3.0 s\n")
         (tmp_path / f"touch_{split}.csv").write_text("uid,step\na,\nb,0\nc,10\n")
@@ -256,10 +270,96 @@ def test_probe_accounting_splits_cumulative_time_and_counts_only_measured_states
     assert sum(r["sampled_chunks"] for r in records[:6]) == 2 * 5 * 2 * 33
     assert sum(r["measured_s"] for r in records[6:9]) == pytest.approx(10.7)
     assert records[9]["sampled_chunks"] == 96
+    assert records[11]["sampled_chunks"] == 144
     assert records[-1]["sampled_chunks"] == 54
     (tmp_path / "branches.csv").write_text("uid\na\nb\nc\n")
     with pytest.raises(ValueError, match="Incomplete field count"):
         list(probe_cost(tmp_path, tmp_path))
+
+
+def test_velocity_pair_checks_both_controls_and_all_replan_masks(monkeypatch):
+    from ecsd.eval import cluster
+
+    calls = []
+    data = np.repeat(np.arange(3), 2)[:, None, None] * np.ones((6, 10, 14))
+    monkeypatch.setattr(cluster, "send", lambda _, batch: calls.extend(batch))
+    monkeypatch.setattr(cluster, "receive", lambda _: data)
+    args = (None, "P", "C", "state", "command", 42, 2)
+    mixed = paired_query(*args, initial=True)
+    assert [(q[0], q[4]) for q in calls] == [(v, i) for i in (2, 0, 7) for v in ("P", "C")]
+    assert np.array_equal(mixed, data[::2])
+    base = {k: np.array([1]) for k in PREFIX}
+    sources = [dict(base, normalized=np.full((1, 10, 7), i), actions=np.full((1, 10, 7), i)) for i in (1, 2)]
+    z = dict(base, flow_mask=np.array([2, 2]), flow_controls=mixed[1:], actions=np.zeros((2, 10, 7)))
+    verify_coupled("redraw_flow_back", z, sources)
+    with pytest.raises(ValueError, match="mask"):
+        verify_coupled("redraw_flow_front", z, sources)
+    with pytest.raises(ValueError, match="prediction"):
+        verify_coupled("redraw_flow_back", z, sources[::-1])
+    data[1, 0, 0] = -1
+    with pytest.raises(ValueError, match="final state"):
+        paired_query(*args, initial=True)
+
+
+def test_velocity_pair_accounting_includes_both_field_calls_and_initial_controls(tmp_path):
+    path = tmp_path / "velocity.log"
+    path.write_text(
+        "planned Namespace(model='fm30', views=['redraw_flow_front'], phase='e2', split='primary', seed=3, "
+        "gpu=1, workers=4) total 1 missing 1\nloading fm30 abc\norder and padding checks 123\n"
+        "ready fm30 40.0 s\npaired velocity masks verified 8\n"
+        "episode 0 fm30 redraw_flow_front s-2 1 15 3.0\nserved 8 queries\ncomplete 1 wall_seconds 51.0\n"
+    )
+    assert job(path, {"fm30": {"sha256": "abc"}})["saved_queries"] == 8
+    path.write_text(path.read_text().replace("masks verified 8", "masks verified 7"))
+    with pytest.raises(ValueError, match="sampler"):
+        job(path, {"fm30": {"sha256": "abc"}})
+
+
+def test_euler_switch_follows_the_hybrid_trajectory_including_nonexecuted_actions():
+    torch = pytest.importorskip("torch")
+    assert np.bincount(output_groups().ravel()).tolist() == [0, 35, 35, 0, 250]
+    calls = []
+
+    def p(x, t):
+        calls.append(t.item())
+        v = torch.zeros_like(x)
+        v[:, 0, 0] = x[:, -1, 0]
+        return v
+
+    def c(x, t):
+        v = p(x, t)
+        v[:, -1, 0] = 1.0
+        v[:, :, 7:] = 2.0
+        return v
+
+    z = integrate(p, c, torch.zeros(1, 10, 32), torch.arange(10))
+    assert len(calls) == (2 + 6 * 2) * 10
+    assert z[0, 1, 0, 0].item() == 0
+    assert z[0, 2, 0, 0].item() == pytest.approx(0.45)
+    assert z[0, 2, 0, 0] == z[0, 7, 0, 0]
+    assert z[0, 4, 0, 0].item() == 0
+    assert z[0, 4, 0, 7].item() == pytest.approx(-2)
+
+
+def test_coupling_tables_separate_noise_and_signs_from_continuous_movements():
+    x = np.zeros((9, 8, 10, 32))
+    x[:, 7, :5, :6] = 2
+    x[:, 1, :5, :6] = 1
+    x[1:, 7, 0, 6] = 1
+    rows = list(observations(x, x[..., :7]))
+    branches = [{"uid": k, "branch": 3, "suite": "a", "task": k, "track": k} for k in ("camera", "sensor")]
+    data = [{**r, **m, "model": model} for m in branches for model in ("fm30", "sd30") for r in rows]
+    scores = {
+        (r["draw"], r["part"]): r
+        for r in coupling_summary(branches, data)
+        if r["mask"] == "front" and r["track"] == "combined" and r["model"] == "fm30"
+    }
+    assert scores["fresh", "command"]["from_c_pct"] == 25
+    assert scores["original", "sign"]["from_c_pct"] is None
+    assert scores["fresh", "sign"]["from_c_pct"] == 100
+    assert float(scores["fresh", "sign"]["full"]) == 16
+    with pytest.raises(ValueError, match="Incomplete coupling"):
+        list(coupling_summary(branches, data[1:]))
 
 
 def test_contact_rule_uses_fixed_ratio_and_keeps_missing_queries_in_the_denominator():

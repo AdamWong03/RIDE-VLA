@@ -20,11 +20,12 @@ class Sampler:
     """
 
     @torch.inference_mode()
-    def __init__(self, model, obs, noise, times):
+    def __init__(self, model, obs, noise, times, *, paired=False):
         if not model.pi05 or len(times) != 10:
             raise ValueError("Only the ten-step pi0.5 protocol is supported")
         self.model = model
         self.args = [x.clone() for x in (*embedded(model, obs), noise)]
+        self.select = torch.zeros_like(noise[::2], dtype=torch.bool) if paired else None
         self.dt = torch.tensor(-0.1, dtype=noise.dtype, device=noise.device)
         self.meta = []
         self.dtype = model.action_in_proj.weight.dtype
@@ -49,10 +50,18 @@ class Sampler:
         cache = prefix_cache(self.model, embs, pad, mask)
         for fixed in self.meta:
             actions = self.model.action_in_proj(x.to(self.dtype))
-            x = x + self.dt * decode_suffix(self.model, pad, cache, actions, *fixed)
+            v = decode_suffix(self.model, pad, cache, actions, *fixed)
+            if self.select is not None:
+                # Rows (2i, 2i+1) carry different observations but a shared latent state.
+                v = torch.where(self.select, v[1::2], v[::2]).repeat_interleave(2, dim=0)
+            x = x + self.dt * v
         return x
 
-    def __call__(self, obs, noise):
+    def __call__(self, obs, noise, select=None):
+        if (select is None) != (self.select is None):
+            raise ValueError("Wrong sampler mode")
+        if select is not None:
+            self.select.copy_(select)
         for buf, value in zip(self.args, (*embedded(self.model, obs), noise), strict=True):
             buf.copy_(value)
         self.graph.replay()

@@ -16,7 +16,7 @@ import numpy as np
 from ecsd.eval import cluster, workqueue
 from ecsd.eval.privileged.geometry import AXIAL
 from ecsd.eval.privileged.manifest import SEED, TEXT_STUDIES, TEXT_VIEWS, read, registry_files
-from ecsd.eval.privileged.rollout import CHANNELS, FIRST_CHUNK, TIMING, TRANSFER, ReplayPixelsError
+from ecsd.eval.privileged.rollout import CHANNELS, COUPLED, FIRST_CHUNK, TIMING, TRANSFER, ReplayPixelsError
 from ecsd.eval.privileged.weights import MODELS
 
 PILOT = (0, 3, 6, 9)
@@ -34,6 +34,7 @@ VIEWS = (
     *TIMING,
     *FIRST_CHUNK,
     *CHANNELS,
+    *COUPLED,
     *TRANSFER,
 )
 OBJECT_PHASES = ("objects", "swap", "object_matrix", "vacancy")
@@ -67,7 +68,12 @@ def server(args, path):
     from ecsd.eval.privileged.policy import WIDTH, Frozen
 
     pins = args.docs / "weights.json"
-    policy = Frozen(args.model, args.root / "load.lock", pins, graph=args.graph)
+    paired = args.views[0] in COUPLED
+    policy = Frozen(args.model, args.root / "load.lock", pins, graph=args.graph and not paired)
+    if paired:
+        from ecsd.eval.privileged.paired import Paired
+
+        policy = Paired(policy)
     dual = args.views[0] in TRANSFER
     if dual:
         identities = json.loads(pins.read_text())
@@ -75,7 +81,7 @@ def server(args, path):
             raise ValueError("Transfer requires identical action normalization")
         earlier = Frozen("fm20", args.root / "load.lock", pins, graph=args.graph)
         policy = functools.partial(predict_triples, policy, earlier)
-    if args.workers > WIDTH:
+    if args.workers > WIDTH or paired:
         # Only this private server process changes the batching window.
         cluster.TARGET_BATCH = WIDTH * (3 if dual else 1)
         cluster.BATCH_WINDOW_S = 0.18
@@ -222,6 +228,10 @@ def main():
         args.phase != "e2" or args.model != "fm30" or not set(args.views) <= set(TRANSFER)
     ):
         parser.error("Movement transfer requires a separate FM30 continuation job")
+    if set(args.views).intersection(COUPLED) and (
+        args.phase != "e2" or args.model != "fm30" or not set(args.views) <= COUPLED.keys() or not args.graph
+    ):
+        parser.error("Velocity interventions require a separate paired FM30 continuation job with --graph")
     if args.phase == "e2" and not args.branches:
         parser.error("E2 needs a branch list")
     if os.environ.get("PYTHONHASHSEED") != "0" or args.workers < 1:

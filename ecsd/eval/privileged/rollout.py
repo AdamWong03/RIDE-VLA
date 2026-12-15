@@ -18,6 +18,7 @@ TIMING = ("early", "late")
 FIRST_CHUNK = {"one": "c", "delayed": "p", "redraw_one": "redraw_c", "redraw_delayed": "redraw"}
 CHANNELS = ("motion", "grip", "redraw_motion", "redraw_grip")
 TRANSFER = ("redraw_delta", "redraw_absolute")
+COUPLED = {"redraw_flow_front": 1, "redraw_flow_back": 2, "redraw_flow_physical": 3}
 
 
 def unit_for(row: dict, branch: int | None) -> workqueue.Unit:
@@ -135,6 +136,17 @@ def query(sock, pixels, robot, prompt, seed):
     return payload[0, :, :7], payload[0, :, 7:]
 
 
+def paired_query(sock, p, c, robot, prompt, key, mask, *, initial):
+    codes = (mask, 0, 7) if initial else (mask,)
+    cluster.send(sock, [(pixels, robot, prompt, key, k) for k in codes for pixels in (p, c)])
+    out = cluster.receive(sock)
+    if out is None or out.shape != (2 * len(codes), 10, 14) or not np.isfinite(out).all():
+        raise ValueError("Invalid paired prediction")
+    if not np.array_equal(out[::2], out[1::2]):
+        raise ValueError("Paired rows did not share the final state")
+    return out[::2]
+
+
 def compose(view, candidates):
     """Take the same channels in normalized and controller coordinates. Both predictions use the current state."""
     if view not in CHANNELS or candidates.shape[-3:] != (2, 10, 14):
@@ -232,7 +244,14 @@ def run_one(
             if auxiliary:
                 pixels = pair.extra_pixels(p)
                 info["auxiliary"] = digest(pixels)
-            if view in CHANNELS:
+            if view in COUPLED:
+                code = COUPLED[view]
+                result = paired_query(sock, p, c, info["robot"], prompt, key, code, initial=j == branch)
+                info["flow_mask"] = code
+                if j == branch:
+                    extra["flow_controls"] = result[1:]
+                norm, actions = result[0, :, :7], result[0, :, 7:]
+            elif view in CHANNELS:
                 info["candidates"] = predict(sock, [p, c], info["robot"], prompt, key)
                 norm, actions = compose(view, info["candidates"])
             elif view in TRANSFER:

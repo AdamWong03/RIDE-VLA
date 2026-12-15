@@ -29,6 +29,11 @@ def contrasts(y):
 def tables(arms, branches):
     if branches:
         yield (
+            "front_velocity",
+            "back_velocity",
+            ("fm30_redraw", "fm30_redraw_flow_front", "fm30_redraw_flow_back", "fm30_redraw_flow_physical"),
+        )
+        yield (
             "omit_suffix",
             "nominal_rgb",
             ("fm30_redraw", "fm30_redraw_text", "fm30_redraw_c", "fm30_redraw_both"),
@@ -132,7 +137,19 @@ def overlap(rows, arms):
                 cell = [r for r in group if (r[a], r[b]) == (va, vb)]
                 if not cell:
                     continue
-                for name in ("one", "delayed", "motion", "grip", "text", "both", "delta", "absolute"):
+                for name in (
+                    "one",
+                    "delayed",
+                    "motion",
+                    "grip",
+                    "text",
+                    "both",
+                    "delta",
+                    "absolute",
+                    "flow_front",
+                    "flow_back",
+                    "flow_physical",
+                ):
                     key = prefix + name
                     if key not in arms:
                         continue

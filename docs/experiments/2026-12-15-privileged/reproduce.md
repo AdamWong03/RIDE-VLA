@@ -111,6 +111,8 @@ do
 done
 evaluate_frozen 0 fm30 --phase e2 --branches "$R/branches.csv" --views redraw_delta redraw_absolute \
     --workers 8 --graph --query-rgb
+evaluate_frozen 1 fm30 --phase e2 --branches "$R/branches.csv" \
+    --views redraw_flow_front redraw_flow_back redraw_flow_physical --workers 4 --graph --query-rgb
 python -m ecsd.eval.privileged.stages --root "$R" --docs "$J" --branches "$R/branches.csv"
 python -m ecsd.eval.privileged.stages --root "$R" --docs "$J" --branches "$R/branches.csv" --out "$R/stages.csv"
 ```
@@ -128,7 +130,8 @@ python -m ecsd.eval.privileged.collect --root "$R" --docs "$J" --out "$R/e2.csv"
     --branches "$R/branches.csv" --arms fm30_p fm30_c fm30_one fm30_redraw fm30_redraw_c released_p released_c \
     sd30_p sd30_c fm30_delayed fm30_redraw_one fm30_redraw_delayed fm20_p fm20_c sd20_p sd20_c \
     fm30_motion fm30_grip fm30_redraw_motion fm30_redraw_grip fm30_redraw_text fm30_redraw_both \
-    fm20_redraw fm20_redraw_c fm30_redraw_delta fm30_redraw_absolute
+    fm20_redraw fm20_redraw_c fm30_redraw_delta fm30_redraw_absolute \
+    fm30_redraw_flow_front fm30_redraw_flow_back fm30_redraw_flow_physical
 for name in fm30 released sd30 fm20 sd20
 do
     CUDA_VISIBLE_DEVICES=0 python -m ecsd.eval.privileged.fields --root "$R" --docs "$J" \
@@ -519,6 +522,25 @@ For the action check, take the [descriptor substitutions](descriptor_pairs.csv) 
 | image_other | Change image with benchmark wording | Change image with equal-length alternative numbers |
 
 The original, bare and alternative prompts are identical between the two checkpoint probes. Camera and sensor tracks share the diagnostic, but the numerical fields have different meanings. There is no outcome-based selection of which numerical replacement to use.
+
+### Coupling through the Euler state
+
+These probes require the stored FM30 and SD30 paths and original branch controls. No simulator, gradient, optimizer or label is used to integrate a hybrid field. Only run one probe process per free GPU. The two pure masks are checked against all 32 original endpoint coordinates and all seven recorded physical coordinates for the eight independent samples.
+
+```bash
+for model in fm30 sd30
+do
+    CUDA_VISIBLE_DEVICES=0 python -m ecsd.eval.privileged.coupling --root "$R" --docs "$J" --model "$model"
+done
+python -m ecsd.eval.privileged.coupling --root "$R" --docs "$R" --collect
+python -m ecsd.eval.privileged.coupling --docs "$J"
+```
+
+The last command rebuilds the aggregate from the compact [per-state records](coupling.csv). Each mask name identifies the coordinates taking their velocities from the clean field. The word `physical` indicates both five-action groups and excludes padding. The [summary](coupling_summary.csv) gives raw sums of per-state mean squared distances from each control on the executed horizon. `motion` uses normalized coordinates, `command` and `grip` use controller units. For `sign` use counts of differing gripper signs across the first five commands and all draws instead. Ratios use the summed distance between the two unmodified endpoints as the denominator. The interval applies to distance from the clean endpoint, as a percentage of this denominator. Values over 100 are possible. `closer_than_p` counts states where the mask has smaller mean distance to clean than the unmodified perturbed prediction. This is a diagnostic on selected states without a population estimate or task labels for the mixed predictions.
+
+Each state and model requires nine draws of eight chunks. Two pure chunks per draw evaluate one field at ten steps and six mixed chunks evaluate both fields at ten steps. That gives 1,260 single-view denoiser evaluations per state and model, with image and text prefix caches reused. None of these offline predictions is executed. Probe time includes model load and output checks.
+
+The separate FM30 E2 follow-up uses fresh continuation keys. At each step of the ten-step sampler, paired rows produce two velocities on the same latent state, and both rows then take the same masked update. The three `redraw_flow_` arms apply masks 1, 2 and 3 at all replans. The unmodified redraw supplies mask 0. Mask 7 is the existing fully clean redraw and checks the effect of also changing padding. Before the first move the paired sampler must reproduce all eight masks computed by separate field calls in the first batch. At each branch two additional pairs of rows must reproduce the native perturbed and clean predictions. Check both normalized values and controller commands. This costs two logical queries per new decision plus four additional queries per branch per arm. The cost of the initial sampler check is included in wall time.
 
 ### Accounting for runs
 

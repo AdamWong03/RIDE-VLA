@@ -9,7 +9,7 @@ import re
 from pathlib import Path
 
 from ecsd.eval.privileged.manifest import write_csv
-from ecsd.eval.privileged.rollout import CHANNELS, TRANSFER
+from ecsd.eval.privileged.rollout import CHANNELS, COUPLED, TRANSFER
 from ecsd.eval.privileged.stats import load_csv
 
 
@@ -53,7 +53,8 @@ def job(path, pins):
     dual = views[0] in TRANSFER
     saved_queries = sum(
         ((int(steps) + 4) // 5 - (0 if branch == "None" else int(branch)))
-        * (3 if dual else 2 if view in CHANNELS else 1)
+        * (3 if dual else 2 if view in CHANNELS or view in COUPLED else 1)
+        + 4 * int(view in COUPLED)
         for view, branch, steps in episodes
     )
     if interrupted:
@@ -63,6 +64,8 @@ def job(path, pins):
             raise ValueError(f"Not an interrupted worker log: {path}")
         seconds, queries = None, saved_queries
     else:
+        if views[0] in COUPLED and text.count("paired velocity masks verified 8") != 1:
+            raise ValueError("Unverified paired sampler")
         completed, seconds = match(text, r"^complete (\d+) wall_seconds ([\d.]+)")
         queries = int(match(text, r"^served (\d+) queries"))
         if (
@@ -200,6 +203,15 @@ def probe_cost(root, docs):
         if n != states:
             raise ValueError("Incomplete descriptor count")
         yield record("descriptors", model, n, 3 * 2 * 8, seconds)
+
+    from ecsd.eval.privileged.coupling import MASKS, MODELS, N
+
+    for model in MODELS:
+        log = (logs / f"coupling_{model}.log").read_text()
+        n, seconds = last(log, rf"^{model} (\d+) verified ([\d.]+) s$")
+        if n != states:
+            raise ValueError("Incomplete velocity coupling count")
+        yield record("coupling", model, n, len(MASKS) * (1 + N), seconds)
 
     for split in ("primary", "reserve"):
         text = (logs / ("touch_" + split + ".log")).read_text()

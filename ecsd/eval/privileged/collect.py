@@ -16,6 +16,7 @@ from ecsd.eval.privileged.pixels import wrist_difference
 from ecsd.eval.privileged.retrieval import effective, routed
 from ecsd.eval.privileged.rollout import (
     CHANNELS,
+    COUPLED,
     FIRST_CHUNK,
     TIMING,
     TRANSFER,
@@ -148,6 +149,20 @@ def verify_transfer(view, trace, sources, branch):
         return int((np.abs(arm) > 1).any(axis=1).sum())
 
     return {"steps": n, "outside": outside(actions), "outside_original": outside(candidates[:, 0, :, 7:])}
+
+
+def verify_coupled(view, trace, sources):
+    if not np.array_equal(trace["flow_mask"], np.full(len(trace["actions"]), COUPLED[view])):
+        raise ValueError("Wrong Euler mask")
+    controls = trace["flow_controls"]
+    if controls.shape != (2, 10, 14):
+        raise ValueError("Missing native field controls")
+    for obs, v in zip(sources, controls, strict=True):
+        for k in PREFIX:
+            if not np.array_equal(trace[k][0], obs[k][0]):
+                raise ValueError("Different coupled decision state")
+        if not np.array_equal(v[:, :7], obs["normalized"][0]) or not np.array_equal(v[:, 7:], obs["actions"][0]):
+            raise ValueError("Different coupled control prediction")
 
 
 def verify_switch(arm, trace, original):
@@ -364,6 +379,11 @@ def collect(args):
             with np.load(raw_file(dest, row, branch)) as f:
                 trace = dict(f)
             validate(row, out, trace)
+            if view in COUPLED:
+                paths = [directory(args.root, phase, args.split, args.seed, model, v) for v in ("redraw", "redraw_c")]
+                with np.load(raw_file(paths[0], row, branch)) as p, np.load(raw_file(paths[1], row, branch)) as c:
+                    verify_coupled(view, trace, (p, c))
+                checked["paired_velocity_audits"] += 1
             if view in CHANNELS:
                 pair = ("redraw", "redraw_c") if view.startswith("redraw") else ("p", "c")
                 paths = [directory(args.root, phase, args.split, args.seed, model, v) for v in pair]
