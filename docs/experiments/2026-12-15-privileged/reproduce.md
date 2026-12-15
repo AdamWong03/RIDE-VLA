@@ -206,7 +206,10 @@ replay_reserve_start() {
 }
 replay_reserve_start SD30start 1 sd30 libero_goal-0817 p c
 replay_reserve_start FM30textstart 0 fm30 libero_goal-0817 text
+replay_reserve_start Late1 0 fm30 libero_goal-1006 late
 ```
+
+The last command repeats a separate late-switch prefix. On this host add `--late-replay "$R/technical/Late1"` to the E1 reserve collection, alongside the two start roots. The original perturbed history remains fixed. The collector verifies both the first wrist discrepancy and the selected control through the switch. See [the paired attempts](e1_reserve_late_replay.csv). Use the same chronological late roots for the contact probe below, leaving both options out when a fresh run matches the original prefix.
 
 The goal intervention has its own manifest. The nominal simulator is created from each scene's BDDL, using that task's unmodified recorded state. The original task predicate is evaluated as usual and checked against the all-item monitor on every step.
 
@@ -498,7 +501,12 @@ The `late` rollout stores its two images at the first eligible replan. Check the
 ```bash
 for split in primary reserve
 do
-    CUDA_VISIBLE_DEVICES=0 python -m ecsd.eval.privileged.touch --root "$R" --docs "$J" --split "$split"
+    late=()
+    if [[ "$split" == reserve ]]
+    then
+        late=(--late-replay "$R/technical/Late1")
+    fi
+    CUDA_VISIBLE_DEVICES=0 python -m ecsd.eval.privileged.touch --root "$R" --docs "$J" --split "$split" "${late[@]}"
 done
 ```
 

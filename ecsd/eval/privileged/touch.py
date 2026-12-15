@@ -9,7 +9,7 @@ from pathlib import Path
 
 import numpy as np
 
-from ecsd.eval.privileged.collect import verify_switch
+from ecsd.eval.privileged.collect import replay_source, verify_switch
 from ecsd.eval.privileged.manifest import SEED, read, seed_for, write_csv
 from ecsd.eval.privileged.rollout import raw_file
 from ecsd.eval.privileged.run import directory
@@ -70,9 +70,15 @@ def measure(args, rows):
     sources = [directory(args.root, "e1", args.split, SEED, "fm30", k) for k in ("p", "late")]
     data, pairs = [], {}
     for row in rows:
-        a, b = [raw_file(s, row, None) for s in sources]
-        with np.load(a) as original, np.load(b) as late:
-            item, probes = at_contact(policy, row, catalog[row["uid"]]["prompt"], dict(original), dict(late))
+        with np.load(raw_file(sources[0], row, None)) as f:
+            original = dict(f)
+        selected = sources[1]
+        if args.late_replay:
+            selected = replay_source(
+                args.root, args.late_replay, row, original, [], split=args.split, seed=SEED, model="fm30", view="late"
+            )
+        with np.load(raw_file(selected, row, None)) as late:
+            item, probes = at_contact(policy, row, catalog[row["uid"]]["prompt"], original, dict(late))
         data.append(item)
         if probes is not None:
             pairs[row["uid"]] = probes
@@ -144,7 +150,10 @@ def main():
     p.add_argument("--docs", type=Path, required=True)
     p.add_argument("--root", type=Path, help="Omit to recompute statistics from the stored scalar probes")
     p.add_argument("--split", choices=("primary", "reserve"), required=True)
+    p.add_argument("--late-replay", type=Path, nargs="+", help="Same chronological replay roots as the E1 collector")
     args = p.parse_args()
+    if args.late_replay and (not args.root or args.split != "reserve"):
+        p.error("Late replay roots require reserve measurements from archived trajectories")
     rows = [r for r in read(args.docs / "manifest.csv") if r["split"] == args.split]
     base = "touch_" + args.split
     path = args.docs / (base + ".csv")

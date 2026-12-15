@@ -17,6 +17,7 @@ from ecsd.eval.privileged.clocks import reversals
 from ecsd.eval.privileged.clocks import scores as clock_scores
 from ecsd.eval.privileged.collect import (
     PREFIX,
+    first_matching_late,
     first_matching_null,
     first_matching_start,
     timing_pair,
@@ -290,7 +291,7 @@ def test_camera_null_rerender_must_match_the_original_control_through_terminatio
         first_matching_null(ref, [initial], "clean")
     with pytest.raises(ValueError, match="Unmatched wrist"):
         first_matching_null(ref, [dict(initial, actions=[8, 4, 5]), exact], "clean")
-    with pytest.raises(ValueError, match="Changed null prefix"):
+    with pytest.raises(ValueError, match="Changed replay prefix"):
         first_matching_null(ref, [dict(initial, measured=np.zeros(16)), exact], "clean")
     with pytest.raises(ValueError, match="changed pixels"):
         first_matching_null(ref, [initial, exact], "perturbed")
@@ -1267,6 +1268,24 @@ def test_switch_uses_the_first_contact_even_if_already_released_at_replan():
     trace["state"][1] = 300
     with pytest.raises(ValueError, match="switching state"):
         verify_switch("late", trace, base)
+
+
+def test_late_replay_uses_the_first_exact_switch_and_rejects_a_different_history():
+    p = {k: np.arange(3) for k in (*PREFIX, "actions", "normalized")}
+    p.update(step=np.array([0, 5, 10]), contacts=np.zeros(16), measured=np.arange(16))
+    p["contacts"][3] = 1
+    # Actions may differ starting at the switch. Inputs may only differ after it.
+    exact = dict(p, chose_clean=np.array([False, True, True]), actions=[0, 7, 8], wrist=[0, 1, 3], success=0)
+    initial = dict(exact, wrist=[0, 9, 4], success=1)
+    assert first_matching_late(p, [initial, exact, dict(exact, success=1)]) == 1
+    with pytest.raises(ValueError, match="Missing exact"):
+        first_matching_late(p, [initial])
+    with pytest.raises(ValueError, match="contact schedule"):
+        first_matching_late(p, [dict(initial, chose_clean=[True] * 3), exact])
+    with pytest.raises(ValueError, match="physics"):
+        first_matching_late(p, [dict(initial, physics=[0, 0, 2]), exact])
+    with pytest.raises(ValueError, match="normalized"):
+        first_matching_late(p, [dict(initial, normalized=[5, 1, 2]), exact])
 
 
 def test_matched_timing_control_prioritizes_prefix_agreement_independent_of_outcome():

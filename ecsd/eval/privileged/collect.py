@@ -88,6 +88,20 @@ def first_matching_start(base, traces):
     return matches.index(True)
 
 
+def check_wrist_prefix(control, trace):
+    """Only wrist pixels and the resulting policy inputs may differ at the first discrepancy."""
+    j = wrist_difference(control, trace)
+    for field in (*PREFIX, "normalized"):
+        stop = j if field in ("clean", "perturbed", "wrist", "normalized") else j + 1
+        if not np.array_equal(control[field][:stop], trace[field][:stop]):
+            raise ValueError(f"Changed replay prefix: {field}")
+    stop = 5 * j + 1
+    for field in ("measured", "contacts"):
+        if not np.array_equal(control[field][:stop], trace[field][:stop]):
+            raise ValueError(f"Changed replay prefix: {field}")
+    return j
+
+
 def first_matching_null(control, traces, key):
     """For an identity camera transformation require the entire existing trajectory."""
     matches = []
@@ -100,58 +114,50 @@ def first_matching_null(control, traces, key):
                     raise ValueError(f"Changed null control at identical wrist: {field}")
             matches.append(True)
             continue
-        # A different wrist image can change all later actions. Check the entire
-        # shared prefix and the non-image inputs at the first discrepancy.
-        j = wrist_difference(control, trace)
-        for field in (*PREFIX, "normalized"):
-            stop = j if field in ("clean", "perturbed", "wrist", "normalized") else j + 1
-            if not np.array_equal(control[field][:stop], trace[field][:stop]):
-                raise ValueError(f"Changed null prefix: {field}")
-        stop = 5 * j + 1
-        for field in ("measured", "contacts"):
-            if not np.array_equal(control[field][:stop], trace[field][:stop]):
-                raise ValueError(f"Changed null prefix: {field}")
+        check_wrist_prefix(control, trace)
         matches.append(False)
     if not any(matches):
         raise ValueError("Missing exact null control")
     return matches.index(True)
 
 
-def replay_source(args, row, model, view, base, audit, *, null=False):
+def replay_source(root, repeats, row, base, audit, *, split, seed, model, view):
     paths = []
-    roots = args.null_replay if null else args.start_replay
-    for root in [args.root, *roots]:
-        d = directory(root, "e1", args.split, args.seed, model, view)
-        if root == args.root or result_file(d, row, None).is_file():
+    for folder in [root, *repeats]:
+        d = directory(folder, "e1", split, seed, model, view)
+        if folder == root or result_file(d, row, None).is_file():
             paths.append(d)
     if len(paths) == 1:
         return paths[0]
     traces = []
     for d in paths:
         out = json.loads(result_file(d, row, None).read_text())
-        if out["model"] != model or out["view"] != view or out["seed"] != args.seed or out["branch"] is not None:
-            raise ValueError("Wrong start record")
+        if out["model"] != model or out["view"] != view or out["seed"] != seed or out["branch"] is not None:
+            raise ValueError("Wrong replay record")
         with np.load(raw_file(d, row, None)) as data:
             z = dict(data)
         validate(row, out, z)
         traces.append(z)
-    j = 0
-    if null:
+    control = None
+    if view in AXIAL:
         source, key = ("p", "perturbed") if view == "swing" else ("c", "clean")
-        d = directory(args.root, "e1", args.split, args.seed, model, source)
+        d = directory(root, "e1", split, seed, model, source)
         with np.load(raw_file(d, row, None)) as original:
             control = dict(original)
         chosen = first_matching_null(control, traces, key)
-        if not chosen:
-            raise ValueError("Unexpected repeat of an already exact null control")
-        j = wrist_difference(control, traces[0])
+    elif view == "late":
+        control = base
+        chosen = first_matching_late(control, traces)
     else:
         chosen = first_matching_start(base, traces)
+    if control is not None and not chosen:
+        raise ValueError("Unexpected repeat of an already exact control")
+    j = wrist_difference(control, traces[0]) if control is not None else 0
     fields = ("physics", "controller", "rng", "raw_clean", "wrist", "perturbed", "clean")
     for i, z in enumerate(traces):
         # A second unmatched attempt may already have ended at the first
         # attempt's discrepancy. Report its own first discrepancy in that case.
-        index = wrist_difference(control, z) if null and len(z["wrist"]) <= j else j
+        index = wrist_difference(control, z) if control is not None and len(z["wrist"]) <= j else j
         audit.append(
             {
                 "uid": row["uid"],
@@ -161,7 +167,7 @@ def replay_source(args, row, model, view, base, audit, *, null=False):
                 "selected": int(i == chosen),
                 "success": int(z["success"]),
                 "steps": len(z["measured"]) - 1,
-                **({"j": index, "reference_wrist": control["wrist"][index]} if null else {}),
+                **({"j": index, "reference_wrist": control["wrist"][index]} if control is not None else {}),
                 **{k: z[k][index] for k in fields},
             }
         )
@@ -280,6 +286,27 @@ def verify_switch(arm, trace, original):
     if j is None and not np.array_equal(trace["terminal"], original["terminal"]):
         raise ValueError("Different terminal despite no switch")
     return None if j is None else int(trace["step"][j])
+
+
+def first_matching_late(control, traces):
+    """Keep the original perturbed trajectory as the reference for both E1 and E2."""
+    matches = []
+    for trace in traces:
+        try:
+            verify_switch("late", trace, control)
+        except ValueError:
+            seen = np.maximum.accumulate(trace["contacts"] != 0)[trace["step"]]
+            if not np.array_equal(trace["chose_clean"], seen):
+                raise
+            j = check_wrist_prefix(control, trace)
+            if seen[:j].any():
+                raise ValueError("Wrist discrepancy after the switch") from None
+            matches.append(False)
+        else:
+            matches.append(True)
+    if not any(matches):
+        raise ValueError("Missing exact late switch")
+    return matches.index(True)
 
 
 def timing_pair(clean, early):
@@ -411,6 +438,11 @@ def collect(args):
     rerenders = []
     starts = []
     nulls = []
+    late = []
+    if args.late_replay and (
+        phase != "e1" or args.split != "reserve" or args.seed != SEED or not {"fm30_p", "fm30_late"} <= set(arms)
+    ):
+        raise ValueError("Late switch repeats require the original reserve terms")
     if args.null_replay and (
         phase != "e1"
         or not args.camera_only
@@ -465,10 +497,15 @@ def collect(args):
                 reused += result[arm + "_reused"]
             seen.add((model, view))
             dest = override.get(view) or directory(args.root, phase, args.split, args.seed, model, view)
-            if args.start_replay:
-                dest = replay_source(args, row, model, view, base, starts)
-            if args.null_replay and view in AXIAL and abs(cameras[-1]["twist_deg"]) < 1e-10:
-                dest = replay_source(args, row, model, view, base, nulls, null=True)
+            repeats, audit = args.start_replay, starts
+            if view == "late":
+                repeats, audit = args.late_replay, late
+            elif view in AXIAL:
+                repeats, audit = (args.null_replay if abs(cameras[-1]["twist_deg"]) < 1e-10 else None), nulls
+            if repeats:
+                dest = replay_source(
+                    args.root, repeats, row, base, audit, split=args.split, seed=args.seed, model=model, view=view
+                )
             out = json.loads(result_file(dest, row, branch).read_text())
             if (
                 out["uid"] != uid
@@ -577,6 +614,8 @@ def collect(args):
         write_csv(args.out.with_name(args.out.stem + "_start_replay.csv"), starts)
     if nulls:
         write_csv(args.out.with_name(args.out.stem + "_null_replay.csv"), nulls)
+    if late:
+        write_csv(args.out.with_name(args.out.stem + "_late_replay.csv"), late)
     if stages:
         write_csv(args.out.with_name(args.out.stem + "_stages.csv"), stages)
     write_csv(args.root / (args.out.stem + "_events.csv"), rounded(logs))
@@ -602,6 +641,7 @@ def main():
     parser.add_argument("--timing-replay", type=Path, nargs="+", help="Chronological roots with both timing arms")
     parser.add_argument("--start-replay", type=Path, nargs="+", help="E1 rerenders, ordered by acquisition time")
     parser.add_argument("--null-replay", type=Path, nargs="+", help="Rerenders of zero-twist camera controls, in order")
+    parser.add_argument("--late-replay", type=Path, nargs="+", help="Late repeats against the original P history")
     collect(parser.parse_args())
 
 

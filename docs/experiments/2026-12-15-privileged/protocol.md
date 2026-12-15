@@ -250,6 +250,8 @@ The first pass failed the prefix test on 5 of the 240 early trajectories. All 24
 
 Four of the five met this criterion on the first repeat. Repeat both arms once more for `libero_goal-1788`, the remaining ID. Apply the same order to the new pair and the original runs. Keep all earlier attempts. Do not relax the switch test.
 
+The reserve late switch uses the original perturbed history, which also determines E2 selection. A raw wrist hash changed before the switch on a reserve ID. Hold the original perturbed history fixed. Check the state, clocks, random streams and front view at that first difference and the prior actions and inputs. Repeat only the late switch in a separate root with the original keys, one worker and every render. Select the earliest attempt that matches all the way through the switch observation. Use that same choice for both the late outcome and the contact probes. A different contact schedule or an unverified prefix is an error. Preserve all attempts.
+
 ## Motion forecast versus forecast of the view change
 
 At the primary contact probes, the previous tail predicted absolute perturbed movement much better than it predicted the current change from switching the camera. Examine two questions in these probes and the disjoint reserve. First, what fraction of the new mean response lies outside the span of the old forecast, stacking the states with their sampling weights? This is the component that any common scalar multiplier would miss. Use the same independent-draw inner products. There is no fitted coefficient or execution of a modified command.
