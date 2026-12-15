@@ -21,6 +21,33 @@ from ecsd.eval.privileged.sensors import sensor
 from ecsd.eval.privileged.setup import camera, digest, open_scene
 
 
+class ReplayPixelsError(RuntimeError):
+    """Only a render differs. No physical, controller, clock or RNG divergence is retried."""
+
+
+def check_restored(env, before, native, live, render, uid, j):
+    """Require the restored view and state to agree even after the second sensor call."""
+
+    def check():
+        changed = [
+            name for name, a, b in zip(("physics", "controller", "rng"), before, state_keys(env), strict=True) if a != b
+        ]
+        if camera(env) != native:
+            changed.append("camera")
+        if changed:
+            raise RuntimeError(f"Paired rendering changed {changed} at {uid} replan {j}")
+
+    check()
+    repeated = render()
+    check()
+    if not np.array_equal(repeated, live):
+        diff = np.abs(live.astype(np.int16) - repeated)
+        raise ReplayPixelsError(
+            f"Restored front RGB mismatch {uid} replan {j} channels={np.count_nonzero(diff)} "
+            f"max={diff.max()} live={digest(live)} restored={digest(repeated)}"
+        )
+
+
 def state_keys(env) -> tuple[str, str, str]:
     """Physics (including the object poses), control, and RNG fingerprints for exact-prefix replay."""
     data = env.sim.data._data
@@ -111,7 +138,7 @@ def repeat_wrist(env, render, target, uid, j, *, limit=1024):
 
 
 @contextlib.contextmanager
-def capture(env, reference: dict, camera_track: bool, *, extra_view=None, query_rgb=False, wrist_replay=None):
+def capture(env, reference: dict, camera_track: bool, *, uid, extra_view=None, query_rgb=False, wrist_replay=None):
     """Observe at the native camera's substep. The cached RGB predates the end of env.step."""
     saved = {}
     step = env.step
@@ -141,24 +168,18 @@ def capture(env, reference: dict, camera_track: bool, *, extra_view=None, query_
                 if extra_view:
                     pose = camera_pose(native, reference, extra_view)
                     saved["extra"] = render_nominal(env, pose, lambda: original(cache.copy()))
-                if (
-                    state_keys(env) != before
-                    or camera(env) != native
-                    or not np.array_equal(original(cache.copy()), live)
-                ):
-                    raise RuntimeError("Paired rendering changed the simulator or live pixels")
+                check_restored(env, before, native, live, lambda: original(cache.copy()), uid, j)
             return live
 
         j = index // 5
         wrist = None
-        if wrist_replay is not None and j < len(wrist_replay[1]):
-            uid, hashes = wrist_replay
+        if wrist_replay is not None and j < len(wrist_replay):
             wrist = env.env._observables["robot0_eye_in_hand_image"]
             native_wrist = wrist._sensor
 
             @functools.wraps(native_wrist)
             def known_wrist(cache):
-                return repeat_wrist(env, lambda: native_wrist(cache.copy()), hashes[j], uid, j)
+                return repeat_wrist(env, lambda: native_wrist(cache.copy()), wrist_replay[j], uid, j)
 
             wrist._sensor = known_wrist
         observable._sensor = paired_sensor
@@ -194,9 +215,14 @@ def episode(
         # apply the identical transform only when queried, with its own per-replan seed.
         env.noise = 0
         actor = actors.Actor(env, t["prompt"], libero_env.max_steps_for(suite), np.array(t["state"]), env_seed)
-        replay = None if wrist_hashes is None else (row["uid"], wrist_hashes)
         with capture(
-            env, ref, row["track"] == "camera", extra_view=extra_view, query_rgb=query_rgb, wrist_replay=replay
+            env,
+            ref,
+            row["track"] == "camera",
+            uid=row["uid"],
+            extra_view=extra_view,
+            query_rgb=query_rgb,
+            wrist_replay=wrist_hashes,
         ) as saved:
             with contextlib.redirect_stdout(io.StringIO()):
                 actor.start()

@@ -11,7 +11,7 @@ import numpy as np
 from ecsd.eval import cluster, libero_env, workqueue
 from ecsd.eval.privileged.geometry import AXIAL
 from ecsd.eval.privileged.manifest import TEXT_STUDIES, TEXT_VIEWS, seed_for
-from ecsd.eval.privileged.observe import episode, state_keys
+from ecsd.eval.privileged.observe import ReplayPixelsError, episode, state_keys
 from ecsd.eval.privileged.setup import digest
 
 TIMING = ("early", "late")
@@ -135,10 +135,6 @@ def issue(actor, actions, fingers, measured, contacts, monitor=None, commands=No
             monitor.capture(actor.done)
         if actor.finished:
             return
-
-
-class ReplayPixelsError(RuntimeError):
-    """Only a render differs. No physical, controller, clock or RNG divergence is retried."""
 
 
 def verify(info: dict, original: dict, j: int, uid: str) -> None:

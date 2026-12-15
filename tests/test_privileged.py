@@ -207,6 +207,30 @@ def test_only_an_isolated_render_mismatch_can_be_retried():
     assert not isinstance(caught.value, ReplayPixelsError)
 
 
+def test_front_recheck_retries_pixels_only_and_rejects_state_changes_on_both_sides(monkeypatch):
+    before = ("physics", "controller", "rng")
+    live = np.zeros((3, 3, 3), dtype=np.uint8)
+    other = live.copy()
+    other[0, 0, 0] = 1
+    monkeypatch.setattr(observe, "state_keys", lambda env: env.state)
+    monkeypatch.setattr(observe, "camera", lambda env: env.pose)
+    env = SimpleNamespace(state=before, pose=1)
+    observe.check_restored(env, before, 1, live, live.copy, "case", 7)
+    with pytest.raises(ReplayPixelsError, match="case replan 7 channels=1 max=1"):
+        observe.check_restored(env, before, 1, live, other.copy, "case", 7)
+    with pytest.raises(RuntimeError, match="camera") as err:
+        observe.check_restored(env, before, 2, live, lambda: pytest.fail("should not render"), "case", 7)
+    assert not isinstance(err.value, ReplayPixelsError)
+
+    def changes_rng():
+        env.state = (*before[:2], "new")
+        return other
+
+    with pytest.raises(RuntimeError, match="rng") as err:
+        observe.check_restored(env, before, 1, live, changes_rng, "case", 7)
+    assert not isinstance(err.value, ReplayPixelsError)
+
+
 def test_first_matching_start_is_outcome_blind_and_does_not_cover_up_physics_drift():
     base = {k: np.array([1, 2]) for k in PREFIX}
     first = dict(base, success=False, wrist=[3, 2], clean=[7, 2], perturbed=[8, 2])
