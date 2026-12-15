@@ -47,6 +47,15 @@
       "same_sign_throughout": 172,
       "sensor_frames": 10180,
       "reuse": 0
+    },
+    "language_outcomes": {
+      "replans": 73623,
+      "episodes": 2240,
+      "steps_including_replay": 363849,
+      "elapsed_worker_s": 85397.95899999983,
+      "language_frames": 73623,
+      "same_pixels": 73623,
+      "reuse": 922
     }
   }
 }

@@ -1,0 +1,11 @@
+track,original_success,factor_a,factor_b,arms_00_10_01_11,units,tasks,effect,pp,lo,hi
+language,,sd30,clean,fm30_p sd30_p fm30_c sd30_c,320,40,a_at_0,-1.740403,-6.407527,2.703196
+language,,sd30,clean,fm30_p sd30_p fm30_c sd30_c,320,40,a_at_1,-0.016265,-1.942965,1.899156
+language,,sd30,clean,fm30_p sd30_p fm30_c sd30_c,320,40,b_at_0,9.409564,4.645353,14.360129
+language,,sd30,clean,fm30_p sd30_p fm30_c sd30_c,320,40,b_at_1,11.133702,6.221486,16.047606
+language,,sd30,clean,fm30_p sd30_p fm30_c sd30_c,320,40,interaction,1.724138,-2.828646,6.573011
+language,,sd30,choice,fm30_p sd30_p fm30_choice sd30_choice,320,40,a_at_0,-1.740403,-6.407527,2.703196
+language,,sd30,choice,fm30_p sd30_p fm30_choice sd30_choice,320,40,a_at_1,-0.276513,-2.277385,1.714382
+language,,sd30,choice,fm30_p sd30_p fm30_choice sd30_choice,320,40,b_at_0,8.588159,3.474884,13.860164
+language,,sd30,choice,fm30_p sd30_p fm30_choice sd30_choice,320,40,b_at_1,10.052049,5.151897,14.902457
+language,,sd30,choice,fm30_p sd30_p fm30_choice sd30_choice,320,40,interaction,1.463891,-3.11062,6.328535

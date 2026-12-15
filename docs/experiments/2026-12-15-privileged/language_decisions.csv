@@ -1,0 +1,9 @@
+split,model,correct,agree,n,p,c,choice,guarded,wins,losses
+primary,fm30,0,0,8,8,8,5,8,0,3
+primary,fm30,0,1,1,1,1,1,1,0,0
+primary,fm30,1,0,10,9,10,10,9,1,0
+primary,fm30,1,1,301,264,293,293,293,35,6
+primary,sd30,0,0,8,7,8,4,7,0,3
+primary,sd30,0,1,1,1,1,1,1,0,0
+primary,sd30,1,0,10,7,10,10,7,3,0
+primary,sd30,1,1,301,265,292,292,292,36,9

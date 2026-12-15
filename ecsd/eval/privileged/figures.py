@@ -109,12 +109,145 @@ def response(folder):
     plt.close(fig)
 
 
+def pairs(folder, label, success=None):
+    table = {}
+    for r in load_csv(folder / (label + "_paired.csv")):
+        if r["track"] != "combined" or r.get("original_success") != success:
+            continue
+        key = r["baseline"], r["intervention"]
+        if key in table:
+            raise ValueError(f"Repeated comparison in {label}: {key}")
+        table[key] = r
+    return table
+
+
+def interval_panel(fig, x0, title, rows, series, *, step, title_value):
+    """One horizontal scale per question. Every datum is an exported paired estimate."""
+    fig.text(x0, 0.852, title, fontsize=13.5)
+    ax = fig.add_axes([x0 + 0.102, 0.172, 0.294, 0.624])
+    y = np.arange(len(rows))
+    limits = [-step, step]
+    for i in range(len(rows)):
+        if i % 2 == 0:
+            ax.axhspan(i - 0.49, i + 0.49, facecolor="#F3F7F9", zorder=-1)
+    for j, (table, _, color, marker) in enumerate(series):
+        for i, (_, a, b) in enumerate(rows):
+            if (a, b) not in table and color == TEAL and a.startswith(("fm10", "sd10")):
+                continue  # The disjoint sample covers 20k and 30k.
+            item = table[a, b]
+            pp, lo, hi = [float(item[k]) for k in ("pp", "lo", "hi")]
+            limits.extend([lo, hi, pp])
+            yy = i + 0.24 * (j - (len(series) - 1) / 2)
+            ax.plot([lo, hi], [yy, yy], color=color, lw=1.6, alpha=0.82)
+            ax.scatter(pp, yy, color=color, marker=marker, s=31, edgecolors="white", linewidths=0.7, zorder=3)
+            if j == len(series) - 1:
+                ax.text(
+                    1.222,
+                    i,
+                    f"{pp:+.2f}",
+                    transform=ax.get_yaxis_transform(),
+                    va="center",
+                    ha="right",
+                    fontsize=10.2,
+                    color=color,
+                    fontweight="bold",
+                )
+    ax.text(1.222, 1.022, title_value, transform=ax.transAxes, ha="right", color=NOTE, fontsize=9)
+    left = step * np.floor(min(limits) / step)
+    right = step * np.ceil(max(limits) / step)
+    for tick in np.arange(left, right + step, step):
+        ax.axvline(tick, color=NOTE if tick == 0 else FAINT, lw=1 if tick == 0 else 0.6, zorder=0)
+    ax.set_yticks(y, [label for label, _, _ in rows])
+    ax.set_xticks(np.arange(left, right + step, step))
+    ax.tick_params(axis="x", pad=6)
+    ax.tick_params(axis="y", pad=8)
+    ax.set(xlim=(left - step * 0.16, right + step * 0.16), ylim=(len(rows) - 0.55, -0.45))
+
+
+def legend(fig, entries):
+    for j, (_, label, color, marker) in enumerate(entries):
+        pos = 0.018 + j * 0.245
+        symbol = plt.Line2D(
+            [pos + 0.005], [0.946], marker=marker, color=color, ms=6, linestyle="none", transform=fig.transFigure
+        )
+        fig.add_artist(symbol)
+        fig.text(pos + 0.018, 0.945, label, color=color, va="center", fontsize=11)
+    fig.text(0.974, 0.945, "净变化 · 百分点 ·  95% 任务重采样区间", color=NOTE, ha="right", va="center")
+
+
+def checkpoints(folder):
+    fig = plt.figure(figsize=(12.6, 5.9))
+    series = [(pairs(folder, "e1"), "主样本 240 例", BLUE, "o")]
+    if (folder / "e1_second_paired.csv").exists():
+        series.append((pairs(folder, "e1_second"), "主样本换评测种子", RUST, "^"))
+    if (folder / "e1_reserve_paired.csv").exists():
+        series.append((pairs(folder, "e1_reserve"), "另 474 例", TEAL, "D"))
+    legend(fig, series)
+    latest = {BLUE: "主样本", RUST: "第二种子", TEAL: "另 474 例"}[series[-1][2]]
+    changed_model = [
+        (f"{step}k · {label}", f"fm{step}_{v}", f"sd{step}_{v}")
+        for v, label in (("p", "扰动图"), ("c", "干净图"))
+        for step in ("10", "20", "30")
+    ]
+    gaps = [
+        (f"{model.upper()} · {step}k", f"{model}{step}_p", f"{model}{step}_c")
+        for model in ("fm", "sd")
+        for step in ("10", "20", "30")
+    ]
+    interval_panel(fig, 0.018, "A    同一输入 · SD 减 FM", changed_model, series, step=5, title_value=latest)
+    interval_panel(fig, 0.52, "B    同一模型 · 干净图减扰动图", gaps, series, step=5, title_value=latest)
+    fig.text(
+        0.018,
+        0.057,
+        "保留官方任务描述。相机与传感器按各任务的实例数加权。10k 时蒸馏尚未开始。两次预热已产生不同的权重。",
+        color=NOTE,
+    )
+    fig.savefig(folder / "checkpoints.png", dpi=160)
+    plt.close(fig)
+
+
+def continuations(folder):
+    fig = plt.figure(figsize=(12.6, 7.3))
+    arms = [
+        ("仅第一块", "one"),
+        ("从第二块起", "delayed"),
+        ("全程换图", "c"),
+        ("只换运动", "motion"),
+        ("只换夹爪", "grip"),
+        ("全程图文", "both"),
+        ("加 FM20 视图差", "delta"),
+        ("换 FM20 运动", "absolute"),
+        ("换 FM20 全部", "fm20"),
+    ]
+    rows = [(label, "fm30_redraw", "fm20_redraw_c" if k == "fm20" else "fm30_redraw_" + k) for label, k in arms]
+    for i, title in enumerate(("A    来自失败轨迹", "B    来自成功对照")):
+        first = pairs(folder, "e2", str(i))
+        other = pairs(folder, "e2_reserve", str(i))
+        series = [(first, "主样本", BLUE, "o"), (other, "追加样本", TEAL, "D")]
+        if not i:
+            legend(fig, series)
+        counts = [group[rows[0][1:]]["n"] for group, *_ in series]
+        label = title + f"    ·    {counts[0]} 和 {counts[1]} 个分支"
+        interval_panel(fig, 0.018 + 0.502 * i, label, rows, series, step=10, title_value="追加样本")
+    fig.text(
+        0.018,
+        0.061,
+        "各组与 FM30 扰动图续跑配对。均使用独立于原轨迹选择的新动作噪声。FM20 的两个运动替换组保留 FM30 的夹爪命令。",
+        color=NOTE,
+    )
+    fig.savefig(folder / "continuations.png", dpi=160)
+    plt.close(fig)
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--docs", type=Path, required=True)
     args = p.parse_args()
     style()
     response(args.docs)
+    checkpoints(args.docs)
+    if (args.docs / "e2_reserve_paired.csv").exists():
+        continuations(args.docs)
 
 
 if __name__ == "__main__":
