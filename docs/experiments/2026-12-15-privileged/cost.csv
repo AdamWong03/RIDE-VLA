@@ -25,6 +25,7 @@ E2priority,e2,reserve,20261215,fm30,p redraw redraw_c redraw_motion,1,8,1,1,1,0,
 E2priority_incomplete_a,e2,reserve,20261215,fm30,p redraw redraw_c redraw_motion,1,8,1,1,1,1,2,21,6074,585,585,50.83,,3ae3ff76f6e8c7e19e05412ec3ccd129381e7dce4f1a4fd786ab7eee65725cea,,,0,0,0,0,0,0,0,0
 E2priority_incomplete_b,e2,reserve,20261215,fm30,p redraw redraw_c redraw_motion,1,8,1,1,1,1,2,9,1684,177,177,47.86,,3ae3ff76f6e8c7e19e05412ec3ccd129381e7dce4f1a4fd786ab7eee65725cea,,,0,0,0,0,0,0,0,0
 E2released,e2,primary,20261215,released,p c,0,8,1,1,1,0,0,136,39787,4109,4109,36.24,938.0,92e9618c793332ab48fa3719fa757aac5127831ead59c10245627bb135f9a127,,,0,0,0,0,0,0,0,0
+E2reserve,e2,reserve,20261215,fm30,c one delayed redraw_one redraw_delayed redraw_text redraw_both redraw_grip,1,8,1,1,1,0,0,960,308317,34632,34632,147.54,7254.45,3ae3ff76f6e8c7e19e05412ec3ccd129381e7dce4f1a4fd786ab7eee65725cea,,,12,368,4,1,0,0,0,0
 E2sd20,e2,primary,20261215,sd20,p c,1,8,1,1,1,0,0,28,9724,1017,1017,38.23,295.7,9ffe20fe17cceebe717af16869e5d4767da315dc8fe8fb205f3eb2ef24d93926,,,0,0,0,0,0,0,0,0
 E2sd20_incomplete_a,e2,primary,20261215,sd20,p c,1,8,1,1,1,1,0,108,28490,2783,2783,45.26,,9ffe20fe17cceebe717af16869e5d4767da315dc8fe8fb205f3eb2ef24d93926,,,0,0,0,0,0,0,0,0
 E2sd30,e2,primary,20261215,sd30,p c,0,8,1,1,1,0,0,136,38728,3904,3904,43.81,854.5,465da31fec3954c4dd4a3859f12307bf80be43a8c8dd9b739061c887d782e2f4,,,0,0,0,0,0,0,0,0

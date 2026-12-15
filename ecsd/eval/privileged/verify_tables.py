@@ -90,6 +90,8 @@ def rebuild(d, core):
     table("e1")
     table("timing")
     table("e2", study="e2")
+    table("e2_reserve", study="e2")
+    table("e2_expanded", "e2", "e2_reserve", study="e2")
     run("e3", "--outcomes", d / "e2.csv")
     reselect(d, "reserve")
     run("e3", "--split", "reserve", "--outcomes", d / "e2_reserve.csv")
@@ -108,8 +110,6 @@ def rebuild(d, core):
     table("expanded", "e1", "e1_reserve")
     table("e1_second", factors=False)
     table("repeat", "e1", "e1_second")
-    table("e2_reserve", study="e2")
-    table("e2_expanded", "e2", "e2_reserve", study="e2")
     for split in ("primary", "reserve"):
         run("touch", "--split", split)
     names = ("language_outcomes", "language_reserve", "language_rest")
@@ -127,7 +127,7 @@ def rebuild(d, core):
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--docs", type=Path, default=Path("docs/experiments/2026-12-15-privileged"))
-    p.add_argument("--core", action="store_true", help="Primary E1 and E2, both splits of E1 groups, camera and E3")
+    p.add_argument("--core", action="store_true", help="Primary E1, both splits of E1 groups, camera, E2 and E3")
     args = p.parse_args()
     names = "manifest e1 timing e2 e2_signals e2_support primary_fm30_p_landmarks coupling"
     names += " e2_events e2_field_steps e3_commands e3_distances channel_replay"

@@ -6,7 +6,7 @@ The original server-side working directory is `runs/privileged_20261215/` under 
 
 From the repository root run `python -m ecsd.eval.privileged.verify_tables --core`. This reselects both sets of branches from E1 outcomes and durations, checks the corresponding E2 control durations and recomputes the primary paired, factorial and signal tables. For primary and reserve it also reconstructs the six E3 outcomes and durations from the command records, checks them against E2 and recomputes the paired estimates, task counts, clipping and movement distances. The script uses a temporary directory and compares the resulting bytes with the published CSVs. Use the pinned NumPy version and one BLAS thread for exact comparisons. This checks the aggregation and selection. Verifying the simulator histories and the policy itself requires the server assets.
 
-It also checks that the camera decomposition on both splits and the primary timing controls reuse the E1 outcomes and step counts. It rebuilds the camera tables and E1 subgroups, including task-matched angle comparisons. Pooled comparisons require both views of the indicated policy in every included block.
+It also checks that the camera decomposition on both splits and the primary timing controls reuse the E1 outcomes and step counts. It rebuilds the camera tables and E1 subgroups, including task-matched angle comparisons. E2 paired contrasts, factorial effects, overlaps and matched estimates are checked separately on the primary, reserve and pooled branches. Pooled comparisons require all involved arms in every included block.
 
 ## Environment
 

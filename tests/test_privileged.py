@@ -753,6 +753,18 @@ def test_repeated_branches_do_not_inflate_task_or_episode_count(tmp_path):
     assert pairs[0]["rescue_pct"] == 50
     assert pairs[0]["episodes_won"] == 1
     assert pairs[0]["delete_one_task_min_pp"] is None
+    for i, row in enumerate(rows):
+        for arm, result in (("grip", 0), ("motion", i), ("one", 1 - i), ("delayed", i)):
+            row[f"fm30_redraw_{arm}"] = result
+            row[f"fm30_redraw_{arm}_steps"] = 220
+    write_csv(path, rows)
+    _, contrasts = e2([path])
+    pooled = {(r["baseline"], r["intervention"]): r for r in contrasts if r["track"] == "combined"}
+    motion = pooled["fm30_redraw_grip", "fm30_redraw_motion"]
+    timing = pooled["fm30_redraw_one", "fm30_redraw_delayed"]
+    assert (motion["win"], motion["loss"], motion["pp"]) == (1, 0, 50)
+    assert (timing["win"], timing["loss"], timing["pp"]) == (1, 1, 0)
+    assert timing["episodes_both_directions"] == timing["episodes"] == timing["tasks"] == 1
     rows[1]["fm30_p"] = 1
     write_csv(path, rows)
     with pytest.raises(ValueError, match="Control"):

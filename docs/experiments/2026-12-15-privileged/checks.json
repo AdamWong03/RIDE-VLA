@@ -87,6 +87,26 @@
       "sensor_frames": 7757,
       "reuse": 0
     },
+    "e2_first16": {
+      "replans": 60932,
+      "episodes": 1920,
+      "steps_including_replay": 614848,
+      "elapsed_worker_s": 117885.91100000004,
+      "camera_frames": 45258,
+      "same_pixels": 0,
+      "first_chunk_audits": 480,
+      "channel_audits": 240,
+      "same_sign_throughout": 149,
+      "redraw_delta_steps": 18649,
+      "redraw_delta_outside": 5,
+      "redraw_delta_outside_original": 0,
+      "transfer_audits": 240,
+      "redraw_absolute_steps": 17871,
+      "redraw_absolute_outside": 0,
+      "redraw_absolute_outside_original": 0,
+      "sensor_frames": 15674,
+      "reuse": 0
+    },
     "text20only": {
       "replans": 65166,
       "episodes": 1896,
