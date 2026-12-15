@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Prepare a machine to run ECSD: the pinned openpi checkout, its venv, and a loadable base
-# checkpoint. Everything machine-specific comes from .env or the environment.
+# Prepare a machine to run ECSD: the pinned openpi checkout, the root .venv, and a loadable
+# base checkpoint. Everything machine-specific comes from .env or the environment.
 #
 #   cp .env.example .env      # OPENPI_DATA_HOME, BASE_CKPT, PI05_SRC, GITHUB_MIRROR, ...
 #   bash scripts/setup.sh

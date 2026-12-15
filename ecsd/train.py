@@ -222,8 +222,22 @@ def checkpoint_identity(path: Path) -> dict:
     path = Path(path).resolve()
     file = path / "model.safetensors"
     stat = file.stat()
-    return {"path": str(path), "file": str(file), "bytes": stat.st_size,
-            "mtime_ns": stat.st_mtime_ns}
+    identity = {"path": str(path), "file": str(file), "bytes": stat.st_size,
+                "mtime_ns": stat.st_mtime_ns}
+    meta_file = path / "aefd.json"
+    if meta_file.is_file():
+        meta = json.loads(meta_file.read_text())
+        source = meta.get("source")
+        if isinstance(source, Mapping):
+            expected = source.get("weights_bytes")
+            if expected is not None and int(expected) != stat.st_size:
+                raise RuntimeError(
+                    f"{file}: size {stat.st_size} disagrees with {meta_file} weights_bytes {expected}")
+            if source.get("checkpoint"):
+                identity["source"] = source["checkpoint"]
+        elif isinstance(source, str):
+            identity["source"] = source
+    return identity
 
 
 def trainable_parameter_report(model, frozen_unused: list[str] | tuple[str, ...] = ()) -> dict[str, int]:
@@ -307,6 +321,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     np.random.seed((args.seed + rank) % 2**32)
     random.seed(args.seed + rank)
 
+    config = model_config(action_horizon=args.action_horizon)
+    if config.discrete_state_input:
+        raise SystemExit("direct-from-Base pins pi05_libero: discrete state input must be off")
+    norm_stats = load_norm_stats(args.norm_stats)
+    inputs = Inputs(norm_stats=norm_stats, action_dim=config.action_dim,
+                    max_token_len=args.train_max_token_len, discrete_state=False, reject_truncation=True)
+    space = DatasetSpace.from_norm_stats(norm_stats)
+    init_identity = checkpoint_identity(args.init)
+    paraphrases = load_paraphrases(args.paraphrase_file)
+
     out = Path(args.out)
     if is_main:
         out.mkdir(parents=True, exist_ok=True)
@@ -315,17 +339,6 @@ def main(argv: Sequence[str] | None = None) -> int:
                 json.dump(vars(args), stream, indent=1, default=str)
         except FileExistsError as exc:
             raise SystemExit(f"existing run at {out}; choose a fresh --out or --tag") from exc
-
-    config = model_config(action_horizon=args.action_horizon)
-    if config.discrete_state_input:
-        raise SystemExit("direct-from-Base pins pi05_libero: discrete state input must be off")
-    norm_stats = load_norm_stats(args.norm_stats)
-    inputs = Inputs(norm_stats=norm_stats, action_dim=config.action_dim,
-                    max_token_len=args.train_max_token_len, discrete_state=False, reject_truncation=True)
-    space = DatasetSpace.from_statistics(args.norm_stats)
-    space.validate_norm_stats(norm_stats)
-
-    paraphrases = load_paraphrases(args.paraphrase_file)
     dataset = PairedDataset(
         args.data, space=space, horizon=args.action_horizon, seed=args.seed * 1000 + rank,
         max_resident=128, max_bytes=1 * 2**30, paraphrases=paraphrases,
@@ -346,7 +359,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         diagnostic_steps = {update for update in (args.sd_start + 1, args.sd_start + args.sd_ramp)
                             if 1 <= update <= args.steps}
     if is_main:
-        LOG.info("data: %s", json.dumps(dataset.stats()))
+        LOG.info("data: %s", json.dumps(dataset.cache_summary() | {
+            "paraphrase_prob": args.paraphrase_prob, "online_aug_prob": args.online_aug_prob}))
 
     student = build_model(config, args.init, device)
     if args.grad_checkpoint:
@@ -384,7 +398,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "sd_schedule": None if args.arm == "augfm" else {
             "start_update": args.sd_start + 1, "ramp_updates": args.sd_ramp, "lambda": args.sd_lambda},
         "camera_slots_replaced": list(ECSD_CAMERAS) if args.arm == "ecsd" else [],
-        "init": checkpoint_identity(args.init),
+        "init": init_identity,
         "norm_stats": str(Path(args.norm_stats).resolve()),
         "data": str(Path(args.data).resolve()),
         "paraphrase_file": str(Path(args.paraphrase_file).resolve()),

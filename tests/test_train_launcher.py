@@ -34,7 +34,7 @@ def machine_file(tmp_path: Path, **overrides):
     recorder.chmod(0o700)
     config = {
         "init": str(base), "norm_stats": str(stats), "data": str(pairs),
-        "paraphrase_file": str(bank), "python": str(recorder),
+        "paraphrase_file": str(bank),
         "output_root": str(tmp_path / "runs"), "cache_root": str(tmp_path / ".cache"),
         "openpi_data_home": str(tmp_path / "openpi"), "gpus": 8, "env": {},
     }
@@ -48,8 +48,13 @@ def recorded_args(capture: Path) -> list[str]:
     return Path(f"{capture}.argv").read_text().split("\0")[:-1]
 
 
-def test_launcher_passes_the_contract_defaults_for_every_arm(tmp_path):
+def use_fake_python(monkeypatch, path: Path) -> None:
+    monkeypatch.setattr(launch.sys, "executable", str(path.parent / "record argv"))
+
+
+def test_launcher_passes_the_contract_defaults_for_every_arm(tmp_path, monkeypatch):
     path, capture = machine_file(tmp_path)
+    use_fake_python(monkeypatch, path)
     runner = CliRunner()
     for arm in launch.ARMS:
         result = runner.invoke(launch.main, [arm, "--config", str(path)])
@@ -71,8 +76,9 @@ def test_launcher_passes_the_contract_defaults_for_every_arm(tmp_path):
         assert argv[argv.index("--nproc-per-node") + 1] == "8"
 
 
-def test_cli_overrides_need_no_environment_prefix(tmp_path):
+def test_cli_overrides_need_no_environment_prefix(tmp_path, monkeypatch):
     path, capture = machine_file(tmp_path)
+    use_fake_python(monkeypatch, path)
     result = CliRunner().invoke(
         launch.main, ["ecsd", "--config", str(path), "--seed", "43", "--tag", "_s43",
                       "--steps", "100", "--sd-start", "10", "--batch", "8", "--accum", "1", "--gpus", "2",
@@ -86,8 +92,9 @@ def test_cli_overrides_need_no_environment_prefix(tmp_path):
     assert argv[argv.index("--nproc-per-node") + 1] == "2"
 
 
-def test_dry_run_exposes_the_exact_command_without_starting(tmp_path):
+def test_dry_run_exposes_the_exact_command_without_starting(tmp_path, monkeypatch):
     path, capture = machine_file(tmp_path)
+    use_fake_python(monkeypatch, path)
     result = CliRunner().invoke(launch.main, ["same_view", "--config", str(path), "--dry-run"])
     assert result.exit_code == 0, result.output
     payload = json.loads(result.output)
@@ -123,6 +130,19 @@ def test_wrong_initialisation_is_refused(tmp_path):
     assert result.exit_code != 0
     assert "pi05_base_jax2pt" in result.output
     assert not Path(f"{capture}.argv").exists()
+
+
+def test_launcher_uses_current_python_without_resolving_it(tmp_path, monkeypatch):
+    real = tmp_path / "python-real"
+    real.write_text("#!/usr/bin/env bash\nexit 0\n")
+    real.chmod(0o700)
+    link = tmp_path / "python-venv"
+    link.symlink_to(real)
+    path, _ = machine_file(tmp_path)
+    monkeypatch.setattr(launch.sys, "executable", str(link))
+    result = CliRunner().invoke(launch.main, ["ecsd", "--config", str(path), "--dry-run"])
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.output)["command"][0] == str(link)
 
 
 def test_existing_run_is_preserved(tmp_path):

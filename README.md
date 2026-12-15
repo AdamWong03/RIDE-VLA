@@ -33,6 +33,7 @@ needed:
 
 ```bash
 cp configs/machine.example.yaml configs/machine.local.yaml   # edit paths once
+source .venv/bin/activate
 python -m ecsd.launch ecsd --seed 42 --tag _s42               # or: bash scripts/train.sh ecsd --seed 42 --tag _s42
 python -m ecsd.launch ecsd --dry-run                           # print the exact torchrun command
 ```

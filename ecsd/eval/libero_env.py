@@ -1,4 +1,4 @@
-"""LIBERO environment helpers and the current AEFD evaluation settings.
+"""LIBERO environment helpers and the current ECSD evaluation settings.
 
 Image preprocessing, robot-state extraction and step budgets follow the OpenPI
 LIBERO client. LIBERO-plus init-state handling still needs reference validation;

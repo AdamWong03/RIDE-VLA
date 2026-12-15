@@ -243,13 +243,13 @@ def test_freezing_unused_parameters_removes_ddp_unused_search_without_changing_m
 
 
 def test_freezing_the_expert_leaves_the_vlm_a_gradient(trainable_model):
-    """If this failed, AEFD would add a constant: the frozen expert would end the graph.
+    """Freezing the expert must not end the graph and starve the VLM.
 
-    The expert is frozen the way the trainer freezes it (``requires_grad_(False)`` on every
-    ``is_expert_param``), checkpointing is on, and the model is training -- so the backward has to
-    recompute through frozen weights and still reach the VLM's last attention projections and the
-    vision tower. The reference is a *different* observation decoded under ``inference_mode``: a
-    target, exactly as ``ecsd.train.step_terms`` produces it.
+    The expert is frozen with ``requires_grad_(False)`` on every ``is_expert_param``,
+    checkpointing is on, and the model is training -- so the backward has to recompute through
+    frozen weights and still reach the VLM's last attention projections and the vision tower. The
+    reference is a *different* observation decoded under ``inference_mode``: a target, exactly as
+    ``ecsd.train.direct_step`` produces it.
     """
     model = trainable_model
     actions, noise, time = flow_batch(model)
@@ -292,8 +292,8 @@ def test_freezing_the_expert_leaves_the_vlm_a_gradient(trainable_model):
 def test_the_reference_forward_builds_no_graph(model):
     """If this failed, every step would hold a second activation set for the target.
 
-    ``ecsd.train.step_terms`` wraps the frozen reference in ``torch.inference_mode`` and passes its
-    output to ``aefd_row_loss``, which detaches it: the target is read, never differentiated. A
+    ``ecsd.train.direct_step`` wraps the frozen reference in ``torch.inference_mode`` and passes its
+    output to ``sd_row_loss``, which detaches it: the target is read, never differentiated. A
     forward outside that context returns the same numbers and keeps the whole joint pass's graph
     alive until the backward: activation memory of a second decode, held for a tensor nothing in the
     step differentiates.

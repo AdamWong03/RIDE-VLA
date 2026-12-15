@@ -26,14 +26,14 @@ The local LIBERO-Plus working tree at `4976dc30028e805ff8094b55501d532c48fec182`
 | `libero/libero/benchmark/__init__.py` | `9b9d6632a559b8b46be301f3fb7a9b0e545e4cef2aeb7c8ff90842c0217f6493` |
 | `libero/libero/envs/env_wrapper.py` | `adc9bf653ca38e06ad3e896884c2d52e115eddab501ae6ad8c54cb5c90ec9bed` |
 
-[Weights and contracts](weights.json) pin the seven model files and the common action normalization. `VLA_RUNS` should contain the original directories `continuous_ema_k4_fm_s42` and `continuous_ema_continuous_ema`. The checkpoint and registry data are local assets. No model updates are needed. The commands below run from the repository root with the repository's OpenPI virtual environment and local tokenizer assets.
+[Weights and contracts](weights.json) pin the seven model files and the common action normalization. `VLA_RUNS` should contain the original directories `continuous_ema_k4_fm_s42` and `continuous_ema_continuous_ema`. The checkpoint and registry data are local assets. No model updates are needed. The commands below run from the repository root with the repository's root `.venv` and local tokenizer assets.
 
 ```bash
 set -e
 set -a
 source .env
 set +a
-source third_party/openpi/.venv/bin/activate
+source .venv/bin/activate
 export PLUS="$(realpath ../LIBERO-plus)"
 export R="$PWD/runs/privileged_reproduction"
 export J="$PWD/docs/experiments/2026-12-15-privileged"
@@ -704,7 +704,7 @@ One pair of workers interleaved their console writes in the original `EFreserve.
 
 ## Checking the proposed controls without a model
 
-This CPU-only check reconstructs the relevant arguments directly. The directory names are placeholders. It checks parser behavior and the objective switch, calls the scalar weight formula and compares two draws on the same synthetic image pair. No launcher is run.
+This CPU-only check reconstructs the relevant arguments directly against the legacy trainer at commit `05e7b19`; its symbols and flags were removed in `ba571a7`. The directory names are placeholders. It checks parser behavior and the objective switch, calls the scalar weight formula and compares two draws on the same synthetic image pair. No launcher is run.
 
 ```bash
 CUDA_VISIBLE_DEVICES="" python - <<'PY'

@@ -57,8 +57,7 @@ def preprocess(model: PI0Pytorch, observation, *, image_keys: Sequence[str] | No
     rotates by up to +-5 degrees and jitters brightness, contrast and saturation -- per step, at
     random. It defaults to off here: the paired objective's controlled augmentation is
     ``ecsd.model.augment_perturbed_images`` and drawing openpi's on top of it would add a second,
-    unrecorded random transform. The one caller that wants it is the official LIBERO phase, which is
-    the official recipe and therefore runs with the official preprocessing.
+    unrecorded random transform.
 
     LIBERO pads the third camera slot with a zero image and ``mask=False``. Dropping it removes 256
     dead vision tokens (33% of SigLIP compute and 26% of LLM tokens) with identical attention
@@ -73,8 +72,7 @@ def preprocess(model: PI0Pytorch, observation, *, image_keys: Sequence[str] | No
             return model._preprocess_observation(observation, train=train)
     else:
         return model._preprocess_observation(observation, train=train)
-    # ``train`` has to reach openpi's augmentation: the official warmup is that recipe, and a
-    # silent ``False`` here made the phase look official while running without its preprocessing
+    # ``train`` is forwarded when a caller explicitly requests openpi's augmentation.
     processed = preprocessing_pytorch.preprocess_observation_pytorch(observation, train=train,
                                                                      image_keys=keys)
     return (list(processed.images.values()), list(processed.image_masks.values()),
@@ -194,10 +192,7 @@ def flow_pass(model: PI0Pytorch, observation, x_t: torch.Tensor, time: torch.Ten
     bit-exact with openpi's training forward; ``sdpa`` is the same math with a fused bf16 kernel) and
     the rotary tables computed once per forward instead of once per layer.
 
-    ``preprocess`` is part of this call, which means the whole thing -- augmentation included -- is
-    what ``torch.compile`` sees. The official phase therefore compiles a ``train=True`` variant
-    beside the paired ``train=False`` one; the random branches inside openpi's augmentation are
-    handled by dynamo's graph breaks, and the measured step time includes that path.
+    ``preprocess`` is part of this call, so ``torch.compile`` sees the full forward path.
     """
     prepared = preprocess(model, observation, image_keys=image_keys, train=train)
     return flow_core(model, prepared, x_t, time)

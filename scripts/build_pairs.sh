@@ -8,10 +8,10 @@
 # every one of them is an override:
 #
 #   DATA_ROOT    LIBERO data root: <suite>_no_noops_1.0.0_lerobot/ and hdf5/
-#   PAIRS_OUT    pair cache root; training passes it as --data     (default $DATA_ROOT/pairs_v1)
+#   PAIRS_OUT    pair cache root; training passes it as --data     (default $DATA_ROOT/pairs_v2)
 #   LIBERO_HOME  a LIBERO checkout, for `import libero` and the bddl files
 #   PYTHON       interpreter with numpy/PIL/mujoco/robosuite/libero
-#                (default: the repo's pinned OpenPI venv)
+#                (default: $REPO/.venv/bin/python)
 #   LIBC_ENV     a conda prefix carrying libstdc++, libEGL (glvnd) and the EGL vendor json the
 #                image lacks (default: the shared micromamba env on NFS)
 #   GPUS         ranks to start, one EGL device each (default: every card `nvidia-smi` reports)

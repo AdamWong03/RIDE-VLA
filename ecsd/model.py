@@ -251,8 +251,7 @@ def augment_perturbed_images(pixels: torch.Tensor, *, apply_mask: torch.Tensor,
     """Photometric/sensor augmentation of ``(B, 2, 3, H, W)`` pixels in ``[-1, 1]``.
 
     Every row gets its own parameters, but only rows whose ``apply_mask`` is True are
-    augmented: the final ``torch.where`` hands the rest back bit-for-bit, which is what keeps
-    the clean-FM anchor and the frozen reference on their untouched observation. Nothing here
+    augmented: the final ``torch.where`` hands the rest back bit-for-bit. Nothing here
     calls ``.item()``, syncs, or branches on a tensor value -- it runs inside the training step,
     where one host sync stalls the step for longer than the augmentation costs, and a
     data-dependent ``if`` is a graph break for ``torch.compile``.
@@ -303,7 +302,7 @@ class Augmentation:
 
 def online_augmentation(clean: torch.Tensor, prompts: Sequence[str], prob: float,
                         device, *, replay: bool = False) -> Augmentation | None:
-    """The batch's online draw, or ``None`` when it is off: clean rows are the FM anchor and never augmented."""
+    """The batch's online row draw, or ``None`` when it is off; True in ``clean`` suppresses rows."""
     if prob <= 0.0:
         return None
     return Augmentation(rows=(~clean) & (torch.rand(clean.shape, device=device) < prob),
@@ -402,7 +401,7 @@ def sample_actions(model: PI0Pytorch, observation: _model.Observation, *, seeds:
     """``seeds`` action chunks per row: ``(B, K, H, 7)`` normalised, from ONE forward of B*K rows.
 
     Evaluation uses one seed per row. Repeated draws are batched into B*K rows;
-    the visited flow states are dropped. No action sampling occurs during AEFD training.
+    the visited flow states are dropped. No action sampling occurs during training.
     """
     rows = observation.state.shape[0]
     action_horizon, action_dim = model.config.action_horizon, model.config.action_dim

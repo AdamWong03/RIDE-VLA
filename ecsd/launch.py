@@ -15,7 +15,7 @@ REPO = Path(__file__).resolve().parents[1]
 TRAIN_CONFIG = REPO / "configs" / "train.yaml"
 MACHINE_CONFIG = REPO / "configs" / "machine.local.yaml"
 ARMS = ("augfm", "ecsd", "same_view")
-MACHINE_KEYS = ("init", "norm_stats", "data", "paraphrase_file", "python", "output_root",
+MACHINE_KEYS = ("init", "norm_stats", "data", "paraphrase_file", "output_root",
                 "cache_root", "openpi_data_home", "gpus", "master_port", "env")
 
 
@@ -59,7 +59,6 @@ def build_command(settings: dict) -> tuple[list[str], dict[str, str], Path]:
     norm_stats = _path(settings["norm_stats"])
     data = _path(settings["data"])
     paraphrase_file = _path(settings["paraphrase_file"])
-    python = _path(settings["python"])
     output_root = _path(settings["output_root"])
     cache_root = _path(settings["cache_root"])
     tag = settings.get("tag") or ""
@@ -70,14 +69,11 @@ def build_command(settings: dict) -> tuple[list[str], dict[str, str], Path]:
     for label, path, kind in (("init", init / "model.safetensors", "file"),
                               ("norm_stats", norm_stats, "file"),
                               ("data", data, "dir"),
-                              ("paraphrase_file", paraphrase_file, "file"),
-                              ("python", python, "exec")):
+                              ("paraphrase_file", paraphrase_file, "file")):
         if kind == "file" and not path.is_file():
             raise click.ClickException(f"{label} is missing: {path}")
         if kind == "dir" and not path.is_dir():
             raise click.ClickException(f"{label} is missing: {path}")
-        if kind == "exec" and not os.access(path, os.X_OK):
-            raise click.ClickException(f"{label} is not executable: {path}")
     if init.name != "pi05_base_jax2pt":
         raise click.ClickException(f"direct-from-Base needs pi05_base_jax2pt, got {init}")
     if any((out / name).exists() for name in ("args.json", "metrics.jsonl", "final", "final_ema")):
@@ -136,7 +132,7 @@ def build_command(settings: dict) -> tuple[list[str], dict[str, str], Path]:
     train_args.append("--compile" if settings["compile"] else "--no-compile")
     train_args.append("--diagnostics" if settings["diagnostics"] else "--no-diagnostics")
     command = [
-        str(python), "-m", "torch.distributed.run",
+        sys.executable, "-m", "torch.distributed.run",
         "--rdzv-backend", "c10d", "--rdzv-endpoint", f"127.0.0.1:{port}",
         "--nproc-per-node", str(gpus),
         "-m", "ecsd.train", *train_args,

@@ -14,9 +14,10 @@ directory, and merges the per-rank reports into the suite manifests.
     # after every rank exits
     python scripts/build_pairs.py --data-root "$DATA" --out "$PAIRS" --merge
 
-Layout: ``<out>/<suite>_pairs_v1/part<rank>of<world>/*.npz`` and, after the merge,
-``<out>/<suite>_pairs_v1/manifest.json`` plus ``<out>/build.json``. `ecsd.data.cache.EpisodeCache`
-reads recursively, so training passes ``--out`` as its ``--data`` root.
+Layout: ``<out>/<suite><suffix>/part<rank>of<world>/*.npz`` and, after the merge,
+``<out>/<suite><suffix>/manifest.json`` plus ``<out>/build.json`` (the default root
+``pairs_v2`` gives suffix ``_pairs_v2``). `ecsd.data.cache.EpisodeCache` reads recursively,
+so training passes ``--out`` as its ``--data`` root.
 
 Three properties this wrapper is responsible for:
 
@@ -132,7 +133,7 @@ def part_dir(out: Path, suite: str, rank: int, world: int) -> Path:
 def pair_suffix(out: Path) -> str:
     """The per-suite directory suffix, taken from the cache root so a v2 cache says v2."""
     name = Path(out).name
-    return "_" + name if name.startswith("pairs_v") else "_pairs_v1"
+    return "_" + name if name.startswith("pairs_v") else "_pairs_v2"
 
 
 def read_episodes(data_root: Path, suites: list[str]) -> dict[str, list[LeRobotEpisode]]:

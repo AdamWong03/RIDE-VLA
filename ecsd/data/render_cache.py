@@ -38,7 +38,7 @@ Runs where LIBERO and EGL are installed::
         --lerobot-root "$DATA_ROOT/libero_goal_no_noops_1.0.0_lerobot" \\
         --hdf5-root    "$LIBERO_HOME/libero/libero/datasets" \\
         --suite        libero_goal_no_noops_1.0.0_lerobot \\
-        --out          "$CACHE/libero_goal_pairs_v1" --variants 4 --seed 0
+        --out          "$CACHE/libero_goal_pairs_v2" --variants 4 --seed 0
 
 ``--suite`` is the LeRobot dataset directory name, because that is what
 :mod:`ecsd.data.index` derives the HDF5 file, the per-task demo directory and the bddl suite

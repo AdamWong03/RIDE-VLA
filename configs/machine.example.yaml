@@ -3,7 +3,6 @@ init: /path/to/pi05_base_jax2pt
 norm_stats: /path/to/libero/norm_stats.json
 data: /path/to/pairs_v2
 paraphrase_file: data/paraphrases_libero_v1.json
-python: .venv/bin/python
 output_root: runs
 cache_root: runs/.cache
 openpi_data_home: /path/to/openpi_data

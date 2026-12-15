@@ -104,7 +104,7 @@ def _write_part(
 ) -> Path:
     """A part directory shaped like the one ``build_rank`` leaves behind."""
     short = suite_name(suite) if suite.count("_") > 1 else suite
-    directory = out / f"{short}_pairs_v1" / f"part{rank}of{world}"
+    directory = out / f"{short}_pairs_v2" / f"part{rank}of{world}"
     directory.mkdir(parents=True, exist_ok=True)
     recorded: dict[str, dict] = {}
     for task, (episodes, frames) in tasks.items():
@@ -140,7 +140,7 @@ def test_merge_folds_parts_into_one_manifest_and_build_json(tmp_path):
 
     assert merge(_merge_args(data_root, out)) == 0
 
-    suite_dir = out / "libero_goal_pairs_v1"
+    suite_dir = out / "libero_goal_pairs_v2"
     merged = json.loads((suite_dir / "manifest.json").read_text())
     assert sorted(merged["tasks"]) == ["close it", "open the drawer"]
     assert merged["totals"] == {"episodes_kept": 3, "frames": 22, "by_category": {"camera": 3}}
@@ -162,7 +162,7 @@ def test_merge_refuses_a_task_no_part_built(tmp_path):
     _write_part(out, "libero_goal", 0, 1, {"open the drawer": (1, 10)})
 
     assert merge(_merge_args(data_root, out)) == 1
-    assert not (out / "libero_goal_pairs_v1" / "manifest.json").exists(), "an incomplete suite is not advertised"
+    assert not (out / "libero_goal_pairs_v2" / "manifest.json").exists(), "an incomplete suite is not advertised"
 
 
 def test_merge_prunes_episodes_that_no_report_claims(tmp_path):
@@ -175,7 +175,7 @@ def test_merge_prunes_episodes_that_no_report_claims(tmp_path):
     np.savez(orphan, proprio=np.zeros((4, 8)), actions=np.zeros((4, 7)))
 
     assert merge(_merge_args(data_root, out)) == 0
-    merged = json.loads((out / "libero_goal_pairs_v1" / "manifest.json").read_text())
+    merged = json.loads((out / "libero_goal_pairs_v2" / "manifest.json").read_text())
     assert merged["pruned_orphans"] == 1
     assert not orphan.exists()
 
@@ -190,7 +190,7 @@ def test_merge_reports_a_truncated_episode(tmp_path):
     broken.write_bytes(b"PK\x03\x04truncated")
 
     assert merge(_merge_args(data_root, out)) == 1
-    assert not (out / "libero_goal_pairs_v1" / "manifest.json").exists()
+    assert not (out / "libero_goal_pairs_v2" / "manifest.json").exists()
 
 
 def test_merge_rejects_parts_that_disagree_on_variants(tmp_path):
@@ -219,5 +219,5 @@ def test_merge_still_writes_complete_suites_when_another_suite_fails(tmp_path):
 
     # libero_10 is missing parts, libero_goal is complete
     assert merge(_merge_args(data_root, out, suites="libero_10,libero_goal")) == 1
-    assert not (out / "libero_10_pairs_v1" / "manifest.json").exists()
-    assert (out / "libero_goal_pairs_v1" / "manifest.json").is_file()
+    assert not (out / "libero_10_pairs_v2" / "manifest.json").exists()
+    assert (out / "libero_goal_pairs_v2" / "manifest.json").is_file()

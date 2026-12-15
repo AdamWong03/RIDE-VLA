@@ -277,6 +277,14 @@ class PairedDataset:
         return view
 
     # -- reporting ---------------------------------------------------------
+    def cache_summary(self) -> dict[str, Any]:
+        """Static cache shape; realised draws are counted inside DataLoader workers."""
+        return {
+            "samples": len(self),
+            "episodes": len(self.paths),
+            "cache_variants": sorted({header.variants for header in self.headers}),
+        }
+
     def stats(self) -> dict[str, Any]:
         """The realised perturbation picture; every served sample is counted once."""
         statistics = self.sampler.stats(renderer=True)

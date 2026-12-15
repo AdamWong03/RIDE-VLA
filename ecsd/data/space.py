@@ -82,6 +82,21 @@ class DatasetSpace:
         space.validate()
         return space
 
+    @classmethod
+    def from_norm_stats(cls, norm_stats: Mapping[str, Any], embodiment: str = "franka") -> DatasetSpace:
+        """Build from OpenPI's already-loaded ``norm_stats`` mapping (``state``/``actions``)."""
+        block = norm_stats.get(embodiment, norm_stats)
+        state, action = block["state"], block["actions"]
+        space = cls(
+            state_q01=np.asarray(state.q01, dtype=np.float64),
+            state_q99=np.asarray(state.q99, dtype=np.float64),
+            action_q01=np.asarray(action.q01, dtype=np.float64),
+            action_q99=np.asarray(action.q99, dtype=np.float64),
+            embodiment=embodiment,
+        )
+        space.validate()
+        return space
+
     def validate(self) -> None:
         for name, array, width in (
             ("state q01", self.state_q01, len(STATE_LAYOUT)),
@@ -101,19 +116,6 @@ class DatasetSpace:
     def action_channels(self) -> np.ndarray:
         """Channels whose q01/q99 differ, i.e. the ones a quantile map applies to."""
         return np.asarray(self.action_q01 != self.action_q99)
-
-    def validate_norm_stats(self, norm_stats: Mapping) -> None:
-        """Refuse training labels whose statistics differ from the saved evaluation assets."""
-        for key, width, low, high in (
-            ("state", len(STATE_LAYOUT), self.state_q01, self.state_q99),
-            ("actions", len(ACTION_LAYOUT), self.action_q01, self.action_q99),
-        ):
-            stats = norm_stats[key]
-            for name, expected in (("q01", low), ("q99", high)):
-                actual = np.asarray(getattr(stats, name), dtype=np.float64)[:width]
-                if (actual.shape != expected.shape or not np.isfinite(actual).all()
-                        or not np.allclose(actual, expected, rtol=1e-6, atol=1e-8)):
-                    raise ValueError(f"{key}.{name}: --dataset-stats and --norm-stats disagree")
 
     # -- the two conversions ----------------------------------------------
     def action(self, sim_command: np.ndarray) -> np.ndarray:

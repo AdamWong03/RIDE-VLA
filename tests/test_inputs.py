@@ -7,6 +7,7 @@ import torch
 from openpi.models.tokenizer import PaligemmaTokenizer
 
 from ecsd.data.pairset import PairedDataset, collate
+from ecsd.data.space import DatasetSpace
 from ecsd.eval.libero_plus import policy_batch
 from ecsd.model import CAMERA_SLOTS, CLEAN, PERTURBED, Augmentation, Inputs
 from tests.test_pairset import HORIZON, SIZE, SPACE, build_cache
@@ -50,14 +51,19 @@ def test_training_and_eval_produce_identical_state_tokens(tmp_path, monkeypatch,
     np.testing.assert_array_equal(training["state"][0], raw)
 
 
+def test_training_and_eval_build_from_the_same_loaded_norm_stats():
+    space = DatasetSpace.from_norm_stats(statistics())
+    for name in ("state_q01", "state_q99", "action_q01", "action_q99"):
+        np.testing.assert_array_equal(getattr(space, name), getattr(SPACE, name))
+
+
 @pytest.mark.parametrize("key", ["state", "actions"])
-def test_training_rejects_statistics_different_from_eval_assets(key):
+def test_dataset_space_rejects_invalid_norm_stats(key):
     stats = statistics()
-    SPACE.validate_norm_stats(stats)
-    stats[key].q01 = np.array(stats[key].q01, copy=True)
-    stats[key].q01[0] += 0.1
-    with pytest.raises(ValueError, match="disagree"):
-        SPACE.validate_norm_stats(stats)
+    stats[key].q99 = np.array(stats[key].q99, copy=True)
+    stats[key].q99[0] = stats[key].q01[0] - 1.0
+    with pytest.raises(ValueError, match="q99 < q01"):
+        DatasetSpace.from_norm_stats(stats)
 
 
 def test_the_online_augmentation_reaches_the_pixels_only_when_it_is_passed(tmp_path, monkeypatch):

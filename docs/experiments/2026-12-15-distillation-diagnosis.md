@@ -269,5 +269,5 @@ $\rho=1$ 恰为两视图 FM 的平均。增加 $\rho$ 的部分只对两个输�
 用仓库环境中的 NumPy、Matplotlib 和中文字体即可运行[绘图脚本](2026-12-15-distillation-diagnosis/chart.py)。脚本从相邻的 `phase.csv` 和 `geometry.csv` 读取汇总值，不需要模型、训练数据或 GPU。
 
 ```bash
-third_party/openpi/.venv/bin/python docs/experiments/2026-12-15-distillation-diagnosis/chart.py
+.venv/bin/python docs/experiments/2026-12-15-distillation-diagnosis/chart.py
 ```
