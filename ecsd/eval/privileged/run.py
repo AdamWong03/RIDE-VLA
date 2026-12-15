@@ -15,7 +15,7 @@ import numpy as np
 
 from ecsd.eval import cluster, workqueue
 from ecsd.eval.privileged.geometry import AXIAL
-from ecsd.eval.privileged.manifest import SEED, TEXT_STUDIES, read, registry_files
+from ecsd.eval.privileged.manifest import SEED, TEXT_STUDIES, TEXT_VIEWS, read, registry_files
 from ecsd.eval.privileged.rollout import CHANNELS, FIRST_CHUNK, TIMING, TRANSFER, ReplayPixelsError
 from ecsd.eval.privileged.weights import MODELS
 
@@ -29,8 +29,7 @@ VIEWS = (
     "redraw_both",
     "text",
     "both",
-    "retrieved",
-    "choice",
+    *TEXT_VIEWS,
     *AXIAL,
     *TIMING,
     *FIRST_CHUNK,
@@ -112,11 +111,13 @@ def jobs(args):
             selected.reverse()
     if not selected:
         raise ValueError("Empty experiment")
-    if {"retrieved", "choice"}.intersection(args.views):
+    if set(TEXT_VIEWS).intersection(args.views):
         from ecsd.eval.privileged.retrieval import effective, routed
 
         catalog = json.loads((args.root / "language_catalog.json").read_text())
-        resolved = routed(args.root, [r for r, _ in selected], catalog, choice="choice" in args.views)
+        resolved = routed(
+            args.root, [r for r, _ in selected], catalog, choice=bool({"choice", "other"}.intersection(args.views))
+        )
         return [
             (directory(args.root, args.phase, args.split, args.seed, args.model, v), row, None, v)
             for requested in args.views
@@ -211,13 +212,13 @@ def main():
         parser.error("The extended camera sample is only defined for E1")
     if args.phase in OBJECT_PHASES and (args.views != ["p"] or args.split != "primary"):
         parser.error("The object experiment uses its own fixed nominal scenes")
-    if {"retrieved", "choice"}.intersection(args.views) and args.phase != "language":
+    if set(TEXT_VIEWS).intersection(args.views) and args.phase != "language":
         parser.error("The text-only lookup applies to language cases")
     if set(args.views).intersection(AXIAL) and args.phase != "e1":
         parser.error("The geometry experiment uses the original camera episodes")
     if set(args.views).intersection(TIMING) and args.phase != "e1":
         parser.error("Contact interventions start at reset")
-    if args.phase in TEXT_STUDIES and set(args.views) - {"p", "c", "redraw", "redraw_c", "retrieved", "choice"}:
+    if args.phase in TEXT_STUDIES and set(args.views) - {"p", "c", "redraw", "redraw_c", *TEXT_VIEWS}:
         parser.error("Language interventions only change the text")
     if args.phase != "e2" and set(args.views).intersection(FIRST_CHUNK):
         parser.error("First-chunk interventions need a branch")

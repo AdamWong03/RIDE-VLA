@@ -1,0 +1,6 @@
+split,suite,baseline,intervention,exact_a,exact_b,success_wrong_a,success_wrong_b,name_fixed,fixed_win,fixed_loss,name_broken,broken_win,broken_loss,n,tasks,both,win,loss,neither,positive_tasks,negative_tasks,pp,lo,hi,rescue_pct,rescue_lo,rescue_hi,harm_pct,harm_lo,harm_hi,all_delta_pp,estimated_wins,estimated_losses
+primary,all,fm30_retrieved,fm30_choice,296,311,20,6,18,3,1,3,0,1,320,40,306,3,3,8,2,2,0.016265,-1.534421,1.578135,30.28169,0.0,66.129032,1.069924,0.0,2.321643,0.002493,16.125,15.875
+primary,libero_10,fm30_retrieved,fm30_choice,80,80,0,0,0,0,0,0,0,0,80,10,76,0,0,4,0,0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0
+primary,libero_goal,fm30_retrieved,fm30_choice,76,78,2,0,3,1,0,1,0,1,80,10,76,1,1,2,1,1,0.0,-4.310345,4.320276,46.296296,0.0,100.0,1.576293,0.0,4.66563,0.0,6.25,6.25
+primary,libero_object,fm30_retrieved,fm30_choice,79,79,1,1,0,0,0,0,0,0,80,10,80,0,0,0,0,0,0.0,0.0,0.0,,,,0.0,0.0,0.0,0.0,0.0,0.0
+primary,libero_spatial,fm30_retrieved,fm30_choice,61,74,17,5,15,2,1,2,0,0,80,10,74,2,2,2,1,1,0.064103,-4.197761,4.288321,46.745562,0.0,100.0,2.609285,0.0,6.749004,0.002493,9.875,9.625

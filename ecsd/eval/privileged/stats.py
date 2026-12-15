@@ -153,6 +153,13 @@ def comparisons(arms):
         ("fm30_p", "fm30_choice"),
         ("fm30_retrieved", "fm30_choice"),
         ("fm30_choice", "fm30_c"),
+        ("fm30_p", "fm30_other"),
+        ("fm30_other", "fm30_choice"),
+        ("fm30_other", "fm30_c"),
+        ("sd30_p", "sd30_retrieved"),
+        ("sd30_retrieved", "sd30_c"),
+        ("sd30_retrieved", "sd30_choice"),
+        ("fm30_retrieved", "sd30_retrieved"),
         ("sd30_p", "sd30_choice"),
         ("sd30_choice", "sd30_c"),
         ("fm30_choice", "sd30_choice"),
@@ -340,6 +347,60 @@ def branch_sensitivity(rows, before, after):
     }
 
 
+def matched_histories(rows):
+    """Give a matched failure and its successful control equal weight, averaging within history first."""
+    pairs = defaultdict(lambda: ([], []))
+    parents = {}
+    for r in rows:
+        key = r["split"], r["seed"], r["match_to"]
+        member = r["split"], r["seed"], r["uid"]
+        group = int(r["original_success"])
+        if group != int(r["uid"] != r["match_to"]) or parents.setdefault(member, key) != key:
+            raise ValueError("Inconsistent control assignment")
+        pairs[key][group].append(r)
+    full = []
+    for fail, control in pairs.values():
+        allrows = fail + control
+        if (
+            not fail
+            or len({(r["track"], r["suite"], r["task"]) for r in allrows}) != 1
+            or len({r["uid"] for r in control}) > 1
+        ):
+            raise ValueError("Not a pair of histories in the same task")
+        if control:
+            full.append((fail, control))
+    if not full:
+        return
+    treatments = [
+        k
+        for k in rows[0]
+        if k.endswith("_steps") and "_redraw" in k and k != "fm30_redraw_steps" and all(k in r for r in rows)
+    ]
+    for track in ("camera", "sensor", "combined"):
+        block = [pair for pair in full if track == "combined" or pair[0][0]["track"] == track]
+        if not block:
+            continue
+        design = Clusters([fail[0] for fail, _ in block], population=False)
+        for steps in treatments:
+            arm = steps.removesuffix("_steps")
+            output = {
+                "track": track,
+                "pairs": len(block),
+                "tasks": design.clusters,
+                "baseline": "fm30_redraw",
+                "intervention": arm,
+            }
+            values = []
+            for label, histories in zip(("failure", "control"), zip(*block, strict=True), strict=True):
+                changes = [[int(r[arm]) - int(r["fm30_redraw"]) for r in history] for history in histories]
+                values.append(np.array([np.mean(x) for x in changes]))
+                output[label + "_win"] = sum(x.count(1) for x in changes)
+                output[label + "_loss"] = sum(x.count(-1) for x in changes)
+                output.update({label + "_" + k: v for k, v in design.estimate(values[-1]).items()})
+            output.update({"difference_" + k: v for k, v in design.estimate(values[0] - values[1]).items()})
+            yield output
+
+
 def e2(paths):
     """Describe the selected sample separately for failures and matched successful controls."""
     arms = None
@@ -449,6 +510,9 @@ def main():
     args = parser.parse_args()
     if args.branches:
         rates, paired = e2(args.outcomes)
+        matched = list(matched_histories([r for path in args.outcomes for r in load_csv(path)]))
+        if matched:
+            write_csv(args.docs / f"{args.label}_matched.csv", rounded(matched))
     else:
         manifest = read(args.docs / registry_files(args.study)[0])
         if args.camera_only:

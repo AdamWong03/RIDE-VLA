@@ -17,6 +17,7 @@ TRACKS = {"Camera Viewpoints": "camera", "Sensor Noise": "sensor"}
 NOISE_TYPES = ("motion", "gaussian", "zoom", "fog", "glass")
 NOMINAL = "0_0_100_0_0"
 TEXT_STUDIES = ("language", "layout")
+TEXT_VIEWS = ("retrieved", "choice", "other")
 
 
 def registry_files(phase):

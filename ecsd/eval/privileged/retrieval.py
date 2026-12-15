@@ -14,7 +14,7 @@ from pathlib import Path
 import numpy as np
 
 from ecsd.eval.privileged.language import words
-from ecsd.eval.privileged.manifest import read, write_csv
+from ecsd.eval.privileged.manifest import TEXT_VIEWS, read, write_csv
 from ecsd.eval.privileged.stats import load_csv, rounded
 
 BANK = Path("data/paraphrases_libero_v1.json")
@@ -55,23 +55,29 @@ def digest(text):
 
 
 def routed(root, rows, catalog, *, choice=False):
-    methods = {"retrieved": "gte", **({"choice": "choice"} if choice else {})}
-    guesses = {
-        k: {r["query_sha256"]: r["prediction"] for r in load_csv(root / f"{name}_text.csv")}
-        for k, name in methods.items()
-    }
+    scores = {r["query_sha256"]: r for r in load_csv(root / "gte_text.csv")}
+    if choice:
+        judgments = {r["query_sha256"]: r["prediction"] for r in load_csv(root / "choice_text.csv")}
     results = []
     for row in rows:
         key = digest(catalog[row["uid"]]["prompt"])
-        results.append({**row, **{k: g[key] for k, g in guesses.items()}})
+        top = scores[key]["prediction"]
+        result = dict(row, retrieved=top)
+        if choice:
+            other = scores[key]["runner_up"]
+            chosen = judgments[key]
+            if top == other or chosen not in (top, other):
+                raise ValueError("Invalid two-way prediction")
+            result.update(choice=chosen, other=other if chosen == top else top)
+        results.append(result)
     return results
 
 
 def effective(row, view):
     """A cache hit requires an identical string at the same episode, policy and noise keys."""
-    if view in {"retrieved", "choice"} and row[view] == row["canonical"]:
+    if view in TEXT_VIEWS and row[view] == row["canonical"]:
         return "c"
-    if view == "choice" and row["choice"] == row["retrieved"]:
+    if view in {"choice", "other"} and row[view] == row["retrieved"]:
         return "retrieved"
     return view
 
@@ -155,9 +161,11 @@ def qwen(folder, pins, *, bidirectional):
         hashes[path.name] = sha(path)
     if remaining:
         raise ValueError("Missing parameters")
-    if pins.exists() and json.loads(pins.read_text()) != hashes:
-        raise ValueError("Text model has changed")
-    pins.write_text(json.dumps(hashes, indent=2, sort_keys=True) + "\n")
+    if pins.exists():
+        if json.loads(pins.read_text()) != hashes:
+            raise ValueError("Text model has changed")
+    else:
+        pins.write_text(json.dumps(hashes, indent=2, sort_keys=True) + "\n")
     return model, tokenizer
 
 
@@ -261,7 +269,7 @@ def decide(first, second, ab, ba):
     return {"prediction": first if margin >= 0 else second, "margin": margin, "ab": ab, "ba": ba}
 
 
-def choose(args, texts):
+def choose(args, texts, ranking=None):
     import torch
     from safetensors import safe_open
 
@@ -287,7 +295,9 @@ def choose(args, texts):
         logits = last.float() @ head.T
         return (logits[:, 0] - logits[:, 1]).cpu().tolist()
 
-    guesses = {r["query_sha256"]: r for r in load_csv(args.root / "gte_text.csv")}
+    if ranking is None:
+        ranking = load_csv(args.root / "gte_text.csv")
+    guesses = {r["query_sha256"]: r for r in ranking}
     results = []
     with torch.inference_mode():
         model, tokenizer = qwen(args.judge, args.docs / "judge.json", bidirectional=False)

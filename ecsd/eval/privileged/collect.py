@@ -11,7 +11,7 @@ import numpy as np
 
 from ecsd.eval.privileged.audit import validate
 from ecsd.eval.privileged.geometry import AXIAL, split_rotation
-from ecsd.eval.privileged.manifest import SEED, TEXT_STUDIES, read, registry_files, seed_for, write_csv
+from ecsd.eval.privileged.manifest import SEED, TEXT_STUDIES, TEXT_VIEWS, read, registry_files, seed_for, write_csv
 from ecsd.eval.privileged.retrieval import effective, routed
 from ecsd.eval.privileged.rollout import (
     CHANNELS,
@@ -243,10 +243,11 @@ def collect(args):
     arms = args.arms
     if len(arms) != len(set(arms)):
         raise ValueError("Duplicated arms")
-    if any(arm.endswith(("_retrieved", "_choice")) for arm in arms):
+    text_views = {arm.split("_", 1)[1] for arm in arms}.intersection(TEXT_VIEWS)
+    if text_views:
         if phase != "language":
             raise ValueError("Retrieved prompt is only defined on language episodes")
-        choice = any(arm.endswith("_choice") for arm in arms)
+        choice = bool(text_views - {"retrieved"})
         chosen = {r["uid"]: r for r in routed(args.root, chosen.values(), meta, choice=choice)}
     samples = []
     logs = []
@@ -269,7 +270,7 @@ def collect(args):
         for arm in arms:
             model, requested = arm.split("_", 1)
             view = effective(row, requested)
-            if requested in {"retrieved", "choice"}:
+            if requested in TEXT_VIEWS:
                 result[arm + "_source"] = view
                 result[arm + "_reused"] = int((model, view) in seen)
                 reused += result[arm + "_reused"]

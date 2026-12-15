@@ -1,0 +1,22 @@
+{
+  "cases": 10030,
+  "changed": {
+    "prefix_gte": [
+      "libero_spatial-1231"
+    ],
+    "prefix": [],
+    "prefix_guarded": [
+      "libero_goal-1231"
+    ]
+  },
+  "changed_output_sha256": {
+    "prefix_gte": {
+      "libero_spatial-1231": "4d924eaf0c29847333cae79a2ef42aceaaf5d8c53619bc9a54a61f18773509a8"
+    },
+    "prefix": {},
+    "prefix_guarded": {
+      "libero_goal-1231": "7bfd2c16634155c720cbce092512b9f1cb5db494efe7de732370654ffde52578"
+    }
+  },
+  "output_sha256": "4270f62e6c4da5ed2f2311e51a9319fa9e165d13c3d327699943e17bb9b90161"
+}

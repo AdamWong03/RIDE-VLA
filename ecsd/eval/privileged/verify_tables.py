@@ -70,6 +70,7 @@ def rebuild(d, core):
     table("e1")
     table("e2", study="e2")
     run("utility")
+    run("recovery", *([] if core else ["--reserve"]))
     if core:
         return
     reselect(d, "reserve")
@@ -97,6 +98,7 @@ def rebuild(d, core):
         if study == "language":
             for key in ("language", "language_reserve", "language_rest"):
                 table(key, "language_outcomes" if key == "language" else key, study="language")
+            table("language_followup", "language_reserve", "language_rest", study="language")
             table("language_all", *names, study="language")
             run("routing", *inputs)
     table("layout", "layout_outcomes", study="layout", factors=False)
@@ -108,9 +110,10 @@ def main():
     p.add_argument("--docs", type=Path, default=Path("docs/experiments/2026-12-15-privileged"))
     p.add_argument("--core", action="store_true", help="Only the primary E1 and E2 tables")
     args = p.parse_args()
-    names = "manifest e1 e2 e2_signals"
+    names = "manifest e1 e2 e2_signals e2_support primary_fm30_p_landmarks"
     if not args.core:
         names += " e1_second e1_reserve e2_reserve geometry geometry_reserve touch_primary touch_reserve"
+        names += " e2_reserve_support reserve_fm30_p_landmarks"
         names += " census edge_manifest edge language layout retrieval choices reach vacancy"
         for f in ("language_outcomes", "language_reserve", "language_rest", "layout_outcomes"):
             names += " " + f + " " + f + "_stages"
@@ -120,6 +123,7 @@ def main():
             shutil.copyfile(args.docs / (name + ".csv"), folder / (name + ".csv"))
         if not args.core:
             shutil.copyfile(args.docs / "prefix_coverage.json", folder / "prefix_coverage.json")
+            shutil.copyfile(args.docs / "prefix_replay.json", folder / "prefix_replay.json")
         inputs = set(folder.iterdir())
         rebuild(folder, args.core)
         outputs = sorted(set(folder.iterdir()) - inputs)

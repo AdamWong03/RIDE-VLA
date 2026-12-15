@@ -10,7 +10,7 @@ import numpy as np
 
 from ecsd.eval import cluster, libero_env, workqueue
 from ecsd.eval.privileged.geometry import AXIAL
-from ecsd.eval.privileged.manifest import TEXT_STUDIES, seed_for
+from ecsd.eval.privileged.manifest import TEXT_STUDIES, TEXT_VIEWS, seed_for
 from ecsd.eval.privileged.observe import episode, state_keys
 from ecsd.eval.privileged.setup import digest
 
@@ -35,7 +35,7 @@ def result_file(dest: Path, row: dict, branch: int | None) -> Path:
 
 def prompt_for(prompt: str, row: dict, view: str) -> str:
     """Only the additional 2x2 experiment drops the exact machine-generated suffix."""
-    if view in {"retrieved", "choice"}:
+    if view in TEXT_VIEWS:
         return row[view]
     if row.get("track") in TEXT_STUDIES:
         return row["canonical"] if view in {"c", "redraw_c"} else prompt

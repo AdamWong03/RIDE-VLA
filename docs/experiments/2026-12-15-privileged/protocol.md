@@ -227,3 +227,13 @@ The primary FM30 comparison gave the same 309/320 successes with direct GTE retr
 ## Availability of matched controls in E2
 
 On the reserve the fixed matching procedure found controls for 21/23 camera failures and 6/10 sensor failures. Retain all 33 failures and the 27 matched controls in the prescribed analysis. As a sensitivity check, repeat fresh-noise comparisons on just the 27 matched pairs of histories. Preserve both branches and keep each task together in resampling. A separate table reports the difference of the intervention effects on matched failure versus success histories. Branch fractions occur at different absolute times on the two histories.
+
+### Reporting coverage after the first 320 instructions
+
+The remaining 1,217 IDs span all 40 tasks. The last 586 considered alone omit three tasks exhausted by earlier sampling. Report the pooled 1,217 as `followup` in addition to the two separate blocks and the full inventory. Treat the original 320 as exploratory for the new prefix + GTE comparison. Do not use the 586-case block alone for a projection to all tasks.
+
+## Where does the physical state limit recovery?
+
+The disjoint block repeated a difference between hand position alone and jointly comparing the hand and requested objects. At the first query after contact the absolute geometry placed the failure farther from recorded states in 54% of comparisons, rising to 69% twenty actions later. Hand-only distance at that later point yielded 53%. This motivates an exploratory comparison on the exact same eligible pairs. For each failed rollout use the same successful controls with a measurable placement and with both landmarks present. Compare the two ranks at each time and the change within each failure. This describes a sequence of events conditional on remaining active. A downstream consequence of a mistake could produce this difference.
+
+Before the reserve continuations, repeat the E2 analysis separately above and at or below the same fixed absolute 95th reference percentile. Use only geometry from the actual decision before the intervention. Report original outcome strata, verify all eligible and missing counts, use fresh continuation draws, compare the earlier and later branches separately, and leave the original task horizon unchanged. Keep the samples distinct before pooling. The threshold was fixed on recorded demonstrations. Assignment to a band is observational, correlated with task and time left. No claim of an optimal selector, an action label, or an observation available to the deployed robot.

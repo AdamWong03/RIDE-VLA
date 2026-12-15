@@ -105,8 +105,8 @@ def main():
             ("fm30_twist", "fm30_c"),
             ("fm30_swing", "fm30_c"),
         ],
-        "language": [(m + "_p", m + "_" + v) for m in ("fm30", "sd30") for v in ("c", "choice")]
-        + [("fm30_p", "fm30_retrieved")],
+        "language": [(m + "_p", m + "_" + v) for m in ("fm30", "sd30") for v in ("c", "choice", "retrieved")]
+        + [("fm30_p", "fm30_other"), ("fm30_other", "fm30_choice")],
         "layout": [("fm30_p", "sd30_p")],
     }[study]
     if camera:

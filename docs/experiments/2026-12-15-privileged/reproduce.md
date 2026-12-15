@@ -233,17 +233,34 @@ cmp "$J/judge.json" "$R/judge.json"
 cmp "$J/retrieval.csv" "$R/retrieval.csv"
 python -m ecsd.eval.privileged.history --plus "$PLUS" --docs "$R" --out "$R/history.csv"
 cmp "$J/history.csv" "$R/history.csv"
-evaluate_frozen 0 fm30 --phase language --views p c retrieved choice --workers 8 --graph
-evaluate_frozen 1 sd30 --phase language --views p c choice --workers 8 --graph
+for split in primary reserve rest
+do
+    extra=()
+    label=language_$split
+    if [[ $split == primary ]]
+    then
+        extra=(other)
+        label=language_outcomes
+    fi
+    evaluate_frozen 0 fm30 --phase language --split "$split" --views p c retrieved choice "${extra[@]}" --workers 8 --graph --query-rgb
+    evaluate_frozen 1 sd30 --phase language --split "$split" --views p c retrieved choice --workers 8 --graph --query-rgb
+    more=()
+    if [[ $split == primary ]]
+    then
+        more=(fm30_other)
+    fi
+    python -m ecsd.eval.privileged.collect --study language --split "$split" --docs "$J" --root "$R" \
+        --out "$R/$label.csv" --arms fm30_p fm30_c fm30_retrieved fm30_choice "${more[@]}" sd30_p sd30_c sd30_retrieved sd30_choice
+done
 for name in fm30 sd30
 do
     evaluate_frozen 1 "$name" --phase layout --views p --workers 8 --graph
 done
-python -m ecsd.eval.privileged.collect --study language --docs "$J" --root "$R" \
-    --out "$R/language_outcomes.csv" --arms fm30_p fm30_c fm30_retrieved fm30_choice sd30_p sd30_c sd30_choice
 python -m ecsd.eval.privileged.collect --study layout --docs "$J" --root "$R" \
     --out "$R/layout_outcomes.csv" --arms fm30_p sd30_p
 python -m ecsd.eval.privileged.stats --study language --docs "$R" --label language "$R/language_outcomes.csv"
+python -m ecsd.eval.privileged.stats --study language --docs "$R" --label language_all \
+    "$R/language_outcomes.csv" "$R/language_reserve.csv" "$R/language_rest.csv"
 python -m ecsd.eval.privileged.stats --study layout --docs "$R" --label layout "$R/layout_outcomes.csv"
 ```
 
@@ -480,3 +497,37 @@ python -m ecsd.eval.privileged.cost --root "$R" --docs "$J" --probes --verified 
 `cost.csv` counts simulated episode invocations and logical policy queries, including pilot jobs and the retained rerenders. A continuation's replay steps count toward simulator work without new queries. Two-way channel interventions cost two queries per new decision, and transfer costs three. Counts in `checks.json` refer to the validated blocks, which can share rollouts and include identically worded inputs reused after label-blind retrieval. Do not add those counts to the job counts.
 
 `probe_cost.csv` separately counts sampled chunks in completed VLA probes. For the field sweeps the time includes the logged load and the simulation-free pass on stored observations. The 66 sampled chunks per state include two actual-key trajectories and 32 new pairs. The additional Euler field comparisons at fixed coordinates are included in elapsed time and do not each produce another sampled chunk. The progression replay is timed separately from its two probes. Contact counts include both consecutive states when available. Progression includes four extra array-layout checks per FM30 landmark. Batching padding, setup checks, text-only retrieval, preprocessing, uncompleted diagnostics and analysis outside timed sections are excluded from these chunk counts. Times across concurrent jobs describe accumulated work. They cannot be used as total elapsed time or GPU-active time.
+
+### Extra controls triggered by the first results
+
+The `*_matched.csv` files compare fresh action draws on complete E2 history pairs only. Gains and losses count branches. Each history first averages its own branch effects relative to `fm30_redraw`. The difference is the failure-history effect minus the matched success-history effect in percentage points. Task resampling keeps both histories together. The regular continuation tables still use all failures. The reserve selection in [branches_reserve.csv](branches_reserve.csv) has SHA-256 `757e8adf48470038ab5995eee80bfe0f40ccc4e79d1d8234bfc744ae1406ff5d`.
+
+The primary language results first included FM30 GTE and both models' two-way choices. The separate `other` test uses the unchosen candidate even when that candidate is the correct task. Keep the original instruction, reference, retrieval, selected and unselected outcomes separate. Identical commands reuse one simulation at a given model and ID. The updated primary table adds the unchosen candidate on FM30 and direct retrieval on SD30. In [the candidate comparison](language_candidates.csv), `name_fixed` counts an unmatched command becoming an exact match. Its wins and losses use outcome transitions only in these cases. The opposite direction has separate columns. The `prefix_gte` option in [the prompt comparison](language_routing.csv) needs only the prefix check and direct GTE ranking. It never queries the second model.
+
+### Text-only replay without the language registry
+
+The optional offline normalizer has a closed 40-command vocabulary. Its input is a JSON array of raw strings. It emits one record per input, in order. `prefix_gte` is the direct retrieval command. With `--judge`, the record also contains `prefix` and `prefix_guarded`. On a known prefix they all return the input verbatim. An out-of-vocabulary task can be forced to the wrong command, so these options are for analyzing this fixed inventory. The default VLA policy and official evaluator are untouched.
+
+```bash
+python -m ecsd.eval.privileged.prefix --docs "$J" --plus "$PLUS" --prompts "$R/unlabeled.json"
+CUDA_VISIBLE_DEVICES=1 python -m ecsd.eval.privileged.normalize \
+    --input "$R/unlabeled.json" --output "$R/normalized.json" --gte "$GTE" --judge "$JUDGE"
+python -m ecsd.eval.privileged.prefix --docs "$J" --plus "$PLUS" --replay "$R/normalized.json"
+```
+
+Only the first and last commands read benchmark metadata. The middle command deduplicates the active strings, scores in batches using the pinned local text models, and restores order and duplicates. This changes the mix of inputs per batch from the original language-only scoring run. Exact changes in final strings are checked against the original commands for every ID, without smoothing ties or changing predictions to match.
+
+### Recovery and post-contact ranks
+
+Run the two profile commands for each split after the corresponding branches have been selected. The commands below use the verified CSVs. The second command also regenerates the primary tables.
+
+```bash
+python -m ecsd.eval.privileged.recovery --docs "$J"
+python -m ecsd.eval.privileged.recovery --docs "$J" --reserve
+```
+
+The `*_ranks.csv` comparison reuses the very same controls with measurements for hand and absolute geometry at both contact landmarks, averaged within failure. Ties receive half credit. The two metrics share aperture and hand position. The absolute metric adds the physical coordinates of the requested placement objects and requires the match to be simultaneous. Differences in ranks are paired before resampling whole tasks. They describe separation of preselected outcomes.
+
+The `*_support.csv` files for E2 carry the pre-intervention distances from the original perturbed histories. The `*_recovery.csv` summaries use only fresh action draws with no conditioning on the outcomes of those draws. `above` is strictly above the recorded reference's absolute 95th percentile, `within` includes equality, and a missing percentile would be a separate group. Early and late branch rows are subsets of `both`. Keep the original outcome stratum and the actual task counts in view. A row with only one contributing task has no interval.
+
+The independent prompt run with both text models took 632.29 s including loading and file checks on a shared GPU. [The replay record](prefix_replay.json) lists any output changes and their string hashes. For each change, the [replay table](language_replay.csv) uses only measured commands with the same output hash at that ID. Both affected strings matched the corresponding unguarded two-way choices. The follow-up rows pool the two disjoint blocks beyond the initial 320. The original routing table remains available for comparison.

@@ -29,16 +29,20 @@ from ecsd.eval.privileged.items import events as item_events
 from ecsd.eval.privileged.items import outcome as item_outcome
 from ecsd.eval.privileged.manifest import SEED, describe, grouped_draw, read, seed_for, write_csv
 from ecsd.eval.privileged.movement import project
+from ecsd.eval.privileged.normalize import normalize as normalize_prompts
 from ecsd.eval.privileged.objects import PARK, classify, exchange, relocate_item, rows_for
 from ecsd.eval.privileged.observe import hold_rgb, render_nominal
 from ecsd.eval.privileged.occupancy import nearest
 from ecsd.eval.privileged.prefix import activate
 from ecsd.eval.privileged.prefix import audit as audit_prefix
+from ecsd.eval.privileged.prefix import replay as replay_text
 from ecsd.eval.privileged.profiles import landmarks, metric
 from ecsd.eval.privileged.progression import points, scores, wire_images
+from ecsd.eval.privileged.recovery import join as join_support
+from ecsd.eval.privileged.recovery import paired_ranks, recovery
 from ecsd.eval.privileged.retrieval import decide, digest, effective, jaccard, rank, routed
 from ecsd.eval.privileged.rollout import ReplayPixelsError, compose, intervention, prompt_for, transfer, verify
-from ecsd.eval.privileged.routing import consensus, decisions
+from ecsd.eval.privileged.routing import candidates, consensus, decisions, replay_sources
 from ecsd.eval.privileged.run import predict_triples
 from ecsd.eval.privileged.setup import digest as image_hash
 from ecsd.eval.privileged.signals import compare_on_fm_path, distribution, metrics, sign_gap
@@ -47,6 +51,7 @@ from ecsd.eval.privileged.stats import (
     Clusters,
     branch_sensitivity,
     e2,
+    matched_histories,
     records,
     reproducibility,
     transfer_between_seeds,
@@ -249,6 +254,58 @@ def test_contact_rule_uses_fixed_ratio_and_keeps_missing_queries_in_the_denomina
     assert pairs[1]["win"] == 1
     assert pairs[1]["loss"] == 0
     assert pairs[2]["win"] == pairs[2]["loss"] == 1
+
+
+def test_matched_history_sensitivity_keeps_unmatched_failures_out_of_both_means():
+    rows = [
+        {
+            "uid": uid,
+            "match_to": parent,
+            "original_success": str(int(uid != parent)),
+            "split": "reserve",
+            "seed": "1",
+            "track": "camera",
+            "suite": "s",
+            "task": "t",
+            "fm30_redraw": str(p),
+            "fm30_redraw_c": str(c),
+            "fm30_redraw_c_steps": "90",
+        }
+        for uid, parent, p, c in [("a", "a", 0, 1), ("a", "a", 1, 1), ("b", "a", 1, 0), ("c", "c", 0, 1)]
+    ]
+    x, y = matched_histories(rows)
+    assert (x["track"], y["track"]) == ("camera", "combined")
+    assert x["pairs"] == 1
+    assert x["failure_pp"] == 50
+    assert x["control_pp"] == -100
+    assert x["difference_pp"] == 150
+    assert x["control_loss"] == 1
+    assert x["failure_win"] == 1
+    with pytest.raises(ValueError, match="control assignment"):
+        list(matched_histories([*rows, dict(rows[2], match_to="c")]))
+    with pytest.raises(ValueError, match="same task"):
+        list(matched_histories([*rows, dict(rows[2], task="u")]))
+
+
+def test_geometry_ranks_keep_identical_pairs_and_separate_command_from_reference_state():
+    base = {"track": "camera", "suite": "suite", "task": "t", "uid": "u", "original_success": "0"}
+    points = [
+        dict(base, success=y, touch_hand=h, touch20_hand=h, touch_absolute=a, touch20_absolute=b)
+        for y, h, a, b in [("0", 1, 1, 95), ("1", 0, 1, 10), ("1", 5, 2, "")]
+    ]
+    ranks = {r["measure"]: r["pp"] for r in paired_ranks(points)}
+    assert ranks["touch_hand"] == 100
+    assert ranks["absolute_change"] == ranks["change_difference"] == 50
+    cases = [dict(base, branch=j, fm30_redraw="0", fm30_redraw_c="1", fm30_redraw_c_steps="200") for j in ("12", "6")]
+    state = [
+        {"uid": "u", "branch": j, "absolute_percentile": p, "arm": "fm30_p", "success": "0"}
+        for j, p in (("12", "96"), ("6", "95"))
+    ]
+    joined = list(join_support(cases, state))
+    assert [(r["when"], r["band"]) for r in joined] == [("earlier", "within"), ("later", "above")]
+    assert all(row["win"] == 1 and row["lo"] is None for row in recovery(joined))
+    with pytest.raises(ValueError, match="Unmatched"):
+        list(join_support(cases, state[::-1]))
 
 
 def test_selection_never_reuses_controls_or_crosses_track():
@@ -711,6 +768,15 @@ def test_closed_vocabulary_retrieval_uses_the_prompt_without_the_answer(tmp_path
     assert effective(dict(y, choice="close"), "choice") == "c"
     assert effective(dict(x, choice="close"), "choice") == "retrieved"
     assert effective(dict(y, choice="open"), "choice") == "choice"
+    write_csv(tmp_path / "choice_text.csv", [{"query_sha256": digest("push"), "prediction": "open"}])
+    x, y = routed(tmp_path, rows, {"1": shared, "2": shared}, choice=True)
+    assert x["other"] == y["other"] == "close"
+    assert effective(y, "other") == "c"
+    assert effective(x, "other") == "retrieved"
+    assert prompt_for("push", x, "other") == "close"
+    write_csv(tmp_path / "choice_text.csv", [{"query_sha256": digest("push"), "prediction": "third"}])
+    with pytest.raises(ValueError, match="Invalid two-way"):
+        routed(tmp_path, rows, {"1": shared, "2": shared}, choice=True)
 
 
 def test_text_choice_cancels_a_preference_for_the_first_label():
@@ -880,6 +946,43 @@ def test_prefix_gate_only_observes_whole_command_words():
         audit_prefix(cases, commands, {"b": key})
 
 
+def test_normalizer_preserves_order_skips_known_commands_and_has_no_metadata_input():
+    bank = {"open": ["pull"], "close": ["push"]}
+
+    def judge(texts, ranking):
+        assert texts == ["pull"]
+        assert ranking[0]["prediction"] == "open"
+        return [{"query_sha256": digest("pull"), **decide("open", "close", 1.0, 2.0)}]
+
+    texts = ["pull", "close now", "pull"]
+    outputs = normalize_prompts(texts, bank, jaccard, judge)
+    assert [r["prefix_gte"] for r in outputs] == ["open", "close now", "open"]
+    assert [r["prefix"] for r in outputs] == ["close", "close now", "close"]
+    assert [r["prefix_guarded"] for r in outputs] == texts
+    assert normalize_prompts(["close now"], bank, None) == [
+        {"query_sha256": digest("close now"), "prefix_gte": "close now"}
+    ]
+    with pytest.raises(ValueError, match="nonempty"):
+        normalize_prompts([{"task": "t"}], bank, None)
+    inputs = [(str(i), s, "irrelevant") for i, s in enumerate(texts)]
+    decisions = [
+        {"uid": i, "query_sha256": digest("pull"), "gte": "open", "choice": "close", "ab": 1, "ba": 2}
+        for i in ("0", "2")
+    ]
+    report = replay_text(inputs, decisions, outputs, set())
+    assert not any(report["changed"].values())
+    outputs[0]["prefix"] = "open"
+    changed = replay_text(inputs, decisions, outputs, set())
+    assert changed["changed"]["prefix"] == ["0"]
+    changed["cases"] = 10030
+    assert dict(replay_sources(changed, decisions)) == {("prefix", "0"): "retrieved"}
+    changed["changed_output_sha256"]["prefix"]["0"] = digest("unseen")
+    with pytest.raises(ValueError, match="Unmeasured replay"):
+        list(replay_sources(changed, decisions))
+    with pytest.raises(ValueError, match="order"):
+        replay_text(inputs, decisions, [outputs[1]], set())
+
+
 def test_language_fallback_does_not_consult_the_reference_or_success():
     assert consensus(2, -1)
     assert consensus(-1, 2)
@@ -909,6 +1012,32 @@ def test_language_fallback_does_not_consult_the_reference_or_success():
     row.update(fm30_choice_source="choice", sd30_choice_source="choice")
     guesses[0].update(choice="b", ab=-1.0, ba=3.0)
     assert [x["guarded"] for x in decisions([row], guesses)] == [1, 0]
+
+
+def test_correcting_a_command_name_need_not_rescue_the_episode():
+    guesses = [{"uid": "u", "gte": "wrong", "second": "right", "choice": "right", "canonical": "right"}]
+    rows = [
+        {
+            "uid": "u",
+            "canonical": "right",
+            "population": 1,
+            "track": "language",
+            "split": "primary",
+            "suite": "s",
+            "task": "t",
+            "fm30_choice_source": "c",
+            "fm30_c": "1",
+            "fm30_choice": "1",
+            "fm30_other": "1",
+            "fm30_other_source": "retrieved",
+        }
+    ]
+    result = list(candidates(rows, guesses))
+    assert len(result) == 2
+    assert all(r["name_fixed"] == r["success_wrong_a"] == 1 and r["fixed_win"] == 0 for r in result)
+    rows[0]["fm30_other_source"] = "c"
+    with pytest.raises(ValueError, match="mismatch"):
+        list(candidates(rows, guesses))
 
 
 def test_item_failures_partition_actual_outcomes_without_conditioning_on_reaching():

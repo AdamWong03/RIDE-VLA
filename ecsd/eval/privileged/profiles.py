@@ -128,18 +128,26 @@ def main():
     manifest = {r["uid"]: r for r in read(args.docs / "manifest.csv") if r["split"] == args.split}
     if set(manifest) != set(groups):
         raise ValueError("Incomplete profiles")
-    selected = load_csv(args.docs / "branches.csv") if args.split == "primary" else []
+    suffix = "" if args.split == "primary" else "_reserve"
+    selected = load_csv(args.docs / f"branches{suffix}.csv")
     points = snapshots(groups, selected)
     write_csv(args.docs / (prefix + "_landmarks.csv"), points)
     data = [{**manifest[r["uid"]], **r} for r in points]
     write_csv(args.docs / (prefix + "_concordance.csv"), rounded(compare(data)))
-    if selected:
+    support = []
+    for r in selected:
+        point = groups[r["uid"]][int(r["branch"])]
+        if r["original_success"] != point["success"] or len(groups[r["uid"]]) != int(r["replans"]):
+            raise ValueError("Different E2 source")
+        support.append(point)
+    write_csv(args.docs / f"e2{suffix}_support.csv", support)
+    if args.split == "primary":
         reference = load_csv(args.docs / "support_states.csv")
         for x in reference:
             point = groups[x["uid"]][int(x["branch"])]
             if any(float(x[g + "_m"]) != float(point[g + "_m"]) for g in GEOMETRIES):
                 raise ValueError("Inconsistent branch distance")
-        write_csv(args.docs / "matched_times.csv", matched(data, selected, reference))
+    write_csv(args.docs / f"matched_times{suffix}.csv", matched(data, selected, support))
 
 
 if __name__ == "__main__":
