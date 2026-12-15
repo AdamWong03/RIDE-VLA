@@ -1,0 +1,10 @@
+model,seed,case,event,n,correct,old_location,elsewhere,tie,none,relocated_usual_occupant
+fm30,20261215,original,contact,40,12,27,1,0,0,
+fm30,20261215,other,contact,40,12,26,2,0,0,
+fm30,20261215,clear,contact,40,26,,14,0,0,0
+fm30,20261215,original,lift,40,13,26,1,0,0,
+fm30,20261215,other,lift,40,11,26,1,0,2,
+fm30,20261215,clear,lift,40,25,,11,0,4,0
+fm30,20261215,original,deposit,40,11,26,1,0,2,
+fm30,20261215,other,deposit,40,8,26,1,0,5,
+fm30,20261215,clear,deposit,40,16,,7,0,17,0

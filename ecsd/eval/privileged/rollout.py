@@ -234,7 +234,13 @@ def run_one(
     extra = {}
     previous = None
     auxiliary = view if view in AXIAL else None
-    with episode(root, plus, row, meta, seed, extra_view=auxiliary, query_rgb=query_rgb) as pair:
+    control = original is not None and model == "fm30" and view == "p"
+    wrist_hashes = None
+    if original is not None:
+        wrist_hashes = original["wrist"] if control else original["wrist"][: branch + 1]
+    with episode(
+        root, plus, row, meta, seed, extra_view=auxiliary, query_rgb=query_rgb, wrist_hashes=wrist_hashes
+    ) as pair:
         actor = pair.actor
         if view in (*CHANNELS, *TRANSFER) and type(actor.env.robots[0].gripper).__name__ != "PandaGripper":
             raise ValueError("The channel audit assumes a sign-controlled PandaGripper")
@@ -247,7 +253,6 @@ def run_one(
         fingers = finger_ids(actor.env)
         measured.append(libero_env.robot_state(actor.observation))
         contacts.append(contact(actor.env, fingers))
-        control = original is not None and model == "fm30" and view == "p"
         while not actor.finished:
             j = actor.steps // 5
             p, c, info = pair.views()

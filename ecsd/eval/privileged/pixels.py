@@ -3,14 +3,16 @@
 import argparse
 import json
 import os
+from functools import wraps
 from pathlib import Path
 
 import numpy as np
 
 from ecsd.eval.privileged.manifest import SEED, read, write_csv
-from ecsd.eval.privileged.observe import episode
-from ecsd.eval.privileged.rollout import finger_ids, issue, raw_file
+from ecsd.eval.privileged.observe import episode, state_keys
+from ecsd.eval.privileged.rollout import finger_ids, issue, raw_file, verify
 from ecsd.eval.privileged.run import directory
+from ecsd.eval.privileged.setup import digest
 
 
 def wrist_difference(control, switched):
@@ -80,6 +82,63 @@ def audit(root, plus, row, branch, repeats):
     return rows
 
 
+def sensor_repeats(root, plus, row, index, repeats):
+    """Count raw frames at one fixed sensor instant, without moving or selecting a policy action."""
+    meta = json.loads((root / "catalog.json").read_text())
+    with np.load(raw_file(directory(root, "e1", row["split"], SEED, "fm30", "p"), row, None)) as f:
+        ref = dict(f)
+    if not 0 < index < len(ref["actions"]) or repeats < 1:
+        raise ValueError("Need a recorded sensor time after reset and positive repeats")
+    uid = row["uid"]
+    target = ref["wrist"][index]
+    results = {}
+    with episode(root, plus, row, meta, SEED, query_rgb=True) as pair:
+        actor = pair.actor
+        fingers = finger_ids(actor.env)
+        camera = actor.env.env._observables["robot0_eye_in_hand_image"]
+        native = camera._sensor
+
+        @wraps(native)
+        def probe(cache):
+            before = state_keys(actor.env)
+            first = native(cache).copy()
+            for _ in range(repeats):
+                current = native(cache.copy())
+                key = digest(current)
+                if key not in results:
+                    d = np.abs(current.astype(np.int16) - first)
+                    results[key] = {
+                        "uid": uid,
+                        "j": index,
+                        "original": target,
+                        "first": digest(first),
+                        "hash": key,
+                        "n": 0,
+                        "changed_channels": int(np.count_nonzero(d)),
+                        "max_abs": int(d.max()),
+                    }
+                results[key]["n"] += 1
+            if before != state_keys(actor.env):
+                raise ValueError("Repeated render changed state")
+            return first
+
+        try:
+            for j in range(index):
+                verify(pair.views()[2], ref, j, uid)
+                if j == index - 1:
+                    camera._sensor = probe
+                issue(actor, ref["actions"][j], fingers, [], [])
+        finally:
+            camera._sensor = native
+        info = pair.views()[2]
+        verify({k: v for k, v in info.items() if k not in {"wrist", "perturbed", "clean"}}, ref, index, uid)
+        if sum(r["n"] for r in results.values()) != repeats or any(
+            r["first"] != info["wrist"] for r in results.values()
+        ):
+            raise ValueError("Different sensor sampling")
+    return list(results.values())
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", required=True, type=Path)
@@ -88,12 +147,20 @@ def main():
     parser.add_argument("--uid", nargs="+", required=True)
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--branch", type=int)
+    mode.add_argument("--sensor-at", type=int, help="Repeat the wrist sensor at one E1 replan on the perturbed path")
     mode.add_argument("--early", action="store_true", help="Use the original E1 clean/early controls")
     parser.add_argument("--repeats", type=int, default=8)
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
-    rows = {x["uid"]: x for x in read(args.docs / "manifest.csv") if x["split"] == "primary"}
-    results = [r for uid in args.uid for r in audit(args.root, args.plus, rows[uid], args.branch, args.repeats)]
+    rows = {x["uid"]: x for x in read(args.docs / "manifest.csv")}
+    if args.sensor_at is not None:
+        results = [
+            r for uid in args.uid for r in sensor_repeats(args.root, args.plus, rows[uid], args.sensor_at, args.repeats)
+        ]
+    else:
+        if any(rows[uid]["split"] != "primary" for uid in args.uid):
+            parser.error("--early and --branch need the primary sample")
+        results = [r for uid in args.uid for r in audit(args.root, args.plus, rows[uid], args.branch, args.repeats)]
     write_csv(args.out, results)
 
 

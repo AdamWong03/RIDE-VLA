@@ -83,6 +83,9 @@ def job(path, pins):
     signatures = re.findall(r"^order and padding checks (\w+)$", text, re.M)
     if [x[0] for x in times] != names or len(signatures) != len(names):
         raise ValueError("Missing sampler checks")
+    wrist = re.findall(r"^matched wrist \S+ \d+ (\d+) (\d+) (\d+) [0-9a-f]{64} [0-9a-f]{64}$", text, re.M)
+    if len(wrist) != text.count("matched wrist "):
+        raise ValueError("Incomplete wrist record")
     return {
         "job": path.stem,
         "study": phase,
@@ -106,6 +109,10 @@ def job(path, pins):
         "sampler_check": signatures[0],
         "second_model": names[1] if dual else "",
         "second_sampler_check": signatures[1] if dual else "",
+        "wrist_matches": len(wrist),
+        "wrist_extra_renders": sum(int(r[0]) for r in wrist),
+        "wrist_max_changed_channels": max((int(r[1]) for r in wrist), default=0),
+        "wrist_max_abs": max((int(r[2]) for r in wrist), default=0),
     }
 
 

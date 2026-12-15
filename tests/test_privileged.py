@@ -10,6 +10,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
+from ecsd.eval.privileged import e3, observe
 from ecsd.eval.privileged.branches import indices, select
 from ecsd.eval.privileged.census import extension
 from ecsd.eval.privileged.clocks import reversals
@@ -205,17 +206,42 @@ def test_only_an_isolated_render_mismatch_can_be_retried():
     assert not isinstance(caught.value, ReplayPixelsError)
 
 
+def test_wrist_rerender_requires_exact_raw_hash_and_unchanged_state(monkeypatch):
+    monkeypatch.setattr(observe, "state_keys", lambda env: tuple(env))
+    initial = np.array([1, 2, 3], np.uint8)
+    exact = np.array([1, 3, 3], np.uint8)
+    target = observe.digest(exact)
+    frames = iter([initial, initial, exact, exact])
+    assert observe.repeat_wrist([], frames.__next__, target, "uid", 4, limit=2) is exact
+    assert observe.repeat_wrist([], frames.__next__, target, "uid", 4) is exact
+    exhausted = observe.repeat_wrist([], lambda: initial, target, "uid", 4, limit=3)
+    with pytest.raises(ReplayPixelsError):
+        verify({"wrist": observe.digest(exhausted)}, {"wrist": [target]}, 0, "uid")
+    state = [0]
+
+    def bad_sensor():
+        state[0] += 1
+        return exact if state[0] == 2 else initial
+
+    with pytest.raises(RuntimeError, match="changed simulator"):
+        observe.repeat_wrist(state, bad_sensor, target, "uid", 4)
+
+
 def test_cost_includes_saved_continuations_from_interrupted_runs_only(tmp_path):
     path = tmp_path / "continue_incomplete_a.log"
     path.write_text(
         "planned Namespace(model='fm30', views=['p', 'motion'], phase='e2', split='primary', seed=3, "
         "gpu=0, workers=8) total 10 missing 8\nloading fm30 abc\norder and padding checks 123\n"
+        f"matched wrist s-1 2 17 2 1 {'a' * 64} {'b' * 64}\n"
         "ready fm30 40.0 s\nepisode 3 fm30 p s-1 2 19 5.67\nepisode 5 fm30 motion s-1 2 25 1.23\nTraceback\n"
     )
     row = job(path, {"fm30": {"sha256": "abc"}})
     assert row["episodes"] == 2
     assert row["steps_including_replay"] == 44
     assert row["saved_queries"] == 8
+    assert row["wrist_matches"] == 1
+    assert row["wrist_extra_renders"] == 17
+    assert row["wrist_max_changed_channels"] == 2
     assert row["wall_s"] is None
     path.write_text(path.read_text().removesuffix("Traceback\n"))
     with pytest.raises(ValueError, match="interrupted worker"):
@@ -1455,3 +1481,87 @@ def test_cost_counts_both_models_and_three_queries_per_transfer(tmp_path):
     assert row["load_check_s"] == 73
     with pytest.raises(ValueError, match="Wrong weights"):
         job(path, {"fm30": {"sha256": "abc"}, "fm20": {"sha256": "abc"}})
+
+
+def test_osc_clipping_counts_only_sent_commands_and_truncated_last_decision():
+    chunks = np.full((2, 10, 7), 9.0)
+    chunks[0, :5] = 0
+    chunks[0, :2, 3] = -2
+    chunks[1, 0] = [1.5, 1.25, 1, 0, 0, 0, 4]
+    x = e3.executed(chunks, 6)
+    with pytest.raises(ValueError, match="number"):
+        e3.executed(chunks, 5)
+    seen = np.stack([x[:, :6], e3.osc(x[:, :6])], axis=1)
+    stats = e3.clipping(x, seen)
+    assert stats["steps"] == 6
+    assert stats["decisions"] == 2
+    assert stats["osc_recorded"] == 1
+    assert stats["outside_steps"] == 3
+    assert stats["outside_decisions"] == 2
+    assert stats["outside_coordinates"] == 4
+    assert stats["outside_sum"] == 2.75
+    assert stats["max_abs"] == 2
+    delta = e3.distance(x, np.zeros_like(x))
+    assert delta["mm_ss"] == 3 * 50**2
+    assert delta["mrad_ss"] == 2 * 500**2
+    assert delta["raw_ss"] > delta["clipped_ss"] == 5
+    seen[2, 1, 0] += 1e-8
+    with pytest.raises(ValueError, match="OSC output"):
+        e3.clipping(x, seen)
+    seen[0, 0, 3] = -1
+    with pytest.raises(ValueError, match="OSC input"):
+        e3.clipping(x, seen)
+
+
+def test_e3_does_not_drop_unmatched_or_count_a_second_branch_as_a_history():
+    branches = []
+    commands = []
+    for uid, control, match in (("a", "0", "a"), ("b", "0", "b"), ("c", "1", "a")):
+        for j in ("1", "2"):
+            key = {"uid": uid, "branch": j, "original_success": control}
+            branches.append(dict(**key, track="camera", suite="s", task=match, match_to=match))
+            for arm in e3.ARMS:
+                success = str(int(uid == "c" or (uid == "a" and arm == "Delta")))
+                commands.append(dict(**key, arm=arm, steps="6", decisions="2", success=success))
+    with pytest.raises(ValueError, match="Missing"):
+        e3.outcome_rows(branches, commands[:-1], "reserve")
+    with pytest.raises(ValueError, match="Inconsistent"):
+        e3.outcome_rows(branches, [*commands, commands[0]], "reserve")
+    rows = e3.outcome_rows(branches, commands, "reserve")
+    tasks = list(e3.task_counts(rows))
+    assert len(tasks) == 3
+    assert sum(t["fm30_redraw_delta"] for t in tasks) == 4
+    full, positive, matched = [
+        r for r in e3.contrasts(rows, None) if r["baseline"] == "Absolute" and r["intervention"] == "Delta"
+    ]
+    assert full["n"] == 4
+    assert full["histories"] == 2
+    assert full["pp"] == 50
+    assert full["episodes_won"] == 1
+    assert full["positive_tasks"] == 1
+    assert full["delete_one_task_min_pp"] == 0
+    assert full["delete_one_task_max_pp"] == 100
+    assert positive["pp"] == 0
+    assert positive["both"] == 2
+    assert matched["n"] == 2
+    assert matched["histories"] == 1
+    assert matched["pp"] == 100
+
+
+def test_paired_distance_uses_identical_grip_and_the_observed_replan_state():
+    candidates = np.zeros((2, 3, 10, 14))
+    candidates[:, 0, :, -1] = -1
+    candidates[:, 1:, :, -1] = 1
+    candidates[:, 1, :, 7] = 0.75
+    candidates[:, 2, :, 7] = 0.5
+    z = {"actions": transfer("redraw_delta", candidates)[1], "candidates": candidates, "measured": np.zeros(12)}
+    x, counts, pairs = e3.measurements("Delta", z, 1)
+    assert x.shape == (6, 7)
+    assert counts["steps"] == 6
+    assert np.all(x[:, 6] == -1)
+    assert [r["n"] for r in pairs] == [6, 1, 6, 1]
+    assert pairs[1]["mm_ss"] == pytest.approx(12.5**2)
+    assert pairs[3]["mm_ss"] == pytest.approx(37.5**2)
+    z["actions"][1, 0, 6] = 1
+    with pytest.raises(ValueError, match="Gripper"):
+        e3.measurements("Delta", z, 1)

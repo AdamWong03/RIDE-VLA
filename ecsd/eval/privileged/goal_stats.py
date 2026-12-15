@@ -32,6 +32,8 @@ def by_model(rows):
         groups[r["model"], r["seed"]].append(r)
         groups[r["model"], "pooled"].append(r)
     for (model, seed), group in sorted(groups.items()):
+        if seed == "pooled" and len({r["seed"] for r in group}) < 2:
+            continue
         yield {"model": model, "seed": seed}, group
 
 

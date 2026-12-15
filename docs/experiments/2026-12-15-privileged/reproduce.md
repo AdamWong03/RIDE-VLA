@@ -189,16 +189,11 @@ The goal intervention has its own manifest. The nominal simulator is created fro
 ```bash
 python -m ecsd.eval.privileged.objects --docs "$R" --root "$R" --plain ../LIBERO --plus "$PLUS"
 cmp "$R/objects.csv" "$J/objects.csv"
-for seed in 20261215 20261216
+for name in fm30 sd30 released
 do
-    for name in fm30 sd30 released
-    do
-        for phase in object_matrix vacancy
-        do
-            evaluate_frozen 0 "$name" --phase "$phase" --seed "$seed" --workers 8 --graph
-        done
-    done
+    evaluate_frozen 0 "$name" --phase object_matrix --seed 20261215 --workers 8 --graph
 done
+evaluate_frozen 0 fm30 --phase vacancy --seed 20261215 --workers 8 --graph
 ```
 
 The additional physical comparisons use the original demonstrations under `$DATASET/hdf5/libero_object_no_noops` and the paired-cache manifest. The local plain LIBERO checkout was `8f1084e3132a39270c3a13ebe37270a43ece2a01`. For each HDF5 trajectory read the first recorded state. The paired subset is the complement of the explicitly unmatched demos in the manifest. Verify the count against the number of recorded pairs. The per-task target regions are read directly from BDDL. No images or new training pairs are built.
@@ -211,15 +206,15 @@ cmp "$R/layout.csv" "$J/layout.csv"
 cmp "$R/language.csv" "$J/language.csv"
 cmp "$R/object_regions.csv" "$J/object_regions.csv"
 python -m ecsd.eval.privileged.movement --root "$R" --docs "$J" --models fm30 sd30 released \
-    --seeds 20261215 20261216 --out "$R"
-python -m ecsd.eval.privileged.movement --root "$R" --docs "$J" --models fm30 sd30 released \
-    --seeds 20261215 20261216 --out "$R" --vacancy
+    --seeds 20261215 --out "$R"
+python -m ecsd.eval.privileged.movement --root "$R" --docs "$J" --models fm30 \
+    --seeds 20261215 --out "$R" --vacancy
 python -m ecsd.eval.privileged.goal_stats --docs "$R"
 ```
 
 For the position exchanges, archived arm joints go into a separate MuJoCo kinematic model. A forward position call there recovers the end-effector site at replan boundaries. This offline model has no role in policy observations or replay. Project the difference in the two requested reaches on the original object axis as specified in [the protocol](protocol.md).
 
-For the extra language and layout results, use `--phase language` and `--phase layout` in the runner. These two phases keep the scene unchanged. In `p` use the official prompt. In `c` use the canonical prompt, an intervention on task text. The ID table, camera calibration, original state and benchmark success rule still determine the environment.
+Use `--phase language` for the additional language results. The scene stays unchanged. In `p` use the official prompt. In `c` use the canonical prompt, an intervention on task text. The ID table, camera calibration, original state and benchmark success rule still determine the environment.
 
 The closed-vocabulary comparison uses the 40 canonical strings and 155 rewrites in `data/paraphrases_libero_v1.json` (SHA-256 `38c428e5d6ad575c861ee2557973f99d8dbc6eee8e6d9bcba2ea8755297bd917`). Retrieval takes deduplicated, sorted strings and records the SHA-256 of the prompt. Only after fixing the predictions does `score` join the labels. The FM30 text-only probe uses OpenPI tokenization, a bidirectional language prefix with no cameras, and the mean final hidden representation. The external GTE probe uses a single query instruction (in `retrieval.py`), unprefixed documents, bidirectional attention and last-token pooling. Load local weights in bfloat16 with the built-in Transformers Qwen2 model and an explicit padding mask. The language model head is unused. No checkpoint code or online API is needed. The retrieved condition executes the canonical rollout once if the prompt matches exactly and separately simulates all other predictions. The outcome table marks such reuse.
 
@@ -255,16 +250,9 @@ do
     python -m ecsd.eval.privileged.collect --study language --split "$split" --docs "$J" --root "$R" \
         --out "$R/$label.csv" --arms fm30_p fm30_c fm30_retrieved fm30_choice "${more[@]}" sd30_p sd30_c sd30_retrieved sd30_choice
 done
-for name in fm30 sd30
-do
-    evaluate_frozen 1 "$name" --phase layout --views p --workers 8 --graph
-done
-python -m ecsd.eval.privileged.collect --study layout --docs "$J" --root "$R" \
-    --out "$R/layout_outcomes.csv" --arms fm30_p sd30_p
 python -m ecsd.eval.privileged.stats --study language --docs "$R" --label language "$R/language_outcomes.csv"
 python -m ecsd.eval.privileged.stats --study language --docs "$R" --label language_all \
     "$R/language_outcomes.csv" "$R/language_reserve.csv" "$R/language_rest.csv"
-python -m ecsd.eval.privileged.stats --study layout --docs "$R" --label layout "$R/layout_outcomes.csv"
 ```
 
 The two-way choice reads only the prompt and the top two distinct tasks from GTE. It compares A and B with Qwen2.5-7B-Instruct under both permutations, averages the signed logit margins after undoing the permutation and breaks exact ties in favor of the initial leader. Prompt templates, token checks and extraction are in `retrieval.py`. Each externally selected prompt is scored on the original task, even when the retrieved name differs. The last 586 language IDs were appended in a separate block, preserving the first 951 IDs, their order and all precomputed text predictions.
@@ -335,18 +323,8 @@ Compute extrinsics from each registered camera string using the task's own BDDL 
 mkdir -p "$R/outer"
 python -m ecsd.eval.privileged.census --manifest "$J/manifest.csv" --cameras "$R/cameras.csv" \
     --out "$R/outer/census.csv" --extended-manifest "$R/outer/manifest.csv"
-cp "$J/weights.json" "$R/outer/"
-cp -R "$R/calibration" "$R/outer/"
-python -m ecsd.eval.privileged.setup registry --root "$R/outer" --manifest "$R/outer/manifest.csv"
-for name in fm30 sd30
-do
-    python -m ecsd.eval.privileged.run --root "$R/outer" --docs "$R/outer" --gpu 1 --model "$name" \
-        --split edge --views p c --workers 8 --graph --query-rgb
-done
-python -m ecsd.eval.privileged.collect --root "$R/outer" --docs "$R/outer" --split edge \
-    --out "$R/edge.csv" --cameras "$R/edge_cameras.csv" --arms fm30_p fm30_c sd30_p sd30_c
 python -m ecsd.eval.privileged.census --manifest "$J/manifest.csv" --out "$R/census.csv" \
-    --cameras "$R/cameras.csv" "$R/cameras_reserve.csv" "$R/edge_cameras.csv"
+    --cameras "$R/cameras.csv" "$R/cameras_reserve.csv"
 cmp "$R/outer/census.csv" "$R/census.csv"
 ```
 
@@ -399,10 +377,9 @@ Use raw, equal-weight counts within each subgroup. The separate primary/expanded
 
 ```bash
 python -m ecsd.eval.privileged.groups --docs "$J" --study e1 --out "$R/e1_groups.csv" \
-    --edge "$R/edge.csv" "$R/e1.csv" "$R/e1_reserve.csv"
+    "$R/e1.csv" "$R/e1_reserve.csv"
 python -m ecsd.eval.privileged.groups --docs "$J" --study geometry --out "$R/geometry_groups.csv" \
     "$R/geometry.csv" "$R/geometry_reserve.csv"
-python -m ecsd.eval.privileged.groups --docs "$J" --study layout --out "$R/layout_groups.csv" "$R/layout_outcomes.csv"
 python -m ecsd.eval.privileged.groups --docs "$J" --study language --out "$R/language_groups.csv" \
     "$R/language_outcomes.csv" "$R/language_reserve.csv" "$R/language_rest.csv"
 ```
@@ -472,7 +449,6 @@ Compare which item moved and what was achieved on each side of the intervention.
 
 ```bash
 python -m ecsd.eval.privileged.items --docs "$J" --study language "$J/language_outcomes.csv" "$J/language_reserve.csv" "$J/language_rest.csv"
-python -m ecsd.eval.privileged.items --docs "$J" --study layout "$J/layout_outcomes.csv"
 ```
 
 ## Matched continuation checks
@@ -502,6 +478,34 @@ The movement transfer arm uses a separate process loading the pinned FM30 and FM
 The transfer pilot saved three of four outcomes before the process exited with status 143. The cause is unknown. The interrupted log and separate `.exit` status are retained. All three saved command sequences matched their controls. The full run resumes missing units, including the unfinished absolute substitution at `libero_goal-0756` decision 20. As with the interrupted SD20 job, these three completed units contribute a lower bound on queries and no wall time.
 
 The [direction summary](e2_directions.csv) uses the actual [branch inner products](e2_inner_products.csv). In a checkout with Matplotlib 3.10.3 and Droid Sans Fallback installed, `python -m ecsd.eval.privileged.figures --docs "$J"` draws the figures directly from the CSVs. Vertical jitter in the direction panel only separates overlapping points.
+
+### E3 motion, paired outcomes and clipping
+
+Use the validated E2 tables above, including both native FM20 fresh draws and both transfer arms. The same six physical traces are read once more for the controller audit. To rebuild the summaries alone, omit `--root` and point `--docs` to the published directory. The archived `channel_replay.csv` adds a sensitivity calculation for the first wrist mismatch on the original machine. Omit this archive for an unrelated replication.
+
+```bash
+python -m ecsd.eval.privileged.e3 --root "$R" --docs "$R" --outcomes "$R/e2.csv"
+python -m ecsd.eval.privileged.e3 --root "$R" --docs "$R" --split reserve --outcomes "$R/e2_reserve.csv"
+```
+
+The `commands` tables record one row per branch and arm. `steps` excludes the replayed action prefix. The final block ends at the last step actually taken. `osc_recorded` marks direct observation of the controller's six inputs and scaled outputs. Every observed value must equal the reconstructed value exactly. The `clipping` tables distinguish coordinates, physical steps, decisions, branches and source histories. The denominator of the mean excess is the number of coordinates strictly outside the bounds.
+
+In `distances` and `rms`, `shared,first` compares issued commands from the same initial decision through the shorter executed block. Other rows evaluate the two assignments at the named arm's *own* reached states, using the candidates recorded at its replans. `all` includes that arm's first decision and `later` excludes it. Distances use the square root of summed squared vector differences divided by the number of executed steps. The unscaled six-coordinate distances are given before and after clipping. The two scaled distances are in mm and mrad. No pairing across independently diverged future states is assumed.
+
+The `paired` tables use intervention minus baseline. The `lo` and `hi` columns resample whole tasks. `history_lo` and `history_hi` independently resample source histories. Both retain both decision times. The fixed matched failures use the original `match_to` in the success controls. All available success controls are matched. Counts of histories won and lost can overlap if the two branch effects have opposite signs.
+
+The wrist check below holds the sensor and scene fixed while it requests 256 additional native frames. The immediate render is returned unchanged. Pixel counts can differ across invocations.
+
+```bash
+for spec in "1876 45" "1856 72"
+do
+    set -- $spec
+    CUDA_VISIBLE_DEVICES=0 MUJOCO_EGL_DEVICE_ID=0 EGL_DEVICE_ID=0 \
+        python -m ecsd.eval.privileged.pixels --root "$R" --docs "$J" --uid "libero_10-$1" \
+        --sensor-at "$2" --repeats 256 --out "$R/wrist_$1.csv"
+done
+{ cat "$R/wrist_1876.csv"; tail -n +2 "$R/wrist_1856.csv"; } >"$R/wrist_support.csv"
+```
 
 ### Testing the generated numeric suffix
 
@@ -547,7 +551,7 @@ The separate FM30 E2 follow-up uses fresh continuation keys. At each step of the
 The job records require the full instrumented logs, including the final `served` and `complete` lines. The following command is for the original run directory, whose job and check logs carry these names. A reproduction can log the same stages separately and supply its own completed labels.
 
 ```bash
-python -m ecsd.eval.privileged.cost --root "$R" --docs "$J" --probes --verified e1 timing e2 e1_second e1_reserve e2_reserve geometry geometry_reserve language_outcomes language_reserve language_rest layout_outcomes edge
+python -m ecsd.eval.privileged.cost --root "$R" --docs "$J" --probes --verified e1 timing e2 e1_second e1_reserve e2_reserve geometry geometry_reserve language_outcomes language_reserve language_rest
 ```
 
 `cost.csv` counts simulated episode invocations and logical policy queries, including pilot jobs and the retained rerenders. A continuation's replay steps count toward simulator work without new queries. Two-way channel interventions cost two queries per new decision, and transfer costs three. Counts in `checks.json` refer to the validated blocks, which can share rollouts and include identically worded inputs reused after label-blind retrieval. Do not add those counts to the job counts.

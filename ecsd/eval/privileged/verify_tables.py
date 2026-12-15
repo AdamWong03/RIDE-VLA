@@ -58,7 +58,6 @@ def rebuild(d, core):
             "e2": ["--branches"],
             "geometry": ["--camera-only"],
             "language": ["--study", "language"],
-            "layout": ["--study", "layout"],
         }.get(study, [])
         if label == "repeat":
             flags.append("--repeats")
@@ -88,22 +87,18 @@ def rebuild(d, core):
     tables = {
         "e1": ["e1", "e1_reserve"],
         "geometry": ["geometry", "geometry_reserve"],
-        "layout": ["layout_outcomes"],
         "language": ["language_outcomes", "language_reserve", "language_rest"],
     }
     for study, names in tables.items():
         inputs = [d / (x + ".csv") for x in names]
-        extra = ["--edge", d / "edge.csv"] if study == "e1" else []
-        run("groups", "--study", study, "--out", d / (study + "_groups.csv"), *extra, *inputs)
-        if study in ("layout", "language"):
-            run("items", "--study", study, *inputs)
+        run("groups", "--study", study, "--out", d / (study + "_groups.csv"), *inputs)
         if study == "language":
+            run("items", "--study", study, *inputs)
             for key in ("language", "language_reserve", "language_rest"):
                 table(key, "language_outcomes" if key == "language" else key, study="language")
             table("language_followup", "language_reserve", "language_rest", study="language")
             table("language_all", *names, study="language")
             run("routing", *inputs)
-    table("layout", "layout_outcomes", study="layout", factors=False)
     run("goal_stats")
 
 
@@ -116,8 +111,8 @@ def main():
     if not args.core:
         names += " e1_second e1_reserve e2_reserve geometry geometry_reserve touch_primary touch_reserve"
         names += " e2_reserve_support reserve_fm30_p_landmarks"
-        names += " census edge_manifest edge language layout retrieval choices reach vacancy"
-        for f in ("language_outcomes", "language_reserve", "language_rest", "layout_outcomes"):
+        names += " census language retrieval choices reach vacancy"
+        for f in ("language_outcomes", "language_reserve", "language_rest"):
             names += " " + f + " " + f + "_stages"
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp)

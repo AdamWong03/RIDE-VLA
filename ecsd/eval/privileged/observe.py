@@ -8,6 +8,7 @@ import gc
 import hashlib
 import io
 import json
+import os
 import random
 from pathlib import Path
 
@@ -85,8 +86,32 @@ def hold_rgb(env):
             s._sensor = original
 
 
+def repeat_wrist(env, render, target, uid, j, *, limit=1024):
+    """Replay a known raw wrist hash at the original sensor instant without advancing the simulator."""
+    first = render()
+    observed = digest(first)
+    if observed == target:
+        return first
+    initial = first.copy()
+    before = state_keys(env)
+    for attempt in range(1, limit + 1):
+        frame = render()
+        if digest(frame) == target:
+            if state_keys(env) != before:
+                raise RuntimeError("Wrist rerender changed simulator state")
+            d = np.abs(initial.astype(np.int16) - frame)
+            msg = f"matched wrist {uid} {j} {attempt} {np.count_nonzero(d)} {d.max()} {observed} {target}\n"
+            os.write(1, msg.encode())
+            return frame
+    # Never approximate a target or substitute saved pixels. The prefix verifier
+    # rejects this frame and the usual whole-episode retry limit still applies.
+    if state_keys(env) != before:
+        raise RuntimeError("Wrist rerender changed simulator state")
+    return initial
+
+
 @contextlib.contextmanager
-def capture(env, reference: dict, camera_track: bool, *, extra_view=None, query_rgb=False):
+def capture(env, reference: dict, camera_track: bool, *, extra_view=None, query_rgb=False, wrist_replay=None):
     """Observe at the native camera's substep. The cached RGB predates the end of env.step."""
     saved = {}
     step = env.step
@@ -124,11 +149,25 @@ def capture(env, reference: dict, camera_track: bool, *, extra_view=None, query_
                     raise RuntimeError("Paired rendering changed the simulator or live pixels")
             return live
 
+        j = index // 5
+        wrist = None
+        if wrist_replay is not None and j < len(wrist_replay[1]):
+            uid, hashes = wrist_replay
+            wrist = env.env._observables["robot0_eye_in_hand_image"]
+            native_wrist = wrist._sensor
+
+            @functools.wraps(native_wrist)
+            def known_wrist(cache):
+                return repeat_wrist(env, lambda: native_wrist(cache.copy()), hashes[j], uid, j)
+
+            wrist._sensor = known_wrist
         observable._sensor = paired_sensor
         try:
             return step(action)
         finally:
             observable._sensor = original
+            if wrist is not None:
+                wrist._sensor = native_wrist
 
     env.step = paired_step
     try:
@@ -138,7 +177,9 @@ def capture(env, reference: dict, camera_track: bool, *, extra_view=None, query_
 
 
 @contextlib.contextmanager
-def episode(root: Path, plus: Path, row: dict, metadata: dict, seed: int, *, extra_view=None, query_rgb=False):
+def episode(
+    root: Path, plus: Path, row: dict, metadata: dict, seed: int, *, extra_view=None, query_rgb=False, wrist_hashes=None
+):
     suite = row["suite"]
     env_seed = seed_for(seed, row["uid"], "env")
     t = metadata[row["uid"]]
@@ -153,7 +194,10 @@ def episode(root: Path, plus: Path, row: dict, metadata: dict, seed: int, *, ext
         # apply the identical transform only when queried, with its own per-replan seed.
         env.noise = 0
         actor = actors.Actor(env, t["prompt"], libero_env.max_steps_for(suite), np.array(t["state"]), env_seed)
-        with capture(env, ref, row["track"] == "camera", extra_view=extra_view, query_rgb=query_rgb) as saved:
+        replay = None if wrist_hashes is None else (row["uid"], wrist_hashes)
+        with capture(
+            env, ref, row["track"] == "camera", extra_view=extra_view, query_rgb=query_rgb, wrist_replay=replay
+        ) as saved:
             with contextlib.redirect_stdout(io.StringIO()):
                 actor.start()
             native = camera(env)
