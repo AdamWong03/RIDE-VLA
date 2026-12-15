@@ -96,10 +96,37 @@ def contact(env, fingers) -> int:
     return flags
 
 
-def issue(actor, actions, fingers, measured, contacts, monitor=None):
+def observed_step(env, command, commands):
+    """Observe the real OSC input and scaled delta, leaving the action and return value intact."""
+    ctrl = env.robots[0].controller
+    if "scale_action" in vars(ctrl) or not ctrl.use_delta or not ctrl.use_ori or ctrl.impedance_mode != "fixed":
+        raise ValueError("Expected the native fixed-impedance OSC pose controller")
+    original = ctrl.scale_action
+    seen = []
+
+    def capture(delta):
+        value = np.asarray(delta).copy()
+        result = original(delta)
+        seen.append(np.stack((value, result)))
+        return result
+
+    ctrl.scale_action = capture
+    try:
+        result = env.step(command)
+    finally:
+        del ctrl.scale_action
+    if len(seen) != 1 or seen[0].shape != (2, 6):
+        raise ValueError("Expected exactly one scaled six-axis command per step")
+    commands.append(seen[0])
+    return result
+
+
+def issue(actor, actions, fingers, measured, contacts, monitor=None, commands=None):
     """Log each executed step, including a success halfway through a chunk."""
     for a in actions[:5]:
-        obs, _, actor.done, _ = actor.env.step(a.tolist())
+        command = a.tolist()
+        step = actor.env.step(command) if commands is None else observed_step(actor.env, command, commands)
+        obs, _, actor.done, _ = step
         actor.observation = obs
         actor.steps += 1
         measured.append(libero_env.robot_state(obs))
@@ -198,6 +225,12 @@ def run_one(
     records = []
     measured = []
     contacts = []
+    commands = None
+    if branch is not None and (
+        (model == "fm30" and view in (*TRANSFER, "redraw", "redraw_motion"))
+        or (model == "fm20" and view in ("redraw", "redraw_c"))
+    ):
+        commands = []
     extra = {}
     previous = None
     auxiliary = view if view in AXIAL else None
@@ -263,11 +296,13 @@ def run_one(
             records.append(info)
             if control and not np.array_equal(actions, original["actions"][j]):
                 raise RuntimeError(f"FM control action mismatch {uid} j={j}")
-            issue(actor, actions, fingers, measured, contacts, monitor)
+            issue(actor, actions, fingers, measured, contacts, monitor, commands)
         if not records:
             raise RuntimeError("Episode terminated before the branch")
         if monitor is not None:
             extra.update(monitor.arrays())
+        if commands is not None:
+            extra["osc_commands"] = np.asarray(commands)
         trace = {k: np.asarray([r[k] for r in records]) for k in records[0]}
         trace.update(
             measured=np.asarray(measured),

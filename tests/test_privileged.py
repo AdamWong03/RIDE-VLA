@@ -57,6 +57,7 @@ from ecsd.eval.privileged.rollout import (
     ReplayPixelsError,
     compose,
     intervention,
+    observed_step,
     paired_query,
     prompt_for,
     transfer,
@@ -275,6 +276,41 @@ def test_probe_accounting_splits_cumulative_time_and_counts_only_measured_states
     (tmp_path / "branches.csv").write_text("uid\na\nb\nc\n")
     with pytest.raises(ValueError, match="Incomplete field count"):
         list(probe_cost(tmp_path, tmp_path))
+
+
+def test_observe_osc_reads_the_actual_step_once_and_restores_controller_on_error():
+    class Controller:
+        use_delta = True
+        use_ori = True
+        impedance_mode = "fixed"
+
+        def scale_action(self, delta):
+            return 0.5 * np.clip(delta, -1, 1)
+
+    controller = Controller()
+    env = SimpleNamespace(robots=[SimpleNamespace(controller=controller)])
+    command = [-2, -1, 0, 0.1, 1, 1.5, -1]
+    result = object()
+
+    def step(given):
+        assert given is command
+        np.testing.assert_array_equal(controller.scale_action(given[:6]), [-0.5, -0.5, 0, 0.05, 0.5, 0.5])
+        return result
+
+    env.step = step
+    records = []
+    assert observed_step(env, command, records) is result
+    assert "scale_action" not in vars(controller)
+    assert len(records) == 1
+    np.testing.assert_array_equal(records[0][0], command[:6])
+    np.testing.assert_array_equal(records[0][1], controller.scale_action(command[:6]))
+    env.step = lambda _: 1 / 0
+    with pytest.raises(ZeroDivisionError):
+        observed_step(env, command, records)
+    assert "scale_action" not in vars(controller)
+    env.step = lambda _: None
+    with pytest.raises(ValueError, match="exactly one"):
+        observed_step(env, command, records)
 
 
 def test_velocity_pair_checks_both_controls_and_all_replan_masks(monkeypatch):
