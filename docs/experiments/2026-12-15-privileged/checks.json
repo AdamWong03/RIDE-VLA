@@ -26,13 +26,25 @@
   "geometry_queries": 16,
   "verified_blocks_including_reuse": {
     "e1": {
-      "replans": 119423,
-      "episodes": 3360,
-      "steps_including_replay": 590987,
-      "elapsed_worker_s": 162324.8779999999,
-      "sensor_frames": 38470,
+      "replans": 158860,
+      "episodes": 4560,
+      "steps_including_replay": 785893,
+      "elapsed_worker_s": 211791.09299999996,
+      "sensor_frames": 51453,
       "same_pixels": 0,
-      "camera_frames": 80953,
+      "switch_audits": 240,
+      "camera_frames": 107407,
+      "reuse": 0
+    },
+    "timing": {
+      "replans": 32346,
+      "episodes": 960,
+      "steps_including_replay": 159931,
+      "elapsed_worker_s": 48199.39999999998,
+      "sensor_frames": 10460,
+      "same_pixels": 0,
+      "switch_audits": 480,
+      "camera_frames": 21886,
       "reuse": 0
     },
     "e2": {

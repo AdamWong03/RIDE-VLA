@@ -12,6 +12,7 @@ import numpy as np
 from ecsd.eval.privileged.audit import validate
 from ecsd.eval.privileged.geometry import AXIAL, split_rotation
 from ecsd.eval.privileged.manifest import SEED, TEXT_STUDIES, TEXT_VIEWS, read, registry_files, seed_for, write_csv
+from ecsd.eval.privileged.pixels import wrist_difference
 from ecsd.eval.privileged.retrieval import effective, routed
 from ecsd.eval.privileged.rollout import (
     CHANNELS,
@@ -171,6 +172,62 @@ def verify_switch(arm, trace, original):
     return None if j is None else int(trace["step"][j])
 
 
+def timing_pair(clean, early):
+    """Prefer the original clean control, then the repeated pair. Never inspect success."""
+    if len(clean) != len(early):
+        raise ValueError("Repeat both timing arms")
+    for k in range(len(early)):
+        choices = [(0, 0)] if k == 0 else [(0, k), (k, k), (k, 0)]
+        for i, j in choices:
+            try:
+                verify_switch("early", early[j], clean[i])
+            except ValueError:
+                continue
+            return i, j
+    raise ValueError("No matched early pair")
+
+
+def timing_sources(row, root, repeats, audit):
+    views = ("c", "early")
+    roots = [root]
+    for r in repeats:
+        if any(raw_file(directory(r, "e1", "primary", SEED, "fm30", v), row, None).exists() for v in views):
+            roots.append(r)
+    if len(roots) == 1:
+        return {}
+    paths = {v: [directory(r, "e1", "primary", SEED, "fm30", v) for r in roots] for v in views}
+    traces = {"c": [], "early": []}
+    for v, pair in paths.items():
+        for d in pair:
+            with np.load(raw_file(d, row, None)) as f:
+                z = dict(f)
+            out = json.loads(result_file(d, row, None).read_text())
+            if out["view"] != v or out["model"] != "fm30" or out["seed"] != SEED:
+                raise ValueError("Wrong timing record")
+            validate(row, out, z)
+            traces[v].append(z)
+    j = wrist_difference(traces["c"][0], traces["early"][0])
+    c, early = timing_pair(traces["c"], traces["early"])
+    if (c, early) == (0, 0):
+        raise ValueError("Unexpected repeat of an already matched pair")
+    chosen = {"c": c, "early": early}
+    for v, versions in traces.items():
+        for i, z in enumerate(versions):
+            audit.append(
+                {
+                    "uid": row["uid"],
+                    "j": j,
+                    "view": v,
+                    "round": f"repeat_{i}" if i else "initial",
+                    "used_timing": int(i == chosen[v]),
+                    "success": int(z["success"]),
+                    "steps": len(z["measured"]) - 1,
+                    **{k: z[k][j] for k in ("physics", "controller", "wrist", "raw_clean", "perturbed", "clean")},
+                }
+            )
+    return {v: paths[v][i] for v, i in chosen.items()}
+
+
 def events(row, arm, out, z, base):
     j = out["branch"] or 0
     start = 5 * j
@@ -241,6 +298,14 @@ def collect(args):
     tasks = load_csv(args.branches) if args.branches else [{"uid": uid} for uid in chosen]
     phase = "e2" if args.branches else args.study
     arms = args.arms
+    rerenders = []
+    if args.timing_replay and (
+        phase != "e1"
+        or args.seed != SEED
+        or args.split != "primary"
+        or set(arms) != {"fm30_p", "fm30_c", "fm30_early", "fm30_late"}
+    ):
+        raise ValueError("Rerendered controls are exclusive to the four-arm timing table")
     if len(arms) != len(set(arms)):
         raise ValueError("Duplicated arms")
     text_views = {arm.split("_", 1)[1] for arm in arms}.intersection(TEXT_VIEWS)
@@ -258,6 +323,7 @@ def collect(args):
     for t in tasks:
         uid = t["uid"]
         row = chosen[uid]
+        override = timing_sources(row, args.root, args.timing_replay, rerenders) if args.timing_replay else {}
         branch = int(t["branch"]) if args.branches else None
         result = {"split": args.split, "seed": args.seed, **t}
         ref = None
@@ -275,7 +341,7 @@ def collect(args):
                 result[arm + "_reused"] = int((model, view) in seen)
                 reused += result[arm + "_reused"]
             seen.add((model, view))
-            dest = directory(args.root, phase, args.split, args.seed, model, view)
+            dest = override.get(view) or directory(args.root, phase, args.split, args.seed, model, view)
             out = json.loads(result_file(dest, row, branch).read_text())
             if (
                 out["uid"] != uid
@@ -318,7 +384,7 @@ def collect(args):
                 checked["transfer_audits"] += 1
             if view in TIMING:
                 prefix = "p" if view == "late" else "c"
-                original = directory(args.root, phase, args.split, args.seed, model, prefix)
+                original = override.get(prefix) or directory(args.root, phase, args.split, args.seed, model, prefix)
                 with np.load(raw_file(original, row, None)) as f:
                     result[arm + "_switch"] = verify_switch(view, trace, f)
                 checked["switch_audits"] += 1
@@ -374,6 +440,8 @@ def collect(args):
         if len(samples) % 50 == 0:
             print("checked", len(samples), "/", len(tasks), flush=True)
     write_csv(args.out, samples)
+    if rerenders:
+        write_csv(args.out.with_name("switch_replay.csv"), rerenders)
     if stages:
         write_csv(args.out.with_name(args.out.stem + "_stages.csv"), stages)
     write_csv(args.root / (args.out.stem + "_events.csv"), rounded(logs))
@@ -396,6 +464,7 @@ def main():
     parser.add_argument("--study", default="e1", choices=("e1", *TEXT_STUDIES))
     parser.add_argument("--cameras", type=Path)
     parser.add_argument("--camera-only", action="store_true")
+    parser.add_argument("--timing-replay", type=Path, nargs="+", help="Chronological roots with both timing arms")
     collect(parser.parse_args())
 
 

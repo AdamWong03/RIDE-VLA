@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 from collections import defaultdict
+from itertools import combinations
 from pathlib import Path
 
 import numpy as np
@@ -47,9 +48,12 @@ def at_switch(current, previous):
     then = previous[:, 1] - previous[:, 0]
     target = now[:, :5]
     yield "same", target, target
+    yield "previous_same", then[:, 5:], then[:, 5:]
     yield "previous_tail", target, then[:, 5:]
     yield "previous_front", target, then[:, :5]
     yield "current_tail", target, now[:, 5:]
+    for i, view in enumerate(("perturbed", "clean")):
+        yield "previous_" + view, target, previous[:, i, 5:] - current[:, 0, :5]
     yield "perturbed_forecast", current[:, 0, :5], previous[:, 0, 5:]
 
 
@@ -102,11 +106,51 @@ def on_branches(root, docs):
             yield row, "normalized", "earlier_" + m, late[m], early[m]
 
 
-def summarize(records, *, population, details=None):
+HALVES = np.array(list(combinations(range(8), 4)))
+# The complements of lexicographically sorted 4-subsets occur in reverse order.
+COMPLEMENTS = HALVES[::-1]
+
+
+def projected_energy(x, y):
+    """Energy of E[X] inside the direction of a four-draw mean of Y. Keep X draws independent."""
+    x, y = np.asarray(x, float), np.asarray(y, float)
+    if x.shape != (8, 5, 6) or x.shape != y.shape:
+        raise ValueError("Need eight probes of five six-channel commands")
+    target, forecast = x[COMPLEMENTS], y[HALVES].mean(1)
+    result = {}
+    for key, groups in (("state", 1), ("step", 5)):
+        # Each group may be rescaled independently, including a sign change.
+        basis = forecast.reshape(len(HALVES), groups, -1)
+        denom = np.linalg.norm(basis, axis=-1, keepdims=True)
+        unit = np.divide(basis, denom, out=np.zeros_like(basis), where=denom > 0)
+        projected = (target.reshape(len(HALVES), 4, groups, -1) * unit[:, None]).sum(axis=-1)
+        energy = projected.sum(axis=1) ** 2 - (projected**2).sum(axis=1)
+        result[key] = energy.sum(axis=-1).mean() / (4 * 3 * x[0].size)
+    return result
+
+
+def forecast_error(xx, yy, xy):
+    """Split copy error into the part orthogonal to the forecast and its parallel remainder."""
+    valid = (xx > 0) & (yy > 0)
+    denominator = np.where(valid, xx * yy, np.nan)
+    orthogonal = 100 * (1 - xy**2 / denominator)
+    parallel = 100 * (yy - xy) ** 2 / denominator
+    lo, hi = interval(orthogonal[1:])
+    return {
+        "orthogonal_pct": orthogonal[0] if valid[0] else None,
+        "orthogonal_lo": lo,
+        "orthogonal_hi": hi,
+        "parallel_pct": parallel[0] if valid[0] else None,
+    }
+
+
+def summarize(records, *, population, details=None, forecasts=False):
     """Stack the state vectors. Ratios use pooled energies, raw medians give each row one vote."""
     cells = defaultdict(list)
     for row, units, key, x, y in records:
         measures = moments(x, y)
+        if forecasts:
+            measures.update(projected_energy(x, y))
         if details is not None:
             details.append(
                 {
@@ -133,7 +177,16 @@ def summarize(records, *, population, details=None):
         cos = values("split_cos")
         valid = np.isfinite(cos)
         # For identical inputs, only the disjoint-half agreement is informative.
-        same = key in ("same", "view_fm30")
+        same = key in ("same", "previous_same", "view_fm30")
+        residuals = {}
+        if forecasts:
+            residuals = forecast_error(xx, yy, xy)
+            for group in ("state", "step"):
+                outside = 100 * (1 - ratio(design.total(values(group)), xx))
+                low, high = interval(outside[1:][xx[1:] > 0])
+                residuals[group + "_outside_pct"] = outside[0] if energy > 0 else None
+                residuals[group + "_outside_lo"] = low
+                residuals[group + "_outside_hi"] = high
         yield {
             "track": track,
             "units": units,
@@ -152,6 +205,7 @@ def summarize(records, *, population, details=None):
             "reduction_pct": explained[0] if energy > 0 and not same else None,
             "lo": lo if not same else None,
             "hi": hi if not same else None,
+            **residuals,
         }
 
 
@@ -164,7 +218,7 @@ def main():
     branches = args.study == "e2"
     data = on_branches(args.root, args.docs) if branches else switches(args.root, args.docs, args.study)
     details = [] if branches else None
-    summary = rounded(list(summarize(data, population=not branches, details=details)))
+    summary = rounded(list(summarize(data, population=not branches, details=details, forecasts=not branches)))
     if details:
         write_csv(args.docs / "e2_inner_products.csv", details)
     write_csv(args.docs / (args.study + "_directions.csv"), summary)

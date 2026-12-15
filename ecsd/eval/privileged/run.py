@@ -171,17 +171,11 @@ def client(args, path, rank):
                                 raise
                             print("retry render", args.model, view, branch, attempt + 1, str(exc), flush=True)
                 save(dest, row, branch, result, trace)
-                print(
-                    "episode",
-                    rank,
-                    args.model,
-                    view,
-                    row["uid"],
-                    branch,
-                    result["steps"],
-                    result["seconds"],
-                    flush=True,
+                # stdout is shared between workers. Emit the entire record in one write.
+                line = (
+                    f"episode {rank} {args.model} {view} {row['uid']} {branch} {result['steps']} {result['seconds']}\n"
                 )
+                os.write(1, line.encode())
             finally:
                 workqueue.release(dest, unit)
 

@@ -1,0 +1,16 @@
+track,original_success,factor_a,factor_b,arms_00_10_01_11,units,tasks,effect,pp,lo,hi
+camera,,early_clean,late_clean,fm30_p fm30_early fm30_late fm30_c,160,40,a_at_0,-2.595372,-8.79467,3.379352
+camera,,early_clean,late_clean,fm30_p fm30_early fm30_late fm30_c,160,40,a_at_1,-0.719199,-5.327656,3.397485
+camera,,early_clean,late_clean,fm30_p fm30_early fm30_late fm30_c,160,40,b_at_0,3.752345,-1.114816,8.799029
+camera,,early_clean,late_clean,fm30_p fm30_early fm30_late fm30_c,160,40,b_at_1,5.628518,-0.150136,11.379259
+camera,,early_clean,late_clean,fm30_p fm30_early fm30_late fm30_c,160,40,interaction,1.876173,-5.238447,8.599066
+sensor,,early_clean,late_clean,fm30_p fm30_early fm30_late fm30_c,80,40,a_at_0,3.435353,0.0,7.677906
+sensor,,early_clean,late_clean,fm30_p fm30_early fm30_late fm30_c,80,40,a_at_1,-5.590256,-12.886071,1.193542
+sensor,,early_clean,late_clean,fm30_p fm30_early fm30_late fm30_c,80,40,b_at_0,2.186134,-3.144904,7.954671
+sensor,,early_clean,late_clean,fm30_p fm30_early fm30_late fm30_c,80,40,b_at_1,-6.839475,-12.878419,-1.895995
+sensor,,early_clean,late_clean,fm30_p fm30_early fm30_late fm30_c,80,40,interaction,-9.025609,-18.919901,-0.462159
+combined,,early_clean,late_clean,fm30_p fm30_early fm30_late fm30_c,240,40,a_at_0,0.421875,-2.516127,3.299917
+combined,,early_clean,late_clean,fm30_p fm30_early fm30_late fm30_c,240,40,a_at_1,-3.15625,-7.647257,1.239169
+combined,,early_clean,late_clean,fm30_p fm30_early fm30_late fm30_c,240,40,b_at_0,2.96875,-1.075104,7.322193
+combined,,early_clean,late_clean,fm30_p fm30_early fm30_late fm30_c,240,40,b_at_1,-0.609375,-4.156069,2.903683
+combined,,early_clean,late_clean,fm30_p fm30_early fm30_late fm30_c,240,40,interaction,-3.578125,-8.584907,1.038703

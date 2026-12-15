@@ -32,6 +32,24 @@ def job(path, pins):
     total, missing = map(int, match(header, r"total (\d+) missing (\d+)"))
     episodes = re.findall(r"^episode \d+ \w+ (\w+) \S+ (\w+) (\d+) [\d.]+$", text, re.M)
     views = ast.literal_eval(views)
+    if not interrupted and len(episodes) != missing:
+        # Earlier workers printed fields separately. Recover only intact model-through-step spans.
+        records = re.findall(rf" {model} (\w+) (\w+-\d+) (None|\d+) (\d+)", text)
+        if (
+            len(records) != missing
+            or text.count("episode ") != missing
+            or len({(v, uid, j) for v, uid, j, _ in records}) != missing
+            or any(v not in views for v, *_ in records)
+            or "retry render " in text
+        ):
+            raise ValueError(f"Check episode accounting in {path}")
+        episodes = [(v, j, n) for v, _, j, n in records]
+        if len(episodes) == 0:
+            raise ValueError(f"Unexpected episode lines in {path}")
+        print("interleaved output", path.name, len(episodes))
+        recovered = True
+    else:
+        recovered = False
     dual = views[0] in TRANSFER
     saved_queries = sum(
         ((int(steps) + 4) // 5 - (0 if branch == "None" else int(branch)))
@@ -47,7 +65,12 @@ def job(path, pins):
     else:
         completed, seconds = match(text, r"^complete (\d+) wall_seconds ([\d.]+)")
         queries = int(match(text, r"^served (\d+) queries"))
-        if total != int(completed) or missing != len(episodes) or queries < saved_queries:
+        if (
+            total != int(completed)
+            or missing != len(episodes)
+            or queries < saved_queries
+            or (recovered and queries != saved_queries)
+        ):
             raise ValueError(f"Check episode accounting in {path}")
     loaded = re.findall(r"^loading (\w+) (\w+)$", text, re.M)
     names = [model, "fm20"] if dual else [model]

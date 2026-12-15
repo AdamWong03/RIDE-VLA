@@ -14,12 +14,19 @@ from ecsd.eval.privileged.branches import indices, select
 from ecsd.eval.privileged.census import extension
 from ecsd.eval.privileged.clocks import reversals
 from ecsd.eval.privileged.clocks import scores as clock_scores
-from ecsd.eval.privileged.collect import PREFIX, verify_channels, verify_first_chunk, verify_switch, verify_transfer
+from ecsd.eval.privileged.collect import (
+    PREFIX,
+    timing_pair,
+    verify_channels,
+    verify_first_chunk,
+    verify_switch,
+    verify_transfer,
+)
 from ecsd.eval.privileged.cost import job, probe_cost
 from ecsd.eval.privileged.descriptor import changes as descriptor_changes
 from ecsd.eval.privileged.descriptor import choose
 from ecsd.eval.privileged.descriptor import sensitivity as descriptor_sensitivity
-from ecsd.eval.privileged.directions import at_switch, moments
+from ecsd.eval.privileged.directions import COMPLEMENTS, HALVES, at_switch, forecast_error, moments, projected_energy
 from ecsd.eval.privileged.directions import summarize as direction_table
 from ecsd.eval.privileged.factors import contrasts, overlap, suffix_change, summarize
 from ecsd.eval.privileged.geometry import camera_pose, split_rotation
@@ -33,6 +40,7 @@ from ecsd.eval.privileged.normalize import normalize as normalize_prompts
 from ecsd.eval.privileged.objects import PARK, classify, exchange, relocate_item, rows_for
 from ecsd.eval.privileged.observe import hold_rgb, render_nominal
 from ecsd.eval.privileged.occupancy import nearest
+from ecsd.eval.privileged.pixels import wrist_difference
 from ecsd.eval.privileged.prefix import activate
 from ecsd.eval.privileged.prefix import audit as audit_prefix
 from ecsd.eval.privileged.prefix import replay as replay_text
@@ -204,6 +212,29 @@ def test_cost_includes_saved_continuations_from_interrupted_runs_only(tmp_path):
     path.with_suffix(".exit").write_text("0\n")
     with pytest.raises(ValueError, match="interrupted worker"):
         job(path, {"fm30": {"sha256": "abc"}})
+
+
+def test_interleaved_worker_output_requires_distinct_complete_spans_and_exact_queries(tmp_path):
+    path = tmp_path / "example.log"
+    text = (
+        "planned Namespace(model='fm30', views=['p', 'c'], phase='e1', split='reserve', seed=3, "
+        "gpu=1, workers=8) total 2 missing 2\nloading fm30 abc\norder and padding checks 123\n"
+        "ready fm30 40.0 s\nepisode 7 fm30 p libero_goal-1653 None 231episode  648.59\n"
+        " fm30 c libero_spatial-1668 None 220 50.107\nserved 91 queries\ncomplete 2 wall_seconds 101.5\n"
+    )
+    pins = {"fm30": {"sha256": "abc"}}
+    path.write_text(text)
+    result = job(path, pins)
+    assert result["steps_including_replay"] == 451
+    assert result["queries"] == result["saved_queries"] == 91
+    for change in [
+        text.replace("91 queries", "92 queries"),
+        text.replace("c libero_spatial-1668", "p libero_goal-1653"),
+        text.replace("None 220", "None missing"),
+    ]:
+        path.write_text(change)
+        with pytest.raises(ValueError, match="episode accounting"):
+            job(path, pins)
 
 
 def test_probe_accounting_splits_cumulative_time_and_counts_only_measured_states(tmp_path):
@@ -931,6 +962,46 @@ def test_switch_uses_the_first_contact_even_if_already_released_at_replan():
         verify_switch("late", trace, base)
 
 
+def test_matched_timing_control_prioritizes_prefix_agreement_independent_of_outcome():
+    def version(wrist, success=False):
+        z = {k: np.arange(2) for k in (*PREFIX, "actions", "normalized")}
+        z["wrist"][1] = wrist
+        z.update(
+            step=np.array([0, 5]),
+            contacts=np.arange(6),
+            measured=np.arange(6),
+            chose_clean=np.array([True, False]),
+            success=success,
+        )
+        return z
+
+    clean = [version(1), version(2, True)]
+    assert timing_pair(clean, [version(2, True), version(1)]) == (0, 1)
+    assert timing_pair(clean, [version(2, True), version(2)]) == (1, 1)
+    assert timing_pair(clean, [version(2), version(3)]) == (1, 0)
+    assert timing_pair([*clean, version(5)], [version(3), version(4), version(5)]) == (2, 2)
+    with pytest.raises(ValueError, match="Repeat both"):
+        timing_pair(clean, [version(1)])
+    with pytest.raises(ValueError, match="No matched early pair"):
+        timing_pair(clean, [version(3), version(4)])
+
+
+def test_first_different_wrist_must_precede_any_motion_or_camera_difference():
+    base = {k: np.arange(4) for k in (*PREFIX, "step", "actions")}
+    trace = {k: v.copy() for k, v in base.items()}
+    with pytest.raises(ValueError, match="No wrist difference"):
+        wrist_difference(base, trace)
+    trace["wrist"][2] += 1
+    trace["actions"][2] += 1
+    trace["physics"][3] += 1
+    assert wrist_difference(base, trace) == 2
+    for field, k in [("actions", 1), ("physics", 2), ("raw_clean", 2)]:
+        x = trace[field].copy()
+        x[k] = -1
+        with pytest.raises(ValueError, match=field):
+            wrist_difference(base, {**trace, field: x})
+
+
 def test_prefix_gate_only_observes_whole_command_words():
     commands = {"pick up the cup"}
     assert not activate("Pick up the CUP, carefully", commands)
@@ -1099,6 +1170,33 @@ def test_shift_moments_exclude_shared_draw_noise_and_do_not_clip_negative_estima
         moments(x[:3], y[:3])
 
 
+def test_only_independent_draws_go_into_the_forecast_projection():
+    assert HALVES.shape == (70, 4)
+    assert all(sorted([*h, *c]) == list(range(8)) for h, c in zip(HALVES, COMPLEMENTS, strict=True))
+    x = np.ones((8, 5, 6))
+    y = x.copy()
+    y[:, 0] = -4
+    assert projected_energy(x, y) == pytest.approx({"state": 0, "step": 1})
+    assert projected_energy(x, y * 0) == {"state": 0, "step": 0}
+    x *= np.arange(8)[:, None, None]
+    off_diagonal = np.mean([i * j for i in range(8) for j in range(8) if i != j])
+    assert projected_energy(x, x) == pytest.approx({"state": off_diagonal, "step": off_diagonal})
+    with pytest.raises(ValueError, match="eight"):
+        projected_energy(x[:4], y[:4])
+
+
+def test_forecast_error_separates_direction_from_a_single_amplitude_change():
+    xx = np.array([5.0, 4, 4, 0])
+    yy = np.array([4.0, 4, 1, 1])
+    xy = np.array([2.0, 0, -2, 0])
+    scores = forecast_error(xx, yy, xy)
+    assert scores["orthogonal_pct"] == pytest.approx(80)
+    assert scores["parallel_pct"] == pytest.approx(20)
+    assert scores["orthogonal_lo"] == pytest.approx(2.5)
+    assert scores["orthogonal_hi"] == pytest.approx(97.5)
+    assert all(v is None for v in forecast_error(xx[-1:], yy[-1:], xy[-1:]).values())
+
+
 def test_previous_unused_tail_and_executed_front_are_different_controls():
     x = np.zeros((8, 2, 10, 6))
     x[:, 1, :5] = 1
@@ -1113,6 +1211,12 @@ def test_previous_unused_tail_and_executed_front_are_different_controls():
     assert results["previous_tail", "camera"]["median_split_cos"] == pytest.approx(-1)
     assert results["previous_tail", "camera"]["reduction_pct"] == pytest.approx(-800)
     assert results["perturbed_forecast", "camera"]["reduction_pct"] is None
+    y[:, 0, 5:] = 3
+    x[:, 0, :5] = 1
+    probes = {key: b for key, _, b in at_switch(x, y)}
+    np.testing.assert_array_equal(probes["previous_clean"], -3)
+    np.testing.assert_array_equal(probes["previous_perturbed"], 2)
+    np.testing.assert_array_equal(probes["previous_clean"] - probes["previous_perturbed"], probes["previous_tail"])
 
 
 def test_probe_checks_both_sides_of_current_decision_and_previous_executed_action():

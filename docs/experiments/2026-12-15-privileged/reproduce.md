@@ -166,7 +166,7 @@ evaluate_frozen 0 fm30 --views text both --workers 8 --graph --query-rgb --split
 evaluate_frozen 1 fm20 --views text both --workers 8 --graph --query-rgb --split reserve
 python -m ecsd.eval.privileged.collect --root "$R" --docs "$J" --out "$R/e1.csv" --cameras "$R/cameras.csv" \
     --arms fm10_p sd10_p fm20_p sd20_p fm30_p sd30_p fm10_c sd10_c fm20_c sd20_c fm30_c sd30_c \
-    released_p released_c fm30_text fm30_both fm30_early fm30_late fm20_text fm20_both
+    released_p released_c fm30_text fm30_both fm30_late fm20_text fm20_both
 python -m ecsd.eval.privileged.collect --root "$R" --docs "$J" --out "$R/e1_second.csv" \
     --arms "${core[@]}" fm10_p fm10_c sd10_p sd10_c --seed 20261216
 python -m ecsd.eval.privileged.collect --root "$R" --docs "$J" --out "$R/e1_reserve.csv" \
@@ -358,6 +358,38 @@ python -m ecsd.eval.privileged.pixels --root "$R" --docs "$J" --uid libero_goal-
     --branch 20 --repeats 8 --out "$R/pixel_replay.csv"
 ```
 
+### Timing controls and wrist pixels
+
+The four-arm timing comparison uses a separate table. The primary E1 table retains the original all-clean results and does not use the early arm. First try the timing collection below without the optional `--timing-replay` argument. If all switches pass, no extra rollouts are needed. On this server five early switches failed. Use their **original** controls for the physical replay check. The run order for each ID is full, query only, query only, full. The difference columns in [early_pixels.csv](early_pixels.csv) compare RGB against that ID's first run at the same query. The two match flags refer to the original all-clean and early images.
+
+```bash
+ids=(libero_spatial-0884 libero_goal-1788 libero_spatial-1698 libero_spatial-1627 libero_goal-1018)
+python -m ecsd.eval.privileged.pixels --root "$R" --docs "$J" --uid "${ids[@]}" \
+    --early --repeats 4 --out "$R/early_pixels.csv"
+export W="$R/technical/early_all"
+mkdir -p "$W/docs"
+ln -s "$R/catalog.json" "$R/calibration" "$R/load.lock" "$W/"
+ln -s "$J/weights.json" "$W/docs/"
+awk -F, 'NR==1 || $5 ~ /^(libero_spatial-0884|libero_goal-1788|libero_spatial-1698|libero_spatial-1627|libero_goal-1018)$/' \
+    "$J/manifest.csv" >"$W/docs/manifest.csv"
+python -m ecsd.eval.privileged.run --root "$W" --docs "$W/docs" --gpu 0 --model fm30 \
+    --views early c --workers 1 --graph
+# The remaining mismatch on this server required a second pair.
+W2="$R/technical/early_allB"
+mkdir -p "$W2/docs"
+ln -s "$R/catalog.json" "$R/calibration" "$R/load.lock" "$W2/"
+ln -s "$J/weights.json" "$W2/docs/"
+awk -F, 'NR==1 || $5=="libero_goal-1788"' "$J/manifest.csv" >"$W2/docs/manifest.csv"
+python -m ecsd.eval.privileged.run --root "$W2" --docs "$W2/docs" --gpu 0 --model fm30 \
+    --views early c --workers 1 --graph
+python -m ecsd.eval.privileged.collect --root "$R" --docs "$J" --out "$R/timing.csv" \
+    --arms fm30_p fm30_c fm30_early fm30_late --timing-replay "$W" "$W2"
+python -m ecsd.eval.privileged.stats --docs "$R" --label timing "$R/timing.csv"
+python -m ecsd.eval.privileged.factors --docs "$R" --label timing "$R/timing.csv"
+```
+
+The affected IDs can vary on another machine. Repeat both arms only for the IDs with a verified wrist difference and no prior state or action discrepancy. See [the selection order](protocol.md#contact-timing-replay-audit) and [the records for all attempts](switch_replay.csv). The collector has no fallback for an unmatched switch. Its replay flag is restricted to the four-arm timing comparison. The E2 source episodes and branch selection always use the original FM30 perturbed runs.
+
 ### Descriptive subgroups
 
 Use raw, equal-weight counts within each subgroup. The separate primary/expanded success tables keep the original population weights. In the angle contrasts, for every base task represented on both sides of 45° compare the mean clean gain above and below the cutoff. Average these differences with equal task weights. Also restrict to orbits, excluding the distance-only and in-place rotations. Small groups can have degenerate empirical bootstrap distributions. These comparisons are exploratory. The task resampling interval for a complete inventory describes sensitivity to the task mix. It cannot describe randomness in unobserved policy draws.
@@ -460,6 +492,8 @@ Use two matrices X and Y of paired six-channel movements, one row per probe draw
 
 Estimate the squared distance of the mean vectors without counting covariance induced by using the same draw. For example, xy averages the inner product of Xᵢ and Yⱼ over all ordered pairs i ≠ j, divided by the number of coordinates. Define xx and yy analogously. The ratio of summed (2xy − yy) to summed xx measures the reduction in squared error from copying Y instead of zero. Negative values are possible. This is a geometric comparison to the measured response, never an accuracy or a task benefit. The projection is the ratio of summed xy to summed xx. Use raw medians of per-state cosines and task resampling of pooled ratios. Exclude zero norms from cosines and non-positive pooled denominators from intervals, without clipping moment estimates. For the split cosine, compare X averaged over the first half of draws and Y over the second, then reverse and average the two scores. This limits sampling correlation even on a shared key.
 
+For the adjacent forecasts, the `previous_clean` and `previous_perturbed` rows subtract the present perturbed movement from the corresponding absolute forecast. The `same` and `previous_same` checks estimate the current and prior movement change separately using disjoint draws. The [derivation](response.md#错在强度还是方向) separates a projection on all stacked states from the projections built separately by state or by individual command time. The former uses all cross-draw moments. The latter use the unit vector along the mean of four forecasts, or the zero vector if the mean vanishes. For every remaining pair of distinct target draws, multiply their projections. Sum over any time groups and divide by 30, the number of original coordinates per block. Average over ordered pairs and splits, then divide the pooled projected energy by the corresponding pooled xx. The reported fraction outside the span is one minus that ratio. A result is a comparison to the measured response. No coefficients are applied to the policy.
+
 The movement transfer arm uses a separate process loading the pinned FM30 and FM20 policies on one GPU. Each decision evaluates U, A and B in that order, as defined in the protocol. The job log counts three model queries and both loads. Collector checks include the initial predictions in normalized and controller coordinates, every recomposed command, and counts of executed time steps with any absolute movement coordinate over one. `outside_original` uses U at the same reached states. The physical commands are composed in the controller's units with no extra clipping.
 
 The transfer pilot saved three of four outcomes before the process exited with status 143. The cause is unknown. The interrupted log and separate `.exit` status are retained. All three saved command sequences matched their controls. The full run resumes missing units, including the unfinished absolute substitution at `libero_goal-0756` decision 20. As with the interrupted SD20 job, these three completed units contribute a lower bound on queries and no wall time.
@@ -491,7 +525,7 @@ The original, bare and alternative prompts are identical between the two checkpo
 The job records require the full instrumented logs, including the final `served` and `complete` lines. The following command is for the original run directory, whose job and check logs carry these names. A reproduction can log the same stages separately and supply its own completed labels.
 
 ```bash
-python -m ecsd.eval.privileged.cost --root "$R" --docs "$J" --probes --verified e1 e2 e1_second e1_reserve e2_reserve geometry geometry_reserve language_outcomes language_reserve language_rest layout_outcomes edge
+python -m ecsd.eval.privileged.cost --root "$R" --docs "$J" --probes --verified e1 timing e2 e1_second e1_reserve e2_reserve geometry geometry_reserve language_outcomes language_reserve language_rest layout_outcomes edge
 ```
 
 `cost.csv` counts simulated episode invocations and logical policy queries, including pilot jobs and the retained rerenders. A continuation's replay steps count toward simulator work without new queries. Two-way channel interventions cost two queries per new decision, and transfer costs three. Counts in `checks.json` refer to the validated blocks, which can share rollouts and include identically worded inputs reused after label-blind retrieval. Do not add those counts to the job counts.
@@ -531,3 +565,5 @@ The `*_ranks.csv` comparison reuses the very same controls with measurements for
 The `*_support.csv` files for E2 carry the pre-intervention distances from the original perturbed histories. The `*_recovery.csv` summaries use only fresh action draws with no conditioning on the outcomes of those draws. `above` is strictly above the recorded reference's absolute 95th percentile, `within` includes equality, and a missing percentile would be a separate group. Early and late branch rows are subsets of `both`. Keep the original outcome stratum and the actual task counts in view. A row with only one contributing task has no interval.
 
 The independent prompt run with both text models took 632.29 s including loading and file checks on a shared GPU. [The replay record](prefix_replay.json) lists any output changes and their string hashes. For each change, the [replay table](language_replay.csv) uses only measured commands with the same output hash at that ID. Both affected strings matched the corresponding unguarded two-way choices. The follow-up rows pool the two disjoint blocks beyond the initial 320. The original routing table remains available for comparison.
+
+One pair of workers interleaved their console writes in the original `EFreserve.log`. The 231-step `libero_goal-1653` (p) and 220-step `libero_spatial-1668` (c) records still contain their full model, view, ID, branch and step spans. Both saved results confirm the step counts. The original log is preserved. Where this occurs the accounting check requires every span to be complete and unique, with the exact number of queries served. Here all 948 independently collected rollouts agree with the 31,643 replans and 156,474 physical steps. Subsequent workers write an entire status record in one operation.

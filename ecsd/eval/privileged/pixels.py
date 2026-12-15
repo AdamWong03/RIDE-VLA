@@ -1,4 +1,4 @@
-"""Re-render a fixed prefix and one shared chunk to isolate an occasional wrist RGB mismatch."""
+"""Re-render a fixed control through an E2 chunk or the first E1 wrist discrepancy."""
 
 import argparse
 import json
@@ -13,12 +13,30 @@ from ecsd.eval.privileged.rollout import finger_ids, issue, raw_file
 from ecsd.eval.privileged.run import directory
 
 
+def wrist_difference(control, switched):
+    """Locate a wrist change that precedes any change to the control trajectory."""
+    n = min(len(control["step"]), len(switched["step"]))
+    ids = np.flatnonzero(control["wrist"][:n] != switched["wrist"][:n])
+    if not len(ids):
+        raise ValueError("No wrist difference")
+    end = int(ids[0])
+    for key in ("physics", "controller", "time", "camera_time", "rng", "raw_clean", "actions"):
+        stop = end + int(key != "actions")
+        if not np.array_equal(control[key][:stop], switched[key][:stop]):
+            raise ValueError(f"Unmatched wrist comparison: {key}")
+    return end
+
+
 def audit(root, plus, row, branch, repeats):
     meta = json.loads((root / "catalog.json").read_text())
-    with np.load(raw_file(directory(root, "e1", "primary", SEED, "fm30", "p"), row, None)) as f:
+    early = branch is None
+    view = "c" if early else "p"
+    with np.load(raw_file(directory(root, "e1", "primary", SEED, "fm30", view), row, None)) as f:
         ref = dict(f)
-    with np.load(raw_file(directory(root, "e2", "primary", SEED, "fm30", "redraw_one"), row, branch)) as f:
+    study, other = ("e1", "early") if early else ("e2", "redraw_one")
+    with np.load(raw_file(directory(root, study, "primary", SEED, "fm30", other), row, branch)) as f:
         later = dict(f)
+    end = wrist_difference(ref, later) if early else branch + 1
     snapshots = {}
     rows = []
     for run in range(repeats):
@@ -26,9 +44,9 @@ def audit(root, plus, row, branch, repeats):
         with episode(root, plus, row, meta, SEED, query_rgb=fast) as pair:
             actor = pair.actor
             fingers = finger_ids(actor.env)
-            for j in range(branch + 2):
+            for j in range(end + 1):
                 p, c, info = pair.views()
-                data, k = (ref, j) if j <= branch else (later, 1)
+                data, k = (ref, j) if early or j < end else (later, 1)
                 changed = {name for name, value in info.items() if not np.array_equal(value, data[name][k])}
                 if not changed <= {"wrist", "clean", "perturbed", "raw_clean"}:
                     raise ValueError((j, changed))
@@ -41,9 +59,13 @@ def audit(root, plus, row, branch, repeats):
                     "run": run,
                     "query_rgb": int(fast),
                     "j": j,
+                    **({"first": int(j == end)} if early else {}),
                     "differences": " ".join(sorted(changed)),
                     "wrist": info["wrist"],
                 }
+                if early:
+                    item["is_c"] = int(info["wrist"] == ref["wrist"][j])
+                    item["is_early"] = int(info["wrist"] == later["wrist"][j])
                 for label, x, y in zip(
                     ("raw_wrist", "wrist_rgb", "front_p", "front_c"), current, snapshots[j], strict=True
                 ):
@@ -51,8 +73,9 @@ def audit(root, plus, row, branch, repeats):
                     item[label + "_changed_channels"] = int(np.count_nonzero(dif))
                     item[label + "_max"] = int(dif.max())
                 rows.append(item)
-                if j <= branch:
-                    issue(actor, ref["actions"][j] if j < branch else later["actions"][0], fingers, [], [])
+                if j < end:
+                    block = later["actions"][0] if j == branch else ref["actions"][j]
+                    issue(actor, block, fingers, [], [])
             print("checked", run, fast, sum(bool(r["differences"]) for r in rows), flush=True)
     return rows
 
@@ -62,13 +85,16 @@ def main():
     parser.add_argument("--root", required=True, type=Path)
     parser.add_argument("--docs", required=True, type=Path)
     parser.add_argument("--plus", type=Path, default=os.environ.get("PLUS"))
-    parser.add_argument("--uid", required=True)
-    parser.add_argument("--branch", type=int, required=True)
+    parser.add_argument("--uid", nargs="+", required=True)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--branch", type=int)
+    mode.add_argument("--early", action="store_true", help="Use the original E1 clean/early controls")
     parser.add_argument("--repeats", type=int, default=8)
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
-    row = next(x for x in read(args.docs / "manifest.csv") if x["uid"] == args.uid)
-    write_csv(args.out, audit(args.root, args.plus, row, args.branch, args.repeats))
+    rows = {x["uid"]: x for x in read(args.docs / "manifest.csv") if x["split"] == "primary"}
+    results = [r for uid in args.uid for r in audit(args.root, args.plus, rows[uid], args.branch, args.repeats)]
+    write_csv(args.out, results)
 
 
 if __name__ == "__main__":

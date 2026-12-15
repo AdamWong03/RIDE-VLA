@@ -68,6 +68,7 @@ def rebuild(d, core):
 
     reselect(d, "primary")
     table("e1")
+    table("timing")
     table("e2", study="e2")
     run("utility")
     run("recovery", *([] if core else ["--reserve"]))
@@ -110,7 +111,7 @@ def main():
     p.add_argument("--docs", type=Path, default=Path("docs/experiments/2026-12-15-privileged"))
     p.add_argument("--core", action="store_true", help="Only the primary E1 and E2 tables")
     args = p.parse_args()
-    names = "manifest e1 e2 e2_signals e2_support primary_fm30_p_landmarks"
+    names = "manifest e1 timing e2 e2_signals e2_support primary_fm30_p_landmarks"
     if not args.core:
         names += " e1_second e1_reserve e2_reserve geometry geometry_reserve touch_primary touch_reserve"
         names += " e2_reserve_support reserve_fm30_p_landmarks"
