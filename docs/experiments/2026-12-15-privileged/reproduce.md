@@ -186,19 +186,24 @@ python -m ecsd.eval.privileged.factors --docs "$R" --label expanded "$R/e1.csv" 
 python -m ecsd.eval.privileged.factors --docs "$R" --label e1_reserve "$R/e1_reserve.csv"
 ```
 
-For the original server's E1 reserve run add `--start-replay "$R/technical/SD30start"` to its collection command. One SD30 start had a different wrist hash from FM30 and FM20. The original files were kept untouched. The following reproduces the two SD30 views with a separate output root and the same seed. The collector keeps the first exact start per view and records all versions. The check allows changes in wrist pixels and the associated policy images only. It rejects a new front camera frame, altered physics, controller, clock or random stream. The original outcome has no role in selection. Omit the flag for a new run with all starts already identical.
+For the original server's E1 reserve run add `--start-replay "$R/technical/SD30start" "$R/technical/FM30textstart"` to its collection command. Two starts had a different wrist hash from the FM30 native control. The original files were kept untouched. Repeat the affected conditions in separate output roots with the same seed. The collector keeps the first exact start per view and records all versions. The check allows changes in wrist pixels and the associated policy images only. It rejects a new front camera frame, altered physics, controller, clock or random stream. The original outcome has no role in selection. Omit the flag for a new run with all starts already identical.
 
 ```bash
-W="$R/technical/SD30start"
-mkdir -p "$W/docs"
-for item in calibration catalog.json load.lock
-do
-    ln -s "$(realpath "$R/$item")" "$W/$item"
-done
-cp "$J/weights.json" "$W/docs/"
-awk -F, 'NR == 1 || $5 == "libero_goal-0817"' "$J/manifest.csv" > "$W/docs/manifest.csv"
-python -m ecsd.eval.privileged.run --root "$W" --docs "$W/docs" --gpu 1 --model sd30 \
-    --split reserve --seed 20261215 --views p c --workers 1 --graph
+replay_reserve_start() {
+    local W="$R/technical/$1" gpu="$2" model="$3" uid="$4"
+    shift 4
+    mkdir -p "$W/docs"
+    for item in calibration catalog.json load.lock
+    do
+        ln -s "$(realpath "$R/$item")" "$W/$item"
+    done
+    cp "$J/weights.json" "$W/docs/"
+    awk -F, -v uid="$uid" 'NR == 1 || $5 == uid' "$J/manifest.csv" > "$W/docs/manifest.csv"
+    python -m ecsd.eval.privileged.run --root "$W" --docs "$W/docs" --gpu "$gpu" --model "$model" \
+        --split reserve --seed 20261215 --views "$@" --workers 1 --graph
+}
+replay_reserve_start SD30start 1 sd30 libero_goal-0817 p c
+replay_reserve_start FM30textstart 0 fm30 libero_goal-0817 text
 ```
 
 The goal intervention has its own manifest. The nominal simulator is created from each scene's BDDL, using that task's unmodified recorded state. The original task predicate is evaluated as usual and checked against the all-item monitor on every step.
