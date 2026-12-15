@@ -53,8 +53,8 @@ from ecsd.eval.privileged.prefix import audit as audit_prefix
 from ecsd.eval.privileged.prefix import replay as replay_text
 from ecsd.eval.privileged.profiles import landmarks, metric
 from ecsd.eval.privileged.progression import points, scores, wire_images
+from ecsd.eval.privileged.recovery import failure_bands, paired_ranks, recovery
 from ecsd.eval.privileged.recovery import join as join_support
-from ecsd.eval.privileged.recovery import paired_ranks, recovery
 from ecsd.eval.privileged.retrieval import decide, digest, effective, jaccard, rank, routed
 from ecsd.eval.privileged.rollout import (
     ReplayPixelsError,
@@ -583,6 +583,35 @@ def test_geometry_ranks_keep_identical_pairs_and_separate_command_from_reference
     assert all(row["win"] == 1 and row["lo"] is None for row in recovery(joined))
     with pytest.raises(ValueError, match="Unmatched"):
         list(join_support(cases, state[::-1]))
+
+
+def test_failure_band_comparison_uses_shared_tasks_tracks_and_remaining_time():
+    def row(task, band, outcome, j=10, track="camera", steps=200):
+        return {
+            "suite": "s", "task": task, "branch": j, "track": track, "fm30_p_steps": steps,
+            "original_success": "0", "band": band, "fm30_redraw": "0", "fm30_redraw_c": outcome,
+            "fm30_redraw_motion": outcome, "fm30_redraw_delta": outcome, "fm30_redraw_absolute": outcome,
+        }
+
+    # In A the first clock has two within-band wins and no above-band win.
+    # At the other clock there is no effect. Task B has no effect at either distance.
+    rows = [row("a", "within", 1), row("a", "within", 1), row("a", "above", 0),
+            row("a", "within", 0, 20), row("a", "above", 0, 20),
+            row("b", "within", 0), row("b", "above", 0)]
+    rows += [row("c", "within", 1), row("c", "above", 0, track="sensor"),
+             row("d", "within", 1), row("d", "above", 0, steps=300),
+             row("e", "within", 1), dict(row("e", "above", 0), original_success="1"),
+             row("a", "unmeasured", 1)]
+    out = {r["match"]: r for r in failure_bands(rows) if r["intervention"] == "fm30_redraw_motion"}
+    assert out["all"]["tasks"] == 5
+    assert out["task"]["tasks"] == 4
+    m = out["task_track_time"]
+    assert (m["tasks"], m["cells"], m["within_n"], m["above_n"]) == (2, 3, 4, 3)
+    assert m["within_minus_above_pp"] == 25
+    assert (m["lo"], m["hi"], m["valid_draws"]) == (0, 50, 20000)
+    one = list(failure_bands(rows[:3]))
+    assert all(r["lo"] is None and r["hi"] is None for r in one)
+    assert not list(failure_bands(rows[:2]))
 
 
 def test_selection_never_reuses_controls_or_crosses_track():

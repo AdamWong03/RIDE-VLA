@@ -1,0 +1,13 @@
+match,tasks,cells,within_n,above_n,baseline,intervention,within_pp,above_pp,within_minus_above_pp,lo,hi,valid_draws
+all,17,1,42,58,fm30_redraw,fm30_redraw_c,16.666667,5.172414,11.494253,-6.309546,35.0,20000
+all,17,1,42,58,fm30_redraw,fm30_redraw_motion,19.047619,6.896552,12.151067,-3.636612,35.238513,20000
+all,17,1,42,58,fm30_redraw,fm30_redraw_delta,23.809524,5.172414,18.63711,3.995401,41.538203,20000
+all,17,1,42,58,fm30_redraw,fm30_redraw_absolute,26.190476,6.896552,19.293924,0.268781,31.274042,20000
+task,10,10,38,24,fm30_redraw,fm30_redraw_c,20.277778,25.0,-4.722222,-38.333333,30.833333,20000
+task,10,10,38,24,fm30_redraw,fm30_redraw_motion,23.611111,25.0,-1.388889,-35.0,32.777778,20000
+task,10,10,38,24,fm30_redraw,fm30_redraw_delta,28.333333,15.0,13.333333,-8.333333,38.333333,20000
+task,10,10,38,24,fm30_redraw,fm30_redraw_absolute,20.833333,15.833333,5.0,-18.333333,28.333333,20000
+task_track_time,6,9,16,12,fm30_redraw,fm30_redraw_c,22.916667,25.0,-2.083333,-47.916667,37.5,20000
+task_track_time,6,9,16,12,fm30_redraw,fm30_redraw_motion,22.916667,25.0,-2.083333,-47.916667,37.5,20000
+task_track_time,6,9,16,12,fm30_redraw,fm30_redraw_delta,20.833333,25.0,-4.166667,-45.833333,29.166667,20000
+task_track_time,6,9,16,12,fm30_redraw,fm30_redraw_absolute,27.083333,25.0,2.083333,-43.75,43.75,20000

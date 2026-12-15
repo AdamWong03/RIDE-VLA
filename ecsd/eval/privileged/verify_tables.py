@@ -74,7 +74,7 @@ def rebuild(d, core):
     run("e3", "--split", "reserve", "--outcomes", d / "e2_reserve.csv")
     run("coupling")
     run("utility")
-    run("recovery", *([] if core else ["--reserve"]))
+    run("recovery", "--reserve")
     table("geometry_primary", "geometry", study="geometry")
     run("groups", "--study", "e1", "--out", d / "e1_groups.csv", d / "e1.csv", d / "e1_reserve.csv")
     if core:
@@ -114,9 +114,9 @@ def main():
     names = "manifest e1 timing e2 e2_signals e2_support primary_fm30_p_landmarks coupling"
     names += " e2_events e2_field_steps e3_commands e3_distances channel_replay"
     names += " e1_reserve e2_reserve e3_reserve_commands e3_reserve_distances geometry census"
+    names += " e2_reserve_support reserve_fm30_p_landmarks"
     if not args.core:
         names += " e1_second geometry_reserve touch_primary touch_reserve"
-        names += " e2_reserve_support reserve_fm30_p_landmarks"
         names += " language retrieval choices reach vacancy"
         for f in ("language_outcomes", "language_reserve", "language_rest"):
             names += " " + f + " " + f + "_stages"

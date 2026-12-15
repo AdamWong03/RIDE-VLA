@@ -1,0 +1,13 @@
+match,tasks,cells,within_n,above_n,baseline,intervention,within_pp,above_pp,within_minus_above_pp,lo,hi,valid_draws
+all,12,1,11,23,fm30_redraw,fm30_redraw_c,18.181818,13.043478,5.13834,-44.735674,55.952381,19993
+all,12,1,11,23,fm30_redraw,fm30_redraw_motion,18.181818,17.391304,0.790514,-50.0,51.555556,19993
+all,12,1,11,23,fm30_redraw,fm30_redraw_delta,9.090909,8.695652,0.395257,-40.0,30.782051,19993
+all,12,1,11,23,fm30_redraw,fm30_redraw_absolute,18.181818,8.695652,9.486166,-38.888889,55.833333,19993
+task,4,4,5,7,fm30_redraw,fm30_redraw_c,25.0,41.666667,-16.666667,-83.333333,58.333333,20000
+task,4,4,5,7,fm30_redraw,fm30_redraw_motion,25.0,41.666667,-16.666667,-83.333333,58.333333,20000
+task,4,4,5,7,fm30_redraw,fm30_redraw_delta,12.5,16.666667,-4.166667,-50.0,37.5,20000
+task,4,4,5,7,fm30_redraw,fm30_redraw_absolute,25.0,8.333333,16.666667,-25.0,75.0,20000
+task_track_time,1,2,2,2,fm30_redraw,fm30_redraw_c,100.0,0.0,100.0,,,20000
+task_track_time,1,2,2,2,fm30_redraw,fm30_redraw_motion,100.0,0.0,100.0,,,20000
+task_track_time,1,2,2,2,fm30_redraw,fm30_redraw_delta,50.0,0.0,50.0,,,20000
+task_track_time,1,2,2,2,fm30_redraw,fm30_redraw_absolute,100.0,0.0,100.0,,,20000
