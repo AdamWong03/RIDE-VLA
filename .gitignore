@@ -2,13 +2,16 @@ __pycache__/
 *.py[cod]
 .pytest_cache/
 .ruff_cache/
+.venv
 .venv/
 .venv*/
 /runs/
 .env
-uv.lock
 
 # Local task artefacts from the harness (/bg_run output).
 .pi/
 # mujoco writes this on a crash in the working directory
 MUJOCO_LOG.TXT
+
+# machine-specific paths for the Python launcher
+configs/machine.local.yaml

@@ -11,5 +11,7 @@ from __future__ import annotations
 
 import torch
 
+import ecsd  # noqa: F401  (installs OpenPI Transformers replacements)
+
 DEVICES = ["cpu"] + (["cuda"] if torch.cuda.is_available() else [])
 

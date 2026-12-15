@@ -33,21 +33,14 @@ if [ -n "${GITHUB_MIRROR:-}" ]; then
     echo "git: github.com -> ${GITHUB_MIRROR}"
 fi
 
-# 3. the project's only venv. --frozen on purpose: the lock belongs to the pinned checkout,
-#    and re-locking would rewrite it for this machine's mirror. Everything ECSD imports
-#    (torch, jax, transformers, numpy, pillow, h5py, mujoco, pytest, ruff) comes from here;
-#    there is no second environment and `uv sync` at the repo root would create one.
-(cd "$OPENPI_DIR" && uv sync --frozen)
-
-# OpenPI requires these patched Transformers modules (its README PyTorch setup).
-"$OPENPI_DIR/.venv/bin/python" - "$OPENPI_DIR" <<'PYTHON'
-import pathlib
-import shutil
-import sys
-import transformers
-source = pathlib.Path(sys.argv[1]) / "src/openpi/models_pytorch/transformers_replace"
-shutil.copytree(source, pathlib.Path(transformers.__file__).parent, dirs_exist_ok=True)
-PYTHON
+# 3. the project's single root environment from pyproject.toml (pins OpenPI through its path
+#    dependency). OpenPI's Transformers replacements are loaded from the submodule by the
+#    ecsd.transformers_patch import hook; nothing is copied into site-packages.
+EXTRA_ARGS=()
+if [ "${WITH_LIBERO:-0}" = "1" ]; then
+    EXTRA_ARGS=(--extra data --extra eval)
+fi
+uv sync "${EXTRA_ARGS[@]+"${EXTRA_ARGS[@]}"}"
 
 # 4. a base checkpoint in openpi's PyTorch format
 : "${BASE_CKPT:?set BASE_CKPT (output dir) in .env}"
@@ -55,7 +48,7 @@ if [ -f "$BASE_CKPT/model.safetensors" ]; then
     echo "checkpoint: $BASE_CKPT"
 else
     : "${PI05_SRC:?set PI05_SRC to a pi0.5 export (model.safetensors) in .env}"
-    "$OPENPI_DIR/.venv/bin/python" "$ROOT/tools/convert_base_ckpt.py" --src "$PI05_SRC" --out "$BASE_CKPT"
+    "$ROOT/.venv/bin/python" "$ROOT/tools/convert_base_ckpt.py" --src "$PI05_SRC" --out "$BASE_CKPT"
 fi
 
 # 5. the PaliGemma tokenizer, from a local copy when one is available. openpi fetches it from
@@ -67,16 +60,7 @@ if [ -n "${PALIGEMMA_TOKENIZER:-}" ]; then
     echo "tokenizer: $OPENPI_DATA_HOME/big_vision/paligemma_tokenizer.model"
 fi
 
-# 6. Evaluation loads the policy and simulator in the same process.
-# Keep the physics versions used by the benchmark; do not create an unused second venv.
-if [ "${WITH_LIBERO:-0}" = "1" ]; then
-    uv pip install --python "$OPENPI_DIR/.venv/bin/python" \
-        "numpy<2" "mujoco==2.3.7" "robosuite==1.4.0" "bddl==1.0.1" \
-        easydict future cloudpickle "hydra-core>=1.3" termcolor "numba<0.62" pynput psutil \
-        wand scikit-image "gym==0.25.2" einops "opencv-python-headless<4.12" matplotlib scipy
-fi
-
-# 7. the library directory `.env` points LD_LIBRARY_PATH at: LIBERO's `wand` needs libMagickWand, and
+# 6. the library directory `.env` points LD_LIBRARY_PATH at: LIBERO's `wand` needs libMagickWand, and
 #    putting a whole environment's lib/ there would shadow the C++ runtime torch was built against.
 if [ -n "${MAGICK_HOME:-}" ]; then
     if [ -n "${LD_LIBRARY_PATH:-}" ] && [ "${LD_LIBRARY_PATH#*:}" = "$LD_LIBRARY_PATH" ]; then
@@ -87,13 +71,15 @@ if [ -n "${MAGICK_HOME:-}" ]; then
     fi
 fi
 
-# 8. prove the stack imports before anything is scheduled
-"$OPENPI_DIR/.venv/bin/python" - <<'PY'
-import lerobot, openpi, torch
-print(f"lerobot {getattr(lerobot, '__version__', '?')}  torch {torch.__version__}  cuda {torch.cuda.is_available()}")
+# 7. prove the stack imports (ecsd installs the Transformers replacement hook first)
+"$ROOT/.venv/bin/python" - <<'PY'
+import ecsd  # noqa: F401
+import openpi  # noqa: F401
+import torch
+print(f"torch {torch.__version__}  cuda {torch.cuda.is_available()}")
 PY
 
-VENV="$OPENPI_DIR/.venv"
+VENV="$ROOT/.venv"
 echo
 echo "venv: $VENV"
 echo "next: PYTHONPATH=. $VENV/bin/python -m pytest tests -q"

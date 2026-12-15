@@ -1,7 +1,6 @@
 """Tests for FP32 master-weight AdamW, FP32 gradient clipping, and EMA checkpoint saving."""
 from __future__ import annotations
 
-import copy
 import json
 import os
 import socket
@@ -15,14 +14,9 @@ import torch.multiprocessing as mp
 from openpi.shared import normalize as _normalize
 from torch import nn
 
-from ecsd.train import (
-    ASSET_ID,
-    EmaTeacher,
-    MasterWeightAdamW,
-    _partition_parameters,
-    clip_grad_norm_fp32,
-    save_ema,
-)
+from ecsd.checkpoint import ASSET_ID, save_ema
+from ecsd.ema import ModelEMA
+from ecsd.optim import MasterWeightAdamW, _partition_parameters, clip_grad_norm_fp32
 
 
 def _free_port() -> int:
@@ -164,19 +158,18 @@ def test_clip_grad_norm_fp32_clips_bf16_gradients():
 def test_save_ema_writes_evaluable_checkpoint_with_ema_weights(tmp_path):
     torch.manual_seed(1)
     student = nn.Sequential(nn.Linear(4, 3), nn.Linear(3, 2)).to(torch.bfloat16)
-    teacher = copy.deepcopy(student)
-    ema = EmaTeacher(teacher)
+    ema = ModelEMA(student)
     with torch.no_grad():
         for p in student.parameters():
             p.add_(2.0)
-    ema.update(student, decay=0.9)
+    ema.update(0.9)
 
     norm_stats = {
         "state": _normalize.NormStats(mean=np.zeros(8), std=np.ones(8), q01=-np.ones(8), q99=np.ones(8)),
         "actions": _normalize.NormStats(mean=np.zeros(7), std=np.ones(7), q01=-np.ones(7), q99=np.ones(7)),
     }
-    meta = {"objective": "aefd", "step": 100, "input_contract": {"discrete_state": False, "action_horizon": 10}}
-    ckpt = save_ema(ema, tmp_path, "final_ema", norm_stats, meta)
+    meta = {"objective": "sd", "step": 100, "input_contract": {"discrete_state": False, "action_horizon": 10}}
+    ckpt = save_ema(ema, student, tmp_path, "final_ema", norm_stats, meta)
 
     assert (ckpt / "model.safetensors").is_file()
     assert (ckpt / "assets" / ASSET_ID / "norm_stats.json").is_file()

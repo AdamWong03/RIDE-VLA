@@ -1,24 +1,57 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
 [project]
 name = "ecsd"
 version = "0.1.0"
-description = "Action-expert functional distillation for pi0.5 with same-state observation pairs"
+description = "Direct-from-Base, perturbed-only cross-view self-distillation for pi0.5"
 readme = "README.md"
-requires-python = ">=3.11"
-# There is exactly one environment: third_party/openpi/.venv, created by scripts/setup.sh from
-# the pinned submodule's own lock (torch==2.7.1, jax, transformers==4.53.2, numpy<2, h5py,
-# mujoco 2.3.7, pytest, ruff). This file is not a second environment -- it records what the
-# code imports (numpy, pillow) and which optional paths need h5py or mujoco, so a reader can
-# see the surface without reading the tree. Do not `uv sync` at the root: that would create a
-# second venv whose torch would disagree with the one the model code was measured on.
-dependencies = ["numpy>=1.26", "pillow>=11"]
+requires-python = ">=3.11,<3.12"
+dependencies = [
+    "openpi",
+    "click>=8.2",
+    "pyyaml>=6",
+]
 
 [project.optional-dependencies]
-index = ["h5py>=3.12"]
+data = ["h5py>=3.12", "pyarrow>=17"]
 render = ["mujoco==2.3.7", "robosuite==1.4.0"]
+eval = [
+    "numpy<2",
+    "mujoco==2.3.7",
+    "robosuite==1.4.0",
+    "bddl==1.0.1",
+    "easydict",
+    "future",
+    "cloudpickle",
+    "hydra-core>=1.3",
+    "termcolor",
+    "numba<0.62",
+    "pynput",
+    "psutil",
+    "wand",
+    "scikit-image",
+    "gym==0.25.2",
+    "einops",
+    "opencv-python-headless<4.12",
+    "matplotlib",
+    "scipy",
+]
 
 [dependency-groups]
-# satisfied by the openpi venv as shipped (pytest 8.3.5, ruff present)
 dev = ["pytest>=8.3", "ruff>=0.11.12"]
+
+[tool.uv]
+override-dependencies = ["ml-dtypes==0.4.1", "tensorstore==0.1.74"]
+
+[tool.uv.sources]
+openpi = { path = "third_party/openpi", editable = true }
+openpi-client = { path = "third_party/openpi/packages/openpi-client", editable = true }
+lerobot = { git = "https://github.com/huggingface/lerobot", rev = "0cf864870cf29f4738d3ade893e6fd13fbd7cdb5" }
+
+[tool.hatch.build.targets.wheel]
+packages = ["ecsd"]
 
 [tool.ruff]
 line-length = 120
@@ -38,6 +71,5 @@ select = ["E", "F", "W", "I", "N", "UP", "B", "SIM", "C4", "RUF", "PIE", "RET", 
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["."]
-# Tests run serially; the GPU checks share cached small models.
+pythonpath = [".", "third_party/openpi/src"]
 addopts = "--durations=10"

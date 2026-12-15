@@ -1,4 +1,4 @@
-"""The pi0.5 model AEFD trains, plus the two calls the objective needs from it.
+"""The pi0.5 model shared by training and evaluation, plus its input contract.
 
 ``PI0Pytorch`` built from openpi's ``pi05_libero`` config with a PyTorch checkpoint loaded by
 assignment (the dtype trick that makes 3.6b parameters fit is kept verbatim from the previous
@@ -176,6 +176,35 @@ def build_model(config: pi0_config.Pi0Config, weights: str | Path, device, *, at
     return model
 
 
+def freeze_unused_parameters(model) -> list[str]:
+    """Freeze parameters the action-expert flow pass never reaches.
+
+    The action head reads only the expert suffix, so the last VLM layer's attention output
+    projection and MLP, its post-attention norm, the VLM final norm and the expert ``lm_head``
+    never receive a gradient.  Freezing them is mathematically identical (their gradient was
+    already absent) and lets DDP disable its per-step unused-parameter graph search.
+    """
+    prefix = "paligemma_with_expert.paligemma.model.language_model"
+    layers = set()
+    for name, _ in model.named_parameters():
+        if name.startswith(prefix + ".layers."):
+            index = name[len(prefix) + len(".layers."):].split(".", 1)[0]
+            if index.isdigit():
+                layers.add(int(index))
+    if not layers:
+        raise RuntimeError("could not locate the VLM layers to freeze unused parameters")
+    last = max(layers)
+    frozen = []
+    for name, parameter in model.named_parameters():
+        if (name in {f"{prefix}.norm.weight", "paligemma_with_expert.gemma_expert.lm_head.weight"}
+                or name.startswith((f"{prefix}.layers.{last}.self_attn.o_proj.",
+                                    f"{prefix}.layers.{last}.mlp.",
+                                    f"{prefix}.layers.{last}.post_attention_layernorm."))):
+            parameter.requires_grad_(False)
+            frozen.append(name)
+    return sorted(frozen)
+
+
 @functools.lru_cache(maxsize=4096)
 def _tokenize_cached(tokenizer: PaligemmaTokenizer, prompt: str) -> tuple[np.ndarray, np.ndarray]:
     """Cache canonical/paraphrased prompt tokenization when discrete state is off."""
@@ -298,6 +327,8 @@ class Inputs:
     #: pi0.5 carries proprioception as discrete tokens inside the prompt ("Task: ..., State: ...").
     #: Must match the checkpoint's input contract; pi0.5 has no other state input path.
     discrete_state: bool = True
+    #: training-only guard: raise rather than silently truncate a prompt at a short token limit
+    reject_truncation: bool = False
 
     def observation(self, batch: dict, *, image_key: str, device,
                     augment: Augmentation | None = None) -> _model.Observation:
@@ -355,6 +386,8 @@ class Inputs:
             pairs = [tokenizer.tokenize(prompt, state)
                      for prompt, state in zip(prompts, states, strict=True)]
             tokens, masks = zip(*pairs, strict=True)
+        if self.reject_truncation and any(bool(np.asarray(mask).all()) for mask in masks):
+            raise ValueError(f"prompt exceeds the {self.max_token_len}-token training limit")
         return (device_tensor(np.stack(tokens), device, torch.int64),
                 device_tensor(np.stack(masks), device, torch.bool))
 

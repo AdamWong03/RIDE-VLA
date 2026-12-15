@@ -1,4 +1,4 @@
-"""The pi0.5 computations AEFD needs and openpi does not expose.
+"""The pi0.5 computations training and evaluation need that openpi does not expose.
 
 * ``flow_pass``: v_theta(o, x_t, t) at a *given* flow state.
 * ``sample_with_path``: openpi's Euler sampler, also returning every x_t it visited.
@@ -37,6 +37,7 @@ def set_attention(model: PI0Pytorch, backend: str = "sdpa") -> None:
         raise ValueError(f"unknown attention backend {backend!r}")
     model.paligemma_with_expert.paligemma.language_model.config._attn_implementation = backend
     model.paligemma_with_expert.gemma_expert.model.config._attn_implementation = backend
+    model.paligemma_with_expert.paligemma.model.vision_tower.vision_model.config._attn_implementation = backend
 
 
 def backend(model: PI0Pytorch) -> str:
@@ -80,6 +81,28 @@ def preprocess(model: PI0Pytorch, observation, *, image_keys: Sequence[str] | No
             processed.tokenized_prompt, processed.tokenized_prompt_mask, processed.state)
 
 
+def attention_forward(module, query: torch.Tensor, key: torch.Tensor, value: torch.Tensor,
+                      attention_mask: torch.Tensor | None, scaling: float):
+    """Dispatch the joint attention through the configured kernel.
+
+    ``eager`` reproduces openpi's statement-for-statement attention; ``sdpa`` is the
+    mathematically equivalent fused kernel selected by ``set_attention``. The additive mask is cast
+    to the query dtype for the fused backend. Both keep the same scaling, mask and bf16 arithmetic.
+    """
+    implementation = getattr(module.config, "_attn_implementation", "eager")
+    if implementation == "eager":
+        return modeling_gemma.eager_attention_forward(module, query, key, value, attention_mask, scaling)
+    if implementation != "sdpa":
+        raise ValueError(f"unknown attention backend {implementation!r}")
+    key = modeling_gemma.repeat_kv(key, module.num_key_value_groups)
+    value = modeling_gemma.repeat_kv(value, module.num_key_value_groups)
+    if attention_mask is not None and attention_mask.dtype != query.dtype:
+        attention_mask = attention_mask.to(dtype=query.dtype)
+    output = torch.nn.functional.scaled_dot_product_attention(
+        query, key, value, attn_mask=attention_mask, dropout_p=0.0, is_causal=False, scale=scaling)
+    return output.transpose(1, 2).contiguous(), None
+
+
 def joint_layers(model: PI0Pytorch, prefix: torch.Tensor, prefix_pad: torch.Tensor, prefix_att: torch.Tensor,
                  suffix: torch.Tensor, suffix_pad: torch.Tensor, suffix_att: torch.Tensor,
                  adarms_cond: torch.Tensor) -> torch.Tensor:
@@ -98,6 +121,13 @@ def joint_layers(model: PI0Pytorch, prefix: torch.Tensor, prefix_pad: torch.Tens
     att_2d_masks_4d = model._prepare_attention_masks_4d(make_att_2d_masks(pad_masks, att_masks))
     position_ids = torch.cumsum(pad_masks, dim=1) - 1
     rotary = model.paligemma_with_expert.paligemma.model.language_model.rotary_emb
+    head_dim = towers[0].layers[0].self_attn.head_dim
+    query_dtype = towers[0].layers[0].self_attn.q_proj.weight.dtype
+    sink = torch.zeros(position_ids.shape[0], position_ids.shape[1], head_dim,
+                       device=prefix.device, dtype=query_dtype)
+    cos, sin = rotary(sink, position_ids)
+    if getattr(towers[0].config, "_attn_implementation", "eager") == "sdpa":
+        att_2d_masks_4d = att_2d_masks_4d.to(dtype=query_dtype)
     cond = [None, adarms_cond]
 
     def layer_pair(layer_index: int, hidden_pair, attention_mask, positions, cond_pair):
@@ -112,19 +142,22 @@ def joint_layers(model: PI0Pytorch, prefix: torch.Tensor, prefix_pad: torch.Tens
             values.append(layer.self_attn.v_proj(hidden).view(shape).transpose(1, 2))
         query, key, value = torch.cat(queries, dim=2), torch.cat(keys, dim=2), torch.cat(values, dim=2)
 
-        sink = torch.zeros(query.shape[0], query.shape[2], query.shape[-1], device=query.device, dtype=query.dtype)
-        cos, sin = rotary(sink, positions)
         query, key = modeling_gemma.apply_rotary_pos_emb(query, key, cos, sin, unsqueeze_dim=1)
 
         attention = towers[0].layers[layer_index].self_attn
-        out, _ = modeling_gemma.eager_attention_forward(attention, query, key, value, attention_mask,
-                                                        attention.scaling)
+        out, _ = attention_forward(attention, query, key, value, attention_mask, attention.scaling)
         out = out.reshape(query.shape[0], -1, query.shape[1] * attention.head_dim)
 
         outputs, start = [], 0
         for index, (tower, hidden) in enumerate(zip(towers, hidden_pair, strict=True)):
             layer = tower.layers[layer_index]
             end = start + hidden.shape[1]
+            if layer_index == last_layer and index == 0:
+                # The action head reads only the expert suffix; the last VLM layer's output
+                # projection, residual and MLP are discarded.
+                outputs.append(hidden)
+                start = end
+                continue
             weights = layer.self_attn.o_proj.weight
             attn_out = out if out.dtype == weights.dtype else out.to(weights.dtype)
             attn_out = layer.self_attn.o_proj(attn_out[:, start:end])
@@ -138,6 +171,7 @@ def joint_layers(model: PI0Pytorch, prefix: torch.Tensor, prefix_pad: torch.Tens
         return tuple(outputs)
 
     checkpointing = model.gradient_checkpointing_enabled and model.training and torch.is_grad_enabled()
+    last_layer = towers[0].config.num_hidden_layers - 1
     hidden_pair = (prefix, suffix)
     for layer_index in range(towers[0].config.num_hidden_layers):
         if checkpointing:
@@ -155,9 +189,10 @@ def flow_pass(model: PI0Pytorch, observation, x_t: torch.Tensor, time: torch.Ten
               image_keys: Sequence[str] | None = None, train: bool = False) -> torch.Tensor:
     """v_theta(observation, x_t, time), ``(B, H, A)`` float32: openpi's ``forward`` without the loss.
 
-    The arithmetic is openpi's, statement for statement -- same embeddings, same attention masks,
-    same position ids, same joint layers, same head -- because the frozen reference and the student
-    have to be the same decision function for the difference between their decodes to mean anything.
+    The arithmetic is openpi's -- same embeddings, same attention masks, same position ids, same
+    joint layers, same head -- with attention dispatched through the configured kernel (``eager`` is
+    bit-exact with openpi's training forward; ``sdpa`` is the same math with a fused bf16 kernel) and
+    the rotary tables computed once per forward instead of once per layer.
 
     ``preprocess`` is part of this call, which means the whole thing -- augmentation included -- is
     what ``torch.compile`` sees. The official phase therefore compiles a ``train=True`` variant

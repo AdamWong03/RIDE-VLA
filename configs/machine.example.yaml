@@ -1,0 +1,13 @@
+# Copy to configs/machine.local.yaml and point at the machine's checkpoints and caches.
+init: /path/to/pi05_base_jax2pt
+norm_stats: /path/to/libero/norm_stats.json
+data: /path/to/pairs_v2
+paraphrase_file: data/paraphrases_libero_v1.json
+python: .venv/bin/python
+output_root: runs
+cache_root: runs/.cache
+openpi_data_home: /path/to/openpi_data
+gpus: 8
+env:
+  JAX_PLATFORMS: cpu
+  PYTHONUNBUFFERED: "1"

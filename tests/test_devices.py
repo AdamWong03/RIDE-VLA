@@ -1,26 +1,17 @@
-"""The trainer's arithmetic on the device it will actually run on.
-
-These are not duplicates of the CPU tests: they assert the properties that only a GPU can break
--- that the EMA shadow stays float32 while the forward copy is bf16, that the teacher holds no
-graph, and that the losses keep their shape and their gradient through a bf16 forward.
-"""
-
+"""Device arithmetic for the direct-from-Base trainer (CPU and every visible GPU)."""
 from __future__ import annotations
+
+import copy
 
 import pytest
 import torch
 from torch import nn
 
-from ecsd.train import (
-    EmaTeacher,
-    aefd_row_loss,
-    demo_row_loss,
-    flow_terms,
-    total_row_loss,
-)
+from ecsd.ema import ModelEMA
+from ecsd.train import demo_row_loss, flow_terms, sd_row_loss, total_row_loss
 from tests.conftest import DEVICES
 
-B, H, A = 4, 8, 32
+B, H, A = 4, 10, 32
 
 
 class Tiny(nn.Module):
@@ -38,76 +29,51 @@ def tiny(device: str, dtype: torch.dtype = torch.float32) -> Tiny:
 
 
 @pytest.mark.parametrize("device", DEVICES)
-def test_ema_shadow_stays_float32_while_the_forward_copy_is_bf16(device):
-    teacher = tiny(device, torch.bfloat16)
-    ema = EmaTeacher(teacher)
-    assert {p.dtype for p in ema.shadow} == {torch.float32}
-    assert {p.dtype for p in ema.model.parameters()} == {torch.bfloat16}
-    assert {p.device.type for p in ema.shadow} == {torch.device(device).type}
-
+def test_ema_shadow_is_fp32_on_device_and_reference_copy_is_bf16(device):
     student = tiny(device, torch.bfloat16)
-    ema.update(student, 0.99)
-    assert {p.dtype for p in ema.model.parameters()} == {torch.bfloat16}
+    reference = copy.deepcopy(student).requires_grad_(False)
+    ema = ModelEMA(student)
+    assert {shadow.dtype for shadow in ema.shadow} == {torch.float32}
+    assert {shadow.device.type for shadow in ema.shadow} == {torch.device(device).type}
+    with torch.no_grad():
+        for parameter in student.parameters():
+            parameter.add_(0.25)
+    ema.update(0.999)
+    ema.copy_into(reference)
+    assert {parameter.dtype for parameter in reference.parameters()} == {torch.bfloat16}
+    for target, shadow in zip(reference.parameters(), ema.shadow, strict=True):
+        assert torch.equal(target, shadow.to(torch.bfloat16))
 
 
 @pytest.mark.parametrize("device", DEVICES)
-def test_ema_update_is_the_definition_not_an_approximation(device):
-    student, teacher = tiny(device), tiny(device)
-    ema = EmaTeacher(teacher)
-    before = [p.detach().clone() for p in teacher.parameters()]
-    ema.update(student, 0.9)
-    for start, shadow, after, new in zip(
-        before, ema.shadow, teacher.parameters(), student.parameters(), strict=True
-    ):
-        torch.testing.assert_close(shadow, 0.9 * start.float() + 0.1 * new.detach().float(), rtol=0, atol=1e-6)
-        torch.testing.assert_close(after, shadow, rtol=0, atol=0)
-
-
-@pytest.mark.parametrize("device", DEVICES)
-def test_no_gradient_reaches_the_teacher(device):
-    student, teacher = tiny(device), tiny(device)
-    EmaTeacher(teacher)
-    assert not any(p.requires_grad for p in teacher.parameters())
-    student(torch.ones(2, 4, device=device)).pow(2).sum().backward()
-    assert all(p.grad is None for p in teacher.parameters())
-    assert any(p.grad is not None for p in student.parameters())
-
-
-@pytest.mark.parametrize("device", DEVICES)
-def test_the_losses_keep_their_shape_and_their_gradient_on_device(device):
+def test_losses_keep_shape_detachment_and_gradients_on_device(device):
     generator = torch.Generator(device=device).manual_seed(0)
     actions = torch.randn(B, H, A, device=device, generator=generator)
     noise = torch.randn(B, H, A, device=device, generator=generator)
     time = torch.rand(B, device=device, generator=generator)
-
     x_t, u_t = flow_terms(actions, noise, time)
-    assert x_t.shape == (B, H, A)
-    assert u_t.shape == (B, H, A)
+    assert x_t.shape == u_t.shape == (B, H, A)
     assert x_t.dtype == torch.float32
 
-    demo = demo_row_loss(x_t.requires_grad_(True), u_t)
-    assert demo.shape == (B,)
-    assert torch.isfinite(demo).all()
-
-    teacher = torch.randn(B, H, A, device=device, generator=generator)
-    cross = (teacher + torch.randn(B, H, A, device=device, generator=generator) * 0.1).requires_grad_(True)
-    aefd = aefd_row_loss(cross, teacher)
-    assert aefd.shape == (B,)
-    assert torch.isfinite(aefd).all()
-
-    combined = total_row_loss(demo, aefd, 0.2)
-    assert combined.shape == (B,)
+    student = (x_t + torch.randn(B, H, A, device=device, generator=generator) * 0.1).requires_grad_(True)
+    reference = (student.detach() + torch.randn(B, H, A, device=device, generator=generator) * 0.1).requires_grad_(True)
+    demo = demo_row_loss(student, u_t)
+    sd = sd_row_loss(student, reference)
+    combined = total_row_loss(demo, sd, 0.07)
+    assert demo.shape == sd.shape == (B,)
     combined.sum().backward()
-    assert cross.grad is not None
-    assert teacher.grad is None
+    assert student.grad is not None
+    assert torch.isfinite(student.grad).all()
+    assert reference.grad is None
+    assert torch.count_nonzero(student.grad[..., 7:])
 
 
 @pytest.mark.parametrize("device", DEVICES)
-def test_the_mixture_keeps_the_demo_scale_at_zero_weight(device):
+def test_zero_weight_keeps_the_demo_scale(device):
     demo = torch.tensor([1.0, 2.0, 3.0], device=device)
-    aefd = torch.tensor([100.0, 100.0, 100.0], device=device)
-    torch.testing.assert_close(total_row_loss(demo, aefd, 0.0), demo)
-    torch.testing.assert_close(total_row_loss(demo, aefd, 0.2), demo + 20.0)
+    sd = torch.tensor([100.0, 100.0, 100.0], device=device)
+    torch.testing.assert_close(total_row_loss(demo, sd, 0.0), demo)
+    torch.testing.assert_close(total_row_loss(demo, sd, 0.2), demo + 20.0)
 
 
 def test_the_cards_are_visible_to_the_tests():

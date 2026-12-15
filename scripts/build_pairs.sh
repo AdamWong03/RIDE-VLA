@@ -28,16 +28,15 @@ set -euo pipefail
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 REPO=$(dirname "$HERE")
 
-DATA_ROOT=${DATA_ROOT:-/nfs/ofs-llm-ssd/user/shengrenren_i/data/libero/libero}
-PAIRS_OUT=${PAIRS_OUT:-$DATA_ROOT/pairs_v1}
-LIBERO_HOME=${LIBERO_HOME:-/nfs/ofs-llm-ssd/user/shengrenren_i/research/LIBERO}
+: "${DATA_ROOT:?set DATA_ROOT to the LIBERO data root containing the LeRobot suites and hdf5/}"
+PAIRS_OUT=${PAIRS_OUT:-$DATA_ROOT/pairs_v2}
+: "${LIBERO_HOME:?set LIBERO_HOME to a LIBERO checkout}"
 for directory in "$DATA_ROOT" "$LIBERO_HOME"; do
     [ -d "$directory" ] || { echo "ERROR: $directory is not a directory" >&2; exit 2; }
 done
 
-PYTHON=${PYTHON:-$REPO/third_party/openpi/.venv/bin/python}
+PYTHON=${PYTHON:-$REPO/.venv/bin/python}
 [ -x "$PYTHON" ] || { echo "ERROR: $PYTHON is not executable" >&2; exit 2; }
-LIBC_ENV=${LIBC_ENV:-/nfs/ofs-llm-ssd/user/shengrenren_i/envs/bin}
 GPUS=${GPUS:-$(nvidia-smi --query-gpu=index --format=csv,noheader 2>/dev/null | wc -l)}
 GPUS=${GPUS:-1}
 SUITES=${SUITES:-}
@@ -50,11 +49,13 @@ LOGS=${LOGS:-$PAIRS_OUT/_logs/$(date '+%Y%m%d-%H%M%S')}
 # EGL vendor directory; the image ships only the driver's libEGL_nvidia.so.0. Both come from the
 # NFS conda prefix, which is why nothing here activates conda.
 export HOME=${HOME:-/tmp}
-export MAGICK_HOME="$LIBC_ENV"
-export LD_LIBRARY_PATH="$LIBC_ENV/lib:${LD_LIBRARY_PATH:-}"
+if [ -n "$LIBC_ENV" ]; then
+    export MAGICK_HOME="$LIBC_ENV"
+    export LD_LIBRARY_PATH="$LIBC_ENV/lib:${LD_LIBRARY_PATH:-}"
+    export __EGL_VENDOR_LIBRARY_DIRS="$LIBC_ENV/share/glvnd/egl_vendor_nvidia.d"
+fi
 export MUJOCO_GL=egl
 export PYOPENGL_PLATFORM=egl
-export __EGL_VENDOR_LIBRARY_DIRS="$LIBC_ENV/share/glvnd/egl_vendor_nvidia.d"
 export PYTHONPATH="$REPO:$LIBERO_HOME:${PYTHONPATH:-}"
 export PYTHONUNBUFFERED=1
 # `ecsd.data.render_cache.resolve_bddl_file` resolves the scene the HDF5 records through

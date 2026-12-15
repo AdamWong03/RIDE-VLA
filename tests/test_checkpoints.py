@@ -63,3 +63,14 @@ def test_a_mismatch_is_not_papered_over():
     model = _Model(["action_in_proj.weight"])
     state = {"something.else.weight": torch.zeros(1)}
     assert strip_root_prefix(state, model) is state
+
+
+def test_openpi_transformers_replacements_are_served_from_the_pinned_submodule():
+    from transformers.models.gemma import modeling_gemma
+    from transformers.models.siglip import check
+
+    import ecsd  # noqa: F401
+
+    assert "third_party/openpi" in modeling_gemma.__file__
+    assert "transformers_replace" in modeling_gemma.__file__
+    assert "third_party/openpi" in check.__file__

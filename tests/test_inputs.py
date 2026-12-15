@@ -76,3 +76,21 @@ def test_the_online_augmentation_reaches_the_pixels_only_when_it_is_passed(tmp_p
     for slot in CAMERA_SLOTS:
         assert torch.equal(plain.images[slot], again.images[slot])
         assert not torch.equal(plain.images[slot], augmented.images[slot])
+
+
+def test_training_token_limit_keeps_valid_tokens_and_rejects_truncation(monkeypatch):
+    tokenizer = PaligemmaTokenizer.__new__(PaligemmaTokenizer)
+    tokenizer._max_len = 48
+    tokenizer._tokenizer = TextEncoder()
+    monkeypatch.setattr("ecsd.model.make_tokenizer", lambda _: tokenizer)
+    inputs = Inputs(statistics(), discrete_state=False, max_token_len=48, reject_truncation=True)
+    tokens, mask = inputs.prompt(["move the block"], "cpu")
+    assert tokens.shape == (1, 48)
+    assert int(mask.sum()) < 48
+    full = Inputs(statistics(), discrete_state=False, max_token_len=200)
+    full_tokens, full_mask = full.prompt(["move the block"], "cpu")
+    valid = int(mask.sum())
+    assert torch.equal(tokens[:, :valid], full_tokens[:, :valid])
+    assert int(full_mask.sum()) == valid
+    with pytest.raises(ValueError, match="training limit"):
+        inputs.prompt(["x" * 60], "cpu")

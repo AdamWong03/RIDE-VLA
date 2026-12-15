@@ -11,11 +11,12 @@ from __future__ import annotations
 
 import contextlib
 import io
+import os
 import pathlib
 
 from ecsd.eval.libero_plus import read_tasks, suite_object
 
-ROOT = pathlib.Path("/nfs/dataset-ofs-llm-ssd/user/shengrenren_i/research/LIBERO-plus")
+ROOT = pathlib.Path(os.environ.get("LIBERO_PLUS", "LIBERO-plus"))
 
 
 def main() -> int:

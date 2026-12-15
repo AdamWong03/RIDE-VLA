@@ -35,8 +35,8 @@ from openpi.models_pytorch.pi0_pytorch import PI0Pytorch
 from torch import nn
 
 from ecsd.flow import flow_pass, set_attention
-from ecsd.model import CAMERA_SLOTS, PAD_SLOT, model_config
-from ecsd.train import aefd_row_loss, flow_terms, is_expert_param
+from ecsd.model import CAMERA_SLOTS, PAD_SLOT, freeze_unused_parameters, model_config
+from ecsd.train import flow_terms, is_expert_param, sd_row_loss
 
 pytestmark = pytest.mark.skipif(not torch.cuda.is_available(), reason="the arithmetic under test is the card's")
 
@@ -197,12 +197,49 @@ def test_flow_pass_is_openpis_training_forward_without_the_loss(model):
     actions, noise, time = flow_batch(model)
     x_t, u_t = flow_terms(actions, noise, time)
     obs = observation(seed=0)
-    with deterministic_preprocessing(model), torch.no_grad():
-        velocity = flow_pass(model, obs, x_t, time)
-        loss = model.forward(obs, actions, noise, time)
+    set_attention(model, "eager")
+    try:
+        with deterministic_preprocessing(model), torch.no_grad():
+            velocity = flow_pass(model, obs, x_t, time)
+            loss = model.forward(obs, actions, noise, time)
+    finally:
+        set_attention(model, "sdpa")
     assert torch.equal(loss, torch.nn.functional.mse_loss(u_t, velocity, reduction="none"))
     assert velocity.shape == (BATCH, HORIZON, model.config.action_dim)
     assert velocity.dtype == torch.float32
+
+
+def test_sdpa_attention_matches_eager_within_bf16_rounding(model):
+    actions, noise, time = flow_batch(model)
+    x_t, _ = flow_terms(actions, noise, time)
+    obs = observation(seed=0)
+    set_attention(model, "eager")
+    try:
+        with torch.no_grad():
+            eager = flow_pass(model, obs, x_t, time)
+    finally:
+        set_attention(model, "sdpa")
+    with torch.no_grad():
+        sdpa = flow_pass(model, obs, x_t, time)
+    torch.testing.assert_close(sdpa, eager, rtol=2e-2, atol=2e-2)
+
+
+def test_freezing_unused_parameters_removes_ddp_unused_search_without_changing_math():
+    model = build().cuda()
+    model.train()
+    model.gradient_checkpointing_enable()
+    actions, noise, time = flow_batch(model)
+    x_t, _ = flow_terms(actions, noise, time)
+    obs = observation(seed=0)
+    model.zero_grad(set_to_none=True)
+    flow_pass(model, obs, x_t, time).pow(2).mean().backward()
+    unused = {name for name, parameter in model.named_parameters()
+              if parameter.requires_grad and parameter.grad is None}
+    assert unused
+    assert set(freeze_unused_parameters(model)) == unused
+    model.zero_grad(set_to_none=True)
+    flow_pass(model, obs, x_t, time).pow(2).mean().backward()
+    assert all(parameter.grad is not None for parameter in model.parameters() if parameter.requires_grad)
 
 
 def test_freezing_the_expert_leaves_the_vlm_a_gradient(trainable_model):
@@ -232,7 +269,7 @@ def test_freezing_the_expert_leaves_the_vlm_a_gradient(trainable_model):
     student = flow_pass(model, perturbed, x_t, time)
     with torch.inference_mode():
         reference = flow_pass(model, clean, x_t, time)
-    aefd_row_loss(student, reference).mean().backward()
+    sd_row_loss(student, reference).mean().backward()
 
     # a frozen parameter never gets a gradient slot at all: None, not a zero tensor, which is why
     # this asserts None -- the trainer's optimizer and DDP filter on requires_grad, so a slot here
@@ -322,3 +359,23 @@ def test_gradient_checkpointing_disable_skips_recomputation(trainable_model, mon
             model.gradient_checkpointing_enable()
         else:
             model.gradient_checkpointing_disable()
+
+
+def test_trimming_masked_prompt_padding_does_not_change_flow_output(model):
+    import dataclasses
+    actions, noise, time = flow_batch(model)
+    x_t, _ = flow_terms(actions, noise, time)
+    obs = observation(seed=0)
+    tok = obs.tokenized_prompt
+    mask = obs.tokenized_prompt_mask
+    padded_tokens = torch.zeros((tok.shape[0], 200), dtype=tok.dtype, device=tok.device)
+    padded_mask = torch.zeros((mask.shape[0], 200), dtype=mask.dtype, device=mask.device)
+    padded_tokens[:, : tok.shape[1]] = tok
+    padded_mask[:, : mask.shape[1]] = mask
+    long = dataclasses.replace(obs, tokenized_prompt=padded_tokens, tokenized_prompt_mask=padded_mask)
+    short = dataclasses.replace(obs, tokenized_prompt=padded_tokens[:, :48],
+                                tokenized_prompt_mask=padded_mask[:, :48])
+    with torch.no_grad():
+        v_long = flow_pass(model, long, x_t, time)
+        v_short = flow_pass(model, short, x_t, time)
+    torch.testing.assert_close(v_short, v_long, rtol=1e-3, atol=1e-3)

@@ -7,8 +7,8 @@ checks the result against the source it came from, because a conversion that is 
 scores like a model that is bad and gives no other signal.
 
     python -m tools.convert_official_checkpoint \\
-        --source /nfs/ofs-llm-ssd/models/openpi/pi05_libero_gs \\
-        --out    /nfs/ofs-llm-ssd/models/openpi/pi05_libero_jax2pt
+        --source /path/to/pi05_libero_gs \\
+        --out    /path/to/pi05_libero_jax2pt
 
 `--verify` reloads both sides and reports the largest per-tensor relative difference: a correct
 bf16 conversion sits at bf16 rounding, about 0.4%.

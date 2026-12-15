@@ -1,136 +1,148 @@
-"""Exercise the shell entrypoints through the trainer parser, with torchrun replaced by a recorder."""
+"""The modern launcher: config files, no shell environment prefixes, contract defaults."""
+from __future__ import annotations
 
-import os
-import shutil
-import subprocess
+import json
 from pathlib import Path
 
 import pytest
+import yaml
+from click.testing import CliRunner
 
-from ecsd.train import distillation_enabled, parse_args, teacher_metadata
+from ecsd import launch
+from ecsd.train import parse_args
 
 
-@pytest.fixture
-def launch(tmp_path):
-    scripts = tmp_path / "scripts"
-    scripts.mkdir()
-    for name in ("train.sh", "cluster_train.sh"):
-        shutil.copyfile(Path(__file__).resolve().parents[1] / "scripts" / name, scripts / name)
+def machine_file(tmp_path: Path, **overrides):
     base = tmp_path / "pi05_base_jax2pt"
-    pairs = tmp_path / "official" / "pairs_v2"
-    tokenizer = tmp_path / "big_vision" / "paligemma_tokenizer.model"
+    pairs = tmp_path / "pairs_v2"
+    tokenizer = tmp_path / "openpi" / "big_vision" / "paligemma_tokenizer.model"
     for path in (base, pairs, tokenizer.parent):
-        path.mkdir(parents=True)
-    for path in (base / "model.safetensors", tokenizer, tmp_path / "stats.json", tmp_path / "bank.json"):
-        path.touch()
-    # Record distinct argv elements, including paths with spaces, without starting any processes on GPU.
+        path.mkdir(parents=True, exist_ok=True)
+    (base / "model.safetensors").touch()
+    tokenizer.touch()
+    stats = tmp_path / "stats.json"
+    stats.touch()
+    bank = tmp_path / "bank.json"
+    bank.touch()
     recorder = tmp_path / "record argv"
-    recorder.write_text("#!/usr/bin/env bash\nprintf '%s\\0' \"$@\" > \"$CAPTURE\"\necho launched\n")
-    recorder.chmod(0o700)
     capture = tmp_path / "argv"
-    env = {
-        "PATH": os.environ["PATH"],
-        "HOME": str(tmp_path),
-        "OPENPI_DATA_HOME": str(tmp_path),
-        "ECSD_INIT": str(base),
-        "ECSD_PAIRS": str(pairs),
-        "ECSD_NORM_STATS": str(tmp_path / "stats.json"),
-        "ECSD_PARAPHRASES": str(tmp_path / "bank.json"),
-        "OFFICIAL_DATA": str(pairs.parent),
-        "PYTHON": str(recorder),
-        "CAPTURE": str(capture),
-        "GPUS": "8",
-        "TEACHER_EMA_DEVICE": "cuda",
-        "SAVE_TRAINING_STATE": "1",
-        "LOG_EVERY": "50",
+    recorder.write_text(
+        "#!/usr/bin/env bash\n"
+        f"printf '%s\\0' \"$@\" > {str(capture)!r}.argv\n"
+        f"printf '%s' \"$ECSD_CACHE\" > {str(capture)!r}.cache\n"
+        "echo launched\n")
+    recorder.chmod(0o700)
+    config = {
+        "init": str(base), "norm_stats": str(stats), "data": str(pairs),
+        "paraphrase_file": str(bank), "python": str(recorder),
+        "output_root": str(tmp_path / "runs"), "cache_root": str(tmp_path / ".cache"),
+        "openpi_data_home": str(tmp_path / "openpi"), "gpus": 8, "env": {},
     }
-
-    def run(*options, script="train.sh", mode="continuous_ema", overrides=None, error=None):
-        capture.unlink(missing_ok=True)
-        result = subprocess.run(
-            ["bash", str(scripts / script), mode, *options],
-            env=env | (overrides or {}), cwd=tmp_path, capture_output=True, text=True, check=False, timeout=30,
-        )
-        if error is not None:
-            assert result.returncode == 2, result
-            assert error in result.stderr
-            assert not capture.exists()
-            return None
-        assert result.returncode == 0, result.stderr
-        argv = capture.read_bytes().decode().rstrip("\0").split("\0")
-        assert argv[:2] == ["-m", "torch.distributed.run"]
-        assert argv.count("--seed") == 1
-        assert argv.count("--sd-target-share") == 1
-        return parse_args(argv[argv.index("--init"):])
-
-    return run
+    config.update(overrides)
+    path = tmp_path / "machine.yaml"
+    path.write_text(yaml.safe_dump(config))
+    return path, capture
 
 
-@pytest.mark.parametrize("seed", [42, 43, 44])
-def test_cluster_forwards_the_control_flag_to_the_trainer(launch, tmp_path, seed):
-    # The base wrapper consumes --tag=... and passes the other two options downstream.
-    fm = launch("--sd-target-share=0", f"--seed={seed}", script="cluster_train.sh",
-                overrides={"RUN_TAG": "_control"})
-    sd = launch("--sd-target-share", "0.2", "--seed", str(seed), "--tag", "_main", script="cluster_train.sh")
-    assert fm.seed == sd.seed == seed
-    assert fm.sd_target_share == 0
-    assert sd.sd_target_share == pytest.approx(0.2)
-    assert fm.aefd_weight == sd.aefd_weight == 0
-    assert not distillation_enabled(fm)
-    assert distillation_enabled(sd)
-    assert teacher_metadata(fm, distillation_enabled(fm))["teacher_mode"] == "none"
-    assert teacher_metadata(sd, distillation_enabled(sd))["teacher_mode"] == "ema"
-    assert {key for key in vars(fm) if getattr(fm, key) != getattr(sd, key)} == {"out", "sd_target_share"}
-    assert fm.task_warmup == 10_000
-    assert fm.steps == 30_000
-    assert fm.batch * fm.accum == 256
-    assert fm.ema == pytest.approx(0.999)
-    assert fm.teacher_ema_every == 1
-    assert Path(fm.out) == tmp_path / "runs" / "continuous_ema_control"
-    for args in (fm, sd):
-        assert (Path(args.out) / "console.log").read_text().strip() == "launched"
+def recorded_args(capture: Path) -> list[str]:
+    return Path(f"{capture}.argv").read_text().split("\0")[:-1]
 
 
-def test_direct_defaults_environment_and_cli_precedence(launch):
-    default = launch()
-    assert default.sd_target_share == pytest.approx(0.2)
-    assert default.seed == 42
-    env = {"SD_TARGET_SHARE": "0", "SEED": "43"}
-    fm = launch(overrides=env)
-    assert fm.sd_target_share == 0
-    assert fm.seed == 43
-    sd = launch("--sd-target-share=0.2", "--seed=44", overrides=env)
-    assert sd.sd_target_share == pytest.approx(0.2)
-    assert sd.seed == 44
+def test_launcher_passes_the_contract_defaults_for_every_arm(tmp_path):
+    path, capture = machine_file(tmp_path)
+    runner = CliRunner()
+    for arm in launch.ARMS:
+        result = runner.invoke(launch.main, [arm, "--config", str(path)])
+        assert result.exit_code == 0, result.output
+        argv = recorded_args(capture)
+        assert argv[:3] == ["-m", "torch.distributed.run", "--rdzv-backend"]
+        train_start = argv.index("ecsd.train") + 1
+        args = parse_args(argv[train_start:])
+        assert args.arm == arm
+        assert (args.steps, args.batch, args.accum) == (30_000, 64, 4)
+        assert (args.lr, args.min_lr, args.warmup) == (5e-5, 3e-5, 1_000)
+        assert (args.sd_start, args.sd_ramp) == (2_000, 2_000)
+        assert args.sd_lambda == pytest.approx(0.0 if arm == "augfm" else 0.07)
+        assert (args.online_aug_prob, args.paraphrase_prob) == (0.6, 0.5)
+        assert args.train_max_token_len == 48
+        assert (args.save_every, args.grad_checkpoint) == (10_000, False)
+        assert Path(args.out) == tmp_path / "runs" / f"direct_base_{arm}"
+        assert Path(f"{capture}.cache").read_text() == str(tmp_path / ".cache" / f"direct-base-{arm}")
+        assert argv[argv.index("--nproc-per-node") + 1] == "8"
 
 
-@pytest.mark.parametrize(("options", "error"), [
-    (["--sd-target-shrae=0"], "unexpected argument"),
-    (["--sd-target-share="], "missing value"),
-    (["--sd-target-share", "--seed=42"], "missing value"),
-    (["--sd-target-share=0.5"], "SD_TARGET_SHARE"),
-    (["--seed=-1"], "invalid training seed"),
-    (["--seed"], "missing value"),
-    (["--sd-target-share=0", "--sd-target-share=0.2"], "duplicate option"),
-])
-def test_mistakes_stop_before_launch(launch, options, error):
-    launch(*options, error=error)
+def test_cli_overrides_need_no_environment_prefix(tmp_path):
+    path, capture = machine_file(tmp_path)
+    result = CliRunner().invoke(
+        launch.main, ["ecsd", "--config", str(path), "--seed", "43", "--tag", "_s43",
+                      "--steps", "100", "--sd-start", "10", "--batch", "8", "--accum", "1", "--gpus", "2",
+                      "--grad-checkpoint"])
+    assert result.exit_code == 0, result.output
+    argv = recorded_args(capture)
+    args = parse_args(argv[argv.index("ecsd.train") + 1:])
+    assert (args.seed, args.steps, args.batch, args.accum) == (43, 100, 8, 1)
+    assert args.grad_checkpoint is True
+    assert Path(args.out).name == "direct_base_ecsd_s43"
+    assert argv[argv.index("--nproc-per-node") + 1] == "2"
 
 
-def test_previous_control_is_preserved_even_on_cluster(launch, tmp_path):
-    out = tmp_path / "runs" / "continuous_ema_control"
+def test_dry_run_exposes_the_exact_command_without_starting(tmp_path):
+    path, capture = machine_file(tmp_path)
+    result = CliRunner().invoke(launch.main, ["same_view", "--config", str(path), "--dry-run"])
+    assert result.exit_code == 0, result.output
+    payload = json.loads(result.output)
+    command = payload["command"]
+    assert command[0] == str(tmp_path / "record argv")
+    assert command[command.index("ecsd.train") - 1] == "-m"
+    assert "--compile" in command
+    assert command[-1] == "--diagnostics"
+    assert payload["env"]["ECSD_CACHE"].endswith("direct-base-same_view")
+    assert not Path(f"{capture}.argv").exists()
+
+
+def test_invalid_config_stops_before_launch(tmp_path):
+    path, capture = machine_file(tmp_path)
+    payload = yaml.safe_load(path.read_text())
+    for bad, message in (({"data": str(tmp_path / "missing")}, "data is missing"),
+                         ({"gpus": 0}, "gpus"),
+                         ({"unknown_key": 1}, "unknown keys")):
+        invalid = tmp_path / "invalid.yaml"
+        invalid.write_text(yaml.safe_dump(payload | bad))
+        result = CliRunner().invoke(launch.main, ["ecsd", "--config", str(invalid)])
+        assert result.exit_code != 0
+        assert message in result.output
+        assert not Path(f"{capture}.argv").exists()
+
+
+def test_wrong_initialisation_is_refused(tmp_path):
+    wrong = tmp_path / "pi05_libero_jax2pt"
+    wrong.mkdir()
+    (wrong / "model.safetensors").touch()
+    path, capture = machine_file(tmp_path, init=str(wrong))
+    result = CliRunner().invoke(launch.main, ["ecsd", "--config", str(path)])
+    assert result.exit_code != 0
+    assert "pi05_base_jax2pt" in result.output
+    assert not Path(f"{capture}.argv").exists()
+
+
+def test_existing_run_is_preserved(tmp_path):
+    path, capture = machine_file(tmp_path)
+    out = tmp_path / "runs" / "direct_base_ecsd"
     out.mkdir(parents=True)
-    (out / "args.json").write_text('{"sd_target_share":0.2}')
-    (out / "console.log").write_text("original")
-    launch("--sd-target-share=0", "--tag=_control", script="cluster_train.sh", error="existing continuous run")
-    assert (out / "console.log").read_text() == "original"
+    (out / "args.json").write_text("{}")
+    result = CliRunner().invoke(launch.main, ["ecsd", "--config", str(path)])
+    assert result.exit_code != 0
+    assert "existing run" in result.output
+    assert not Path(f"{capture}.argv").exists()
 
 
-def test_legacy_modes_preserve_positional_calibration_arm(launch):
-    calibration = launch("direct_vel", mode="calibrate")
-    assert calibration.calibrate_grad_share == 50
-    assert distillation_enabled(calibration)
-    assert not calibration.freeze_expert
-    assert Path(calibration.out).name == "calib_direct_vel"
-    assert not distillation_enabled(launch(mode="full_fm"))
-    launch("--sd-target-share=0", mode="full_fm", error="requires continuous_ema")
+def test_shell_wrappers_are_thin_and_do_not_require_environment_prefixes():
+    repo = Path(__file__).resolve().parents[1]
+    for name in ("train.sh", "cluster_train.sh"):
+        text = (repo / "scripts" / name).read_text()
+        assert "ecsd.launch" in text
+        assert "export " not in text
+        assert len(text.splitlines()) <= 8
+    example = yaml.safe_load((repo / "configs" / "machine.example.yaml").read_text())
+    assert Path(example["init"]).name == "pi05_base_jax2pt"
+    assert Path(example["data"]).name == "pairs_v2"
