@@ -200,16 +200,19 @@ replay_reserve_start() {
         ln -s "$(realpath "$R/$item")" "$W/$item"
     done
     cp "$J/weights.json" "$W/docs/"
-    awk -F, -v uid="$uid" 'NR == 1 || $5 == uid' "$J/manifest.csv" > "$W/docs/manifest.csv"
+    awk -F, -v uid="$uid" 'NR == 1 || $5 ~ ("^(" uid ")$")' "$J/manifest.csv" > "$W/docs/manifest.csv"
     python -m ecsd.eval.privileged.run --root "$W" --docs "$W/docs" --gpu "$gpu" --model "$model" \
         --split reserve --seed 20261215 --views "$@" --workers 1 --graph
 }
 replay_reserve_start SD30start 1 sd30 libero_goal-0817 p c
 replay_reserve_start FM30textstart 0 fm30 libero_goal-0817 text
 replay_reserve_start Late1 0 fm30 libero_goal-1006 late
+replay_reserve_start Late2 0 fm30 libero_spatial-0870 late
+replay_reserve_start Late3 0 fm30 'libero_goal-0974|libero_spatial-0719' late
+replay_reserve_start Late4 0 fm30 libero_spatial-0719 late
 ```
 
-The last command repeats a separate late-switch prefix. On this host add `--late-replay "$R/technical/Late1"` to the E1 reserve collection, alongside the two start roots. The original perturbed history remains fixed. The collector verifies both the first wrist discrepancy and the selected control through the switch. See [the paired attempts](e1_reserve_late_replay.csv). Use the same chronological late roots for the contact probe below, leaving both options out when a fresh run matches the original prefix.
+The last four commands repeat late-switch prefixes. On this host add `--late-replay "$R"/technical/Late{1,2,3,4}` to the E1 reserve collection, alongside the two start roots. The original perturbed history remains fixed. The collector verifies both the first wrist discrepancy and the selected control through the switch. See [the paired attempts](e1_reserve_late_replay.csv). Use the same chronological late roots for the contact probe below, leaving both options out when a fresh run matches the original prefix.
 
 The goal intervention has its own manifest. The nominal simulator is created from each scene's BDDL, using that task's unmodified recorded state. The original task predicate is evaluated as usual and checked against the all-item monitor on every step.
 
@@ -504,7 +507,7 @@ do
     late=()
     if [[ "$split" == reserve ]]
     then
-        late=(--late-replay "$R/technical/Late1")
+        late=(--late-replay "$R"/technical/Late{1,2,3,4})
     fi
     CUDA_VISIBLE_DEVICES=0 python -m ecsd.eval.privileged.touch --root "$R" --docs "$J" --split "$split" "${late[@]}"
 done

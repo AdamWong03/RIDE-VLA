@@ -68,31 +68,12 @@
       "sensor_frames": 14723,
       "reuse": 0
     },
-    "e3_reserve": {
-      "replans": 30290,
-      "episodes": 960,
-      "steps_including_replay": 306531,
-      "elapsed_worker_s": 61706.28800000003,
-      "camera_frames": 22533,
-      "same_pixels": 0,
-      "channel_audits": 120,
-      "same_sign_throughout": 77,
-      "redraw_absolute_steps": 17871,
-      "redraw_absolute_outside": 0,
-      "redraw_absolute_outside_original": 0,
-      "transfer_audits": 240,
-      "redraw_delta_steps": 18649,
-      "redraw_delta_outside": 5,
-      "redraw_delta_outside_original": 0,
-      "sensor_frames": 7757,
-      "reuse": 0
-    },
-    "e2_first16": {
-      "replans": 60932,
-      "episodes": 1920,
-      "steps_including_replay": 614848,
-      "elapsed_worker_s": 117885.91100000004,
-      "camera_frames": 45258,
+    "e2_reserve": {
+      "replans": 68980,
+      "episodes": 2160,
+      "steps_including_replay": 693903,
+      "elapsed_worker_s": 136269.80899999995,
+      "camera_frames": 51414,
       "same_pixels": 0,
       "first_chunk_audits": 480,
       "channel_audits": 240,
@@ -104,7 +85,7 @@
       "redraw_absolute_steps": 17871,
       "redraw_absolute_outside": 0,
       "redraw_absolute_outside_original": 0,
-      "sensor_frames": 15674,
+      "sensor_frames": 17566,
       "reuse": 0
     },
     "text20only": {
