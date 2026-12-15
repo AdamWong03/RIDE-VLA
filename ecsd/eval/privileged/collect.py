@@ -73,6 +73,55 @@ def first(mask):
     return int(positions[0]) if len(positions) else None
 
 
+def first_matching_start(base, traces):
+    """Use the earliest exact initial input. Ignore all later steps and outcomes."""
+    matches = []
+    for trace in traces:
+        changed = {k for k in PREFIX if not np.array_equal(base[k][0], trace[k][0])}
+        if changed - {"wrist", "clean", "perturbed"}:
+            raise ValueError(f"Initial state differs outside the wrist: {sorted(changed)}")
+        if changed and "wrist" not in changed:
+            raise ValueError("Different policy images at identical wrist and front pixels")
+        matches.append(not changed)
+    if not any(matches):
+        raise ValueError("Missing exact start")
+    return matches.index(True)
+
+
+def start_source(args, row, model, view, base, audit):
+    paths = []
+    for root in [args.root, *args.start_replay]:
+        d = directory(root, "e1", args.split, args.seed, model, view)
+        if root == args.root or result_file(d, row, None).is_file():
+            paths.append(d)
+    if len(paths) == 1:
+        return paths[0]
+    traces = []
+    for d in paths:
+        out = json.loads(result_file(d, row, None).read_text())
+        if out["model"] != model or out["view"] != view or out["seed"] != args.seed or out["branch"] is not None:
+            raise ValueError("Wrong start record")
+        with np.load(raw_file(d, row, None)) as data:
+            z = dict(data)
+        validate(row, out, z)
+        traces.append(z)
+    chosen = first_matching_start(base, traces)
+    for i, z in enumerate(traces):
+        audit.append(
+            {
+                "uid": row["uid"],
+                "model": model,
+                "view": view,
+                "round": i,
+                "selected": int(i == chosen),
+                "success": int(z["success"]),
+                "steps": len(z["measured"]) - 1,
+                **{k: z[k][0] for k in ("physics", "controller", "rng", "raw_clean", "wrist", "perturbed", "clean")},
+            }
+        )
+    return paths[chosen]
+
+
 def verify_first_chunk(trace, reference, branch):
     """Both continuations must reach the same next query or terminate identically."""
     for k in ("normalized", "actions", "used_seed"):
@@ -314,6 +363,9 @@ def collect(args):
     phase = "e2" if args.branches else args.study
     arms = args.arms
     rerenders = []
+    starts = []
+    if args.start_replay and (phase != "e1" or args.timing_replay):
+        raise ValueError("Start rerenders require an ordinary E1 block")
     if args.timing_replay and (
         phase != "e1"
         or args.seed != SEED
@@ -357,6 +409,8 @@ def collect(args):
                 reused += result[arm + "_reused"]
             seen.add((model, view))
             dest = override.get(view) or directory(args.root, phase, args.split, args.seed, model, view)
+            if args.start_replay:
+                dest = start_source(args, row, model, view, base, starts)
             out = json.loads(result_file(dest, row, branch).read_text())
             if (
                 out["uid"] != uid
@@ -462,6 +516,8 @@ def collect(args):
     write_csv(args.out, samples)
     if rerenders:
         write_csv(args.out.with_name("switch_replay.csv"), rerenders)
+    if starts:
+        write_csv(args.out.with_name(args.out.stem + "_start_replay.csv"), starts)
     if stages:
         write_csv(args.out.with_name(args.out.stem + "_stages.csv"), stages)
     write_csv(args.root / (args.out.stem + "_events.csv"), rounded(logs))
@@ -485,6 +541,7 @@ def main():
     parser.add_argument("--cameras", type=Path)
     parser.add_argument("--camera-only", action="store_true")
     parser.add_argument("--timing-replay", type=Path, nargs="+", help="Chronological roots with both timing arms")
+    parser.add_argument("--start-replay", type=Path, nargs="+", help="E1 rerenders, ordered by acquisition time")
     collect(parser.parse_args())
 
 

@@ -17,6 +17,7 @@ from ecsd.eval.privileged.clocks import reversals
 from ecsd.eval.privileged.clocks import scores as clock_scores
 from ecsd.eval.privileged.collect import (
     PREFIX,
+    first_matching_start,
     timing_pair,
     verify_channels,
     verify_coupled,
@@ -204,6 +205,21 @@ def test_only_an_isolated_render_mismatch_can_be_retried():
     with pytest.raises(RuntimeError, match="physics") as caught:
         verify({"physics": "d", "wrist": "c"}, original, 0, "example")
     assert not isinstance(caught.value, ReplayPixelsError)
+
+
+def test_first_matching_start_is_outcome_blind_and_does_not_cover_up_physics_drift():
+    base = {k: np.array([1, 2]) for k in PREFIX}
+    first = dict(base, success=False, wrist=[3, 2], clean=[7, 2], perturbed=[8, 2])
+    exact = dict(base, success=False, wrist=[1, 9])
+    another = dict(base, success=True)
+    assert first_matching_start(base, [first, exact, another]) == 1
+    assert first_matching_start(base, [exact, another]) == 0
+    with pytest.raises(ValueError, match="Missing exact"):
+        first_matching_start(base, [first])
+    with pytest.raises(ValueError, match="outside"):
+        first_matching_start(base, [dict(first, physics=[3, 2]), exact])
+    with pytest.raises(ValueError, match="identical wrist"):
+        first_matching_start(base, [dict(first, wrist=[1, 2]), exact])
 
 
 def test_wrist_rerender_requires_exact_raw_hash_and_unchanged_state(monkeypatch):

@@ -181,7 +181,11 @@ def checkpoints(folder):
     if (folder / "e1_second_paired.csv").exists():
         series.append((pairs(folder, "e1_second"), "主样本换评测种子", RUST, "^"))
     if (folder / "e1_reserve_paired.csv").exists():
-        series.append((pairs(folder, "e1_reserve"), "另 474 例", TEAL, "D"))
+        reserve = pairs(folder, "e1_reserve")
+        # Interim four- and six-arm exports omit SD20. Add this series once
+        # both checkpoint pairs can be drawn, and require every planned row.
+        if ("fm20_p", "sd20_p") in reserve:
+            series.append((reserve, "另 474 例", TEAL, "D"))
     legend(fig, series)
     latest = {BLUE: "主样本", RUST: "第二种子", TEAL: "另 474 例"}[series[-1][2]]
     changed_model = [
