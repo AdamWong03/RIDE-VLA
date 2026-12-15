@@ -4,7 +4,7 @@ The original server-side working directory is `runs/privileged_20261215/` under 
 
 ## Recompute the main comparisons without GPUs
 
-From the repository root run `python -m ecsd.eval.privileged.verify_tables --core`. This reselects the original branches from E1 outcomes and durations, checks the corresponding E2 control durations and recomputes the primary paired, factorial and signal tables. It uses a temporary directory and compares the resulting bytes with the published CSVs. Use the pinned NumPy version and one BLAS thread for exact comparisons. This checks the aggregation and selection. Verifying the simulator histories and the policy itself requires the server assets.
+From the repository root run `python -m ecsd.eval.privileged.verify_tables --core`. This reselects the original branches from E1 outcomes and durations, checks the corresponding E2 control durations and recomputes the primary paired, factorial and signal tables. It also reconstructs the six E3 outcomes and durations from the command records, checks them against E2 and recomputes the paired estimates, task counts, clipping and movement distances. The script uses a temporary directory and compares the resulting bytes with the published CSVs. Use the pinned NumPy version and one BLAS thread for exact comparisons. This checks the aggregation and selection. Verifying the simulator histories and the policy itself requires the server assets.
 
 ## Environment
 
@@ -508,6 +508,10 @@ The `commands` tables record one row per branch and arm. `steps` excludes the re
 In `distances` and `rms`, `shared,first` compares issued commands from the same initial decision through the shorter executed block. Other rows evaluate the two assignments at the named arm's *own* reached states, using the candidates recorded at its replans. `all` includes that arm's first decision and `later` excludes it. Distances use the square root of summed squared vector differences divided by the number of executed steps. The unscaled six-coordinate distances are given before and after clipping. The two scaled distances are in mm and mrad. No pairing across independently diverged future states is assumed.
 
 The `paired` tables use intervention minus baseline. The `lo` and `hi` columns resample whole tasks. `history_lo` and `history_hi` independently resample source histories. Both retain both decision times. The fixed matched failures use the original `match_to` in the success controls. All available success controls are matched. Counts of histories won and lost can overlap if the two branch effects have opposite signs.
+
+The [E3 report](e3.md) also checks where clipping occurred. Join `commands` on `uid,branch` within each split. For each original outcome, count keys with Delta success zero and Absolute success one. Among these count those with positive Delta `outside_steps`. No outcomes are excluded by clipping. For query accounting multiply `decisions` by three for Delta and Absolute, two for Own Clean and one otherwise.
+
+The first FM20 reserve process stopped on the paired-render check after 26 completed continuations. A second process completed another 13 before a front RGB mismatch at decision 41 persisted through two fresh retries. Resume with the same command and keys, skipping completed units. See [the replay audit](audit.md) for the two errors and exact pixel checks. A repeated front render is a check of the current live frame after restoring the native camera. The first live frame always goes to the environment. This is separate from reproducing a known historical wrist frame during prefix replay.
 
 The wrist check below holds the sensor and scene fixed while it requests 256 additional native frames. The immediate render is returned unchanged. Pixel counts can differ across invocations.
 

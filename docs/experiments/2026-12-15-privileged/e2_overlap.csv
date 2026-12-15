@@ -13,6 +13,8 @@ original_success,draw,cell,branches,episodes,tasks,arm,successes,episodes_succee
 0,fresh,clean_only,7,5,4,fm30_redraw_grip,1,1,1
 0,fresh,clean_only,7,5,4,fm30_redraw_text,1,1,1
 0,fresh,clean_only,7,5,4,fm30_redraw_both,5,4,3
+0,fresh,clean_only,7,5,4,fm30_redraw_delta,4,3,3
+0,fresh,clean_only,7,5,4,fm30_redraw_absolute,5,4,3
 0,fresh,clean_only,7,5,4,fm30_redraw_flow_front,5,4,4
 0,fresh,clean_only,7,5,4,fm30_redraw_flow_back,2,2,2
 0,fresh,clean_only,7,5,4,fm30_redraw_flow_physical,7,5,4
@@ -22,6 +24,8 @@ original_success,draw,cell,branches,episodes,tasks,arm,successes,episodes_succee
 0,fresh,perturbed_only,2,2,2,fm30_redraw_grip,1,1,1
 0,fresh,perturbed_only,2,2,2,fm30_redraw_text,2,2,2
 0,fresh,perturbed_only,2,2,2,fm30_redraw_both,0,0,0
+0,fresh,perturbed_only,2,2,2,fm30_redraw_delta,1,1,1
+0,fresh,perturbed_only,2,2,2,fm30_redraw_absolute,0,0,0
 0,fresh,perturbed_only,2,2,2,fm30_redraw_flow_front,0,0,0
 0,fresh,perturbed_only,2,2,2,fm30_redraw_flow_back,0,0,0
 0,fresh,perturbed_only,2,2,2,fm30_redraw_flow_physical,0,0,0
@@ -31,6 +35,8 @@ original_success,draw,cell,branches,episodes,tasks,arm,successes,episodes_succee
 1,fresh,clean_only,3,3,2,fm30_redraw_grip,0,0,0
 1,fresh,clean_only,3,3,2,fm30_redraw_text,1,1,1
 1,fresh,clean_only,3,3,2,fm30_redraw_both,3,3,2
+1,fresh,clean_only,3,3,2,fm30_redraw_delta,2,2,2
+1,fresh,clean_only,3,3,2,fm30_redraw_absolute,3,3,2
 1,fresh,clean_only,3,3,2,fm30_redraw_flow_front,2,2,2
 1,fresh,clean_only,3,3,2,fm30_redraw_flow_back,1,1,1
 1,fresh,clean_only,3,3,2,fm30_redraw_flow_physical,2,2,2

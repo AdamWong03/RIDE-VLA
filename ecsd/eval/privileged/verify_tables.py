@@ -69,6 +69,7 @@ def rebuild(d, core):
     table("e1")
     table("timing")
     table("e2", study="e2")
+    run("e3", "--outcomes", d / "e2.csv")
     run("coupling")
     run("utility")
     run("recovery", *([] if core else ["--reserve"]))
@@ -80,6 +81,7 @@ def rebuild(d, core):
     table("e1_second", factors=False)
     table("repeat", "e1", "e1_second")
     table("e2_reserve", study="e2")
+    run("e3", "--split", "reserve", "--outcomes", d / "e2_reserve.csv")
     table("e2_expanded", "e2", "e2_reserve", study="e2")
     table("geometry", "geometry", "geometry_reserve", study="geometry")
     for split in ("primary", "reserve"):
@@ -105,12 +107,14 @@ def rebuild(d, core):
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--docs", type=Path, default=Path("docs/experiments/2026-12-15-privileged"))
-    p.add_argument("--core", action="store_true", help="Only the primary E1 and E2 tables")
+    p.add_argument("--core", action="store_true", help="Only the primary E1, E2 and E3 tables")
     args = p.parse_args()
     names = "manifest e1 timing e2 e2_signals e2_support primary_fm30_p_landmarks coupling"
+    names += " e3_commands e3_distances channel_replay"
     if not args.core:
         names += " e1_second e1_reserve e2_reserve geometry geometry_reserve touch_primary touch_reserve"
         names += " e2_reserve_support reserve_fm30_p_landmarks"
+        names += " e3_reserve_commands e3_reserve_distances"
         names += " census language retrieval choices reach vacancy"
         for f in ("language_outcomes", "language_reserve", "language_rest"):
             names += " " + f + " " + f + "_stages"

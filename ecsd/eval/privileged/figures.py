@@ -243,6 +243,49 @@ def continuations(folder):
     plt.close(fig)
 
 
+def transfer(folder):
+    """Direct paired contrasts. The matched failures are a subset of the reserve."""
+    fig = plt.figure(figsize=(12.6, 5.9))
+    rows = [
+        ("自身换图 减 原图", "Redraw", "Own Clean"),
+        ("直接替换 减 原图", "Redraw", "Absolute"),
+        ("加视图差 减 原图", "Redraw", "Delta"),
+        ("加视图差 减 直接替换", "Absolute", "Delta"),
+        ("加视图差 减 自身换图", "Own Clean", "Delta"),
+    ]
+    first = load_csv(folder / "e3_paired.csv")
+    reserve = load_csv(folder / "e3_reserve_paired.csv")
+    for i, title in enumerate(("A    原轨迹失败", "B    原轨迹成功")):
+        series = []
+        for table, subset, label, color, marker in (
+            (first, "all", "主样本", BLUE, "o"),
+            (reserve, "matched", "预留中有配对的失败", RUST, "^"),
+            (reserve, "all", "预留样本", TEAL, "D"),
+        ):
+            if i and subset == "matched":
+                continue  # Every successful control already has a match.
+            data = {
+                (r["baseline"], r["intervention"]): r
+                for r in table
+                if r["original_success"] == str(i) and r["subset"] == subset
+            }
+            series.append((data, label, color, marker))
+        if not i:
+            legend(fig, series)
+        counts = "、".join(t[rows[0][1:]]["n"] for t, *_ in series)
+        interval_panel(
+            fig, 0.018 + 0.502 * i, f"{title}    ·    {counts} 个分支", rows, series, step=10, title_value="预留样本"
+        )
+    fig.text(
+        0.018,
+        0.052,
+        "每条轨迹两个分支。四组均用 FM30 原图夹爪。直接替换用 FM20 干净图运动。加视图差只借用 FM20 换图时的运动变化。",
+        color=NOTE,
+    )
+    fig.savefig(folder / "e3.png", dpi=160)
+    plt.close(fig)
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--docs", type=Path, required=True)
@@ -250,6 +293,8 @@ def main():
     style()
     response(args.docs)
     checkpoints(args.docs)
+    if (args.docs / "e3_reserve_paired.csv").exists():
+        transfer(args.docs)
     if (args.docs / "e2_reserve_paired.csv").exists():
         continuations(args.docs)
 

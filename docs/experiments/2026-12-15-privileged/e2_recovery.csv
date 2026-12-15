@@ -8,6 +8,8 @@ original_success,band,when,baseline,intervention,branches,episodes,tasks,a,b,win
 0,above,both,fm30_redraw,fm30_redraw_both,23,13,10,1,3,2,0,8.695652,0.0,28.571429
 0,above,both,fm30_redraw,fm20_redraw,23,13,10,1,1,1,1,0.0,-13.043478,14.285714
 0,above,both,fm30_redraw,fm20_redraw_c,23,13,10,1,3,2,0,8.695652,0.0,21.73913
+0,above,both,fm30_redraw,fm30_redraw_delta,23,13,10,1,3,2,0,8.695652,0.0,28.571429
+0,above,both,fm30_redraw,fm30_redraw_absolute,23,13,10,1,3,2,0,8.695652,0.0,21.73913
 0,above,both,fm30_redraw,fm30_redraw_flow_front,23,13,10,1,4,3,0,13.043478,0.0,34.377694
 0,above,both,fm30_redraw,fm30_redraw_flow_back,23,13,10,1,3,2,0,8.695652,0.0,25.0
 0,above,both,fm30_redraw,fm30_redraw_flow_physical,23,13,10,1,6,5,0,21.73913,4.545455,45.0
@@ -21,6 +23,8 @@ original_success,band,when,baseline,intervention,branches,episodes,tasks,a,b,win
 0,above,earlier,fm30_redraw,fm30_redraw_both,10,10,8,1,2,1,0,10.0,0.0,37.5
 0,above,earlier,fm30_redraw,fm20_redraw,10,10,8,1,0,0,1,-10.0,-37.5,0.0
 0,above,earlier,fm30_redraw,fm20_redraw_c,10,10,8,1,2,1,0,10.0,0.0,37.5
+0,above,earlier,fm30_redraw,fm30_redraw_delta,10,10,8,1,2,1,0,10.0,0.0,37.5
+0,above,earlier,fm30_redraw,fm30_redraw_absolute,10,10,8,1,2,1,0,10.0,0.0,37.5
 0,above,earlier,fm30_redraw,fm30_redraw_flow_front,10,10,8,1,2,1,0,10.0,0.0,37.5
 0,above,earlier,fm30_redraw,fm30_redraw_flow_back,10,10,8,1,2,1,0,10.0,0.0,37.5
 0,above,earlier,fm30_redraw,fm30_redraw_flow_physical,10,10,8,1,4,3,0,30.0,6.25,62.5
@@ -34,6 +38,8 @@ original_success,band,when,baseline,intervention,branches,episodes,tasks,a,b,win
 0,above,later,fm30_redraw,fm30_redraw_both,13,13,10,0,1,1,0,7.692308,0.0,23.076923
 0,above,later,fm30_redraw,fm20_redraw,13,13,10,0,1,1,0,7.692308,0.0,27.272727
 0,above,later,fm30_redraw,fm20_redraw_c,13,13,10,0,1,1,0,7.692308,0.0,27.272727
+0,above,later,fm30_redraw,fm30_redraw_delta,13,13,10,0,1,1,0,7.692308,0.0,23.076923
+0,above,later,fm30_redraw,fm30_redraw_absolute,13,13,10,0,1,1,0,7.692308,0.0,27.272727
 0,above,later,fm30_redraw,fm30_redraw_flow_front,13,13,10,0,2,2,0,15.384615,0.0,36.363636
 0,above,later,fm30_redraw,fm30_redraw_flow_back,13,13,10,0,1,1,0,7.692308,0.0,27.272727
 0,above,later,fm30_redraw,fm30_redraw_flow_physical,13,13,10,0,2,2,0,15.384615,0.0,36.363636
@@ -47,6 +53,8 @@ original_success,band,when,baseline,intervention,branches,episodes,tasks,a,b,win
 0,within,both,fm30_redraw,fm30_redraw_both,11,7,6,4,4,3,3,0.0,-50.0,28.571429
 0,within,both,fm30_redraw,fm20_redraw,11,7,6,4,6,3,1,18.181818,0.0,40.0
 0,within,both,fm30_redraw,fm20_redraw_c,11,7,6,4,6,4,2,18.181818,-25.0,58.333333
+0,within,both,fm30_redraw,fm30_redraw_delta,11,7,6,4,5,2,1,9.090909,-25.0,33.333333
+0,within,both,fm30_redraw,fm30_redraw_absolute,11,7,6,4,6,4,2,18.181818,-25.0,58.333333
 0,within,both,fm30_redraw,fm30_redraw_flow_front,11,7,6,4,4,2,2,0.0,-25.0,25.0
 0,within,both,fm30_redraw,fm30_redraw_flow_back,11,7,6,4,4,2,2,0.0,-18.75,30.0
 0,within,both,fm30_redraw,fm30_redraw_flow_physical,11,7,6,4,6,4,2,18.181818,-25.0,58.333333
@@ -60,6 +68,8 @@ original_success,band,when,baseline,intervention,branches,episodes,tasks,a,b,win
 0,within,earlier,fm30_redraw,fm30_redraw_both,7,7,6,4,3,2,3,-14.285714,-66.666667,33.333333
 0,within,earlier,fm30_redraw,fm20_redraw,7,7,6,4,5,2,1,14.285714,0.0,50.0
 0,within,earlier,fm30_redraw,fm20_redraw_c,7,7,6,4,4,2,2,0.0,-42.857143,42.857143
+0,within,earlier,fm30_redraw,fm30_redraw_delta,7,7,6,4,5,2,1,14.285714,-33.333333,55.555556
+0,within,earlier,fm30_redraw,fm30_redraw_absolute,7,7,6,4,4,2,2,0.0,-42.857143,42.857143
 0,within,earlier,fm30_redraw,fm30_redraw_flow_front,7,7,6,4,3,1,2,-14.285714,-55.555556,33.333333
 0,within,earlier,fm30_redraw,fm30_redraw_flow_back,7,7,6,4,3,1,2,-14.285714,-55.555556,33.333333
 0,within,earlier,fm30_redraw,fm30_redraw_flow_physical,7,7,6,4,4,2,2,0.0,-42.857143,42.857143
@@ -73,6 +83,8 @@ original_success,band,when,baseline,intervention,branches,episodes,tasks,a,b,win
 0,within,later,fm30_redraw,fm30_redraw_both,4,4,3,0,1,1,0,25.0,0.0,50.0
 0,within,later,fm30_redraw,fm20_redraw,4,4,3,0,1,1,0,25.0,0.0,100.0
 0,within,later,fm30_redraw,fm20_redraw_c,4,4,3,0,2,2,0,50.0,0.0,100.0
+0,within,later,fm30_redraw,fm30_redraw_delta,4,4,3,0,0,0,0,0.0,0.0,0.0
+0,within,later,fm30_redraw,fm30_redraw_absolute,4,4,3,0,2,2,0,50.0,0.0,100.0
 0,within,later,fm30_redraw,fm30_redraw_flow_front,4,4,3,0,1,1,0,25.0,0.0,50.0
 0,within,later,fm30_redraw,fm30_redraw_flow_back,4,4,3,0,1,1,0,25.0,0.0,100.0
 0,within,later,fm30_redraw,fm30_redraw_flow_physical,4,4,3,0,2,2,0,50.0,0.0,100.0
@@ -86,6 +98,8 @@ original_success,band,when,baseline,intervention,branches,episodes,tasks,a,b,win
 1,above,both,fm30_redraw,fm30_redraw_both,2,2,2,2,2,0,0,0.0,0.0,0.0
 1,above,both,fm30_redraw,fm20_redraw,2,2,2,2,2,0,0,0.0,0.0,0.0
 1,above,both,fm30_redraw,fm20_redraw_c,2,2,2,2,2,0,0,0.0,0.0,0.0
+1,above,both,fm30_redraw,fm30_redraw_delta,2,2,2,2,2,0,0,0.0,0.0,0.0
+1,above,both,fm30_redraw,fm30_redraw_absolute,2,2,2,2,2,0,0,0.0,0.0,0.0
 1,above,both,fm30_redraw,fm30_redraw_flow_front,2,2,2,2,2,0,0,0.0,0.0,0.0
 1,above,both,fm30_redraw,fm30_redraw_flow_back,2,2,2,2,1,0,1,-50.0,-100.0,0.0
 1,above,both,fm30_redraw,fm30_redraw_flow_physical,2,2,2,2,2,0,0,0.0,0.0,0.0
@@ -99,6 +113,8 @@ original_success,band,when,baseline,intervention,branches,episodes,tasks,a,b,win
 1,above,earlier,fm30_redraw,fm30_redraw_both,1,1,1,1,1,0,0,0.0,,
 1,above,earlier,fm30_redraw,fm20_redraw,1,1,1,1,1,0,0,0.0,,
 1,above,earlier,fm30_redraw,fm20_redraw_c,1,1,1,1,1,0,0,0.0,,
+1,above,earlier,fm30_redraw,fm30_redraw_delta,1,1,1,1,1,0,0,0.0,,
+1,above,earlier,fm30_redraw,fm30_redraw_absolute,1,1,1,1,1,0,0,0.0,,
 1,above,earlier,fm30_redraw,fm30_redraw_flow_front,1,1,1,1,1,0,0,0.0,,
 1,above,earlier,fm30_redraw,fm30_redraw_flow_back,1,1,1,1,1,0,0,0.0,,
 1,above,earlier,fm30_redraw,fm30_redraw_flow_physical,1,1,1,1,1,0,0,0.0,,
@@ -112,6 +128,8 @@ original_success,band,when,baseline,intervention,branches,episodes,tasks,a,b,win
 1,above,later,fm30_redraw,fm30_redraw_both,1,1,1,1,1,0,0,0.0,,
 1,above,later,fm30_redraw,fm20_redraw,1,1,1,1,1,0,0,0.0,,
 1,above,later,fm30_redraw,fm20_redraw_c,1,1,1,1,1,0,0,0.0,,
+1,above,later,fm30_redraw,fm30_redraw_delta,1,1,1,1,1,0,0,0.0,,
+1,above,later,fm30_redraw,fm30_redraw_absolute,1,1,1,1,1,0,0,0.0,,
 1,above,later,fm30_redraw,fm30_redraw_flow_front,1,1,1,1,1,0,0,0.0,,
 1,above,later,fm30_redraw,fm30_redraw_flow_back,1,1,1,1,0,0,1,-100.0,,
 1,above,later,fm30_redraw,fm30_redraw_flow_physical,1,1,1,1,1,0,0,0.0,,
@@ -125,6 +143,8 @@ original_success,band,when,baseline,intervention,branches,episodes,tasks,a,b,win
 1,within,both,fm30_redraw,fm30_redraw_both,32,17,12,29,31,3,1,6.25,-7.142857,21.052632
 1,within,both,fm30_redraw,fm20_redraw,32,17,12,29,31,2,0,6.25,0.0,15.151515
 1,within,both,fm30_redraw,fm20_redraw_c,32,17,12,29,32,3,0,9.375,0.0,22.580645
+1,within,both,fm30_redraw,fm30_redraw_delta,32,17,12,29,30,2,1,3.125,-6.896552,13.888889
+1,within,both,fm30_redraw,fm30_redraw_absolute,32,17,12,29,32,3,0,9.375,0.0,22.580645
 1,within,both,fm30_redraw,fm30_redraw_flow_front,32,17,12,29,31,2,0,6.25,0.0,15.151515
 1,within,both,fm30_redraw,fm30_redraw_flow_back,32,17,12,29,29,1,1,0.0,-9.090909,9.677419
 1,within,both,fm30_redraw,fm30_redraw_flow_physical,32,17,12,29,31,2,0,6.25,0.0,15.151515
@@ -138,6 +158,8 @@ original_success,band,when,baseline,intervention,branches,episodes,tasks,a,b,win
 1,within,earlier,fm30_redraw,fm30_redraw_both,16,16,12,13,15,3,1,12.5,-14.285714,41.176471
 1,within,earlier,fm30_redraw,fm20_redraw,16,16,12,13,15,2,0,12.5,0.0,29.411765
 1,within,earlier,fm30_redraw,fm20_redraw_c,16,16,12,13,16,3,0,18.75,0.0,44.444444
+1,within,earlier,fm30_redraw,fm30_redraw_delta,16,16,12,13,15,2,0,12.5,0.0,29.411765
+1,within,earlier,fm30_redraw,fm30_redraw_absolute,16,16,12,13,16,3,0,18.75,0.0,44.444444
 1,within,earlier,fm30_redraw,fm30_redraw_flow_front,16,16,12,13,15,2,0,12.5,0.0,29.411765
 1,within,earlier,fm30_redraw,fm30_redraw_flow_back,16,16,12,13,13,1,1,0.0,-16.666667,20.0
 1,within,earlier,fm30_redraw,fm30_redraw_flow_physical,16,16,12,13,15,2,0,12.5,0.0,29.411765
@@ -151,6 +173,8 @@ original_success,band,when,baseline,intervention,branches,episodes,tasks,a,b,win
 1,within,later,fm30_redraw,fm30_redraw_both,16,16,12,16,16,0,0,0.0,0.0,0.0
 1,within,later,fm30_redraw,fm20_redraw,16,16,12,16,16,0,0,0.0,0.0,0.0
 1,within,later,fm30_redraw,fm20_redraw_c,16,16,12,16,16,0,0,0.0,0.0,0.0
+1,within,later,fm30_redraw,fm30_redraw_delta,16,16,12,16,15,0,1,-6.25,-21.448413,0.0
+1,within,later,fm30_redraw,fm30_redraw_absolute,16,16,12,16,16,0,0,0.0,0.0,0.0
 1,within,later,fm30_redraw,fm30_redraw_flow_front,16,16,12,16,16,0,0,0.0,0.0,0.0
 1,within,later,fm30_redraw,fm30_redraw_flow_back,16,16,12,16,16,0,0,0.0,0.0,0.0
 1,within,later,fm30_redraw,fm30_redraw_flow_physical,16,16,12,16,16,0,0,0.0,0.0,0.0

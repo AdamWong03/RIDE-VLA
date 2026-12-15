@@ -217,7 +217,10 @@ def test_front_recheck_retries_pixels_only_and_rejects_state_changes_on_both_sid
     env = SimpleNamespace(state=before, pose=1)
     observe.check_restored(env, before, 1, live, live.copy, "case", 7)
     with pytest.raises(ReplayPixelsError, match="case replan 7 channels=1 max=1"):
-        observe.check_restored(env, before, 1, live, other.copy, "case", 7)
+        observe.check_restored(env, before, 1, live, other.copy, "case", 7, limit=2)
+    frames = iter((other, other, live.copy()))
+    assert observe.check_restored(env, before, 1, live, lambda: next(frames), "case", 7, limit=2) is None
+    assert not live.any()
     with pytest.raises(RuntimeError, match="camera") as err:
         observe.check_restored(env, before, 2, live, lambda: pytest.fail("should not render"), "case", 7)
     assert not isinstance(err.value, ReplayPixelsError)
@@ -273,6 +276,7 @@ def test_cost_includes_saved_continuations_from_interrupted_runs_only(tmp_path):
         "planned Namespace(model='fm30', views=['p', 'motion'], phase='e2', split='primary', seed=3, "
         "gpu=0, workers=8) total 10 missing 8\nloading fm30 abc\norder and padding checks 123\n"
         f"matched wrist s-1 2 17 2 1 {'a' * 64} {'b' * 64}\n"
+        f"matched front s-1 2 3 1 1 {'c' * 64} {'d' * 64}\n"
         "ready fm30 40.0 s\nepisode 3 fm30 p s-1 2 19 5.67\nepisode 5 fm30 motion s-1 2 25 1.23\nTraceback\n"
     )
     row = job(path, {"fm30": {"sha256": "abc"}})
@@ -282,6 +286,9 @@ def test_cost_includes_saved_continuations_from_interrupted_runs_only(tmp_path):
     assert row["wrist_matches"] == 1
     assert row["wrist_extra_renders"] == 17
     assert row["wrist_max_changed_channels"] == 2
+    assert row["front_matches"] == 1
+    assert row["front_extra_renders"] == 3
+    assert row["front_max_changed_channels"] == 1
     assert row["wall_s"] is None
     path.write_text(path.read_text().removesuffix("Traceback\n"))
     with pytest.raises(ValueError, match="interrupted worker"):

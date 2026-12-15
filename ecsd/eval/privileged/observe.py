@@ -25,8 +25,8 @@ class ReplayPixelsError(RuntimeError):
     """Only a render differs. No physical, controller, clock or RNG divergence is retried."""
 
 
-def check_restored(env, before, native, live, render, uid, j):
-    """Require the restored view and state to agree even after the second sensor call."""
+def check_restored(env, before, native, live, render, uid, j, *, limit=1024):
+    """Check the original live frame. Validation renders never become policy inputs."""
 
     def check():
         changed = [
@@ -42,9 +42,18 @@ def check_restored(env, before, native, live, render, uid, j):
     check()
     if not np.array_equal(repeated, live):
         diff = np.abs(live.astype(np.int16) - repeated)
+        changed, maximum = np.count_nonzero(diff), diff.max()
+        original, variant = digest(live), digest(repeated)
+        for attempt in range(1, limit + 1):
+            candidate = render()
+            check()
+            if np.array_equal(candidate, live):
+                msg = f"matched front {uid} {j} {attempt} {changed} {maximum} {variant} {original}\n"
+                os.write(1, msg.encode())
+                return
         raise ReplayPixelsError(
-            f"Restored front RGB mismatch {uid} replan {j} channels={np.count_nonzero(diff)} "
-            f"max={diff.max()} live={digest(live)} restored={digest(repeated)}"
+            f"Restored front RGB mismatch {uid} replan {j} channels={changed} "
+            f"max={maximum} live={original} restored={variant}"
         )
 
 
