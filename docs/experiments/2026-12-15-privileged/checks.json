@@ -107,6 +107,16 @@
       "axial_nulls": 58,
       "reuse": 0
     },
+    "geometry_reserve": {
+      "replans": 43274,
+      "episodes": 1256,
+      "steps_including_replay": 214029,
+      "elapsed_worker_s": 51842.640999999996,
+      "camera_frames": 43274,
+      "same_pixels": 0,
+      "axial_nulls": 124,
+      "reuse": 0
+    },
     "language_outcomes": {
       "replans": 73623,
       "episodes": 2240,

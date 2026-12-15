@@ -85,6 +85,7 @@ from ecsd.eval.privileged.touch import at_contact, report
 from ecsd.eval.privileged.transfer import shifts
 from ecsd.eval.privileged.transitions import informative
 from ecsd.eval.privileged.utility import concentration, first_chunk
+from ecsd.eval.privileged.verify_tables import check_controls
 
 DOCS = Path(__file__).resolve().parents[1] / "docs/experiments/2026-12-15-privileged"
 
@@ -262,6 +263,17 @@ def test_first_matching_start_is_outcome_blind_and_does_not_cover_up_physics_dri
         first_matching_start(base, [dict(first, physics=[3, 2]), exact])
     with pytest.raises(ValueError, match="identical wrist"):
         first_matching_start(base, [dict(first, wrist=[1, 2]), exact])
+
+
+def test_nested_control_verification_matches_units_and_durations_in_any_order():
+    source = [{"uid": "a", "fm30_p_steps": "95"}, {"uid": "b", "fm30_p_steps": "90"}]
+    a, b = ({"uid": "a", "steps": "95"}, {"uid": "b", "steps": "90"})
+    cols = {"steps": "fm30_p_steps"}
+    check_controls(source, [b, a], {"a", "b"}, cols)
+    with pytest.raises(ValueError, match="control IDs"):
+        check_controls(source, [a, a], {"a", "b"}, cols)
+    with pytest.raises(ValueError, match="control for b in steps"):
+        check_controls(source, [dict(b, steps="95")], {"b"}, cols)
 
 
 def test_camera_null_rerender_must_match_the_original_control_through_termination():

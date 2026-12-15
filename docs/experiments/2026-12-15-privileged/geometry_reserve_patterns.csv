@@ -1,0 +1,12 @@
+track,original_success,factor_a,factor_b,arms_00_10_01_11,units,tasks,outcomes_00_10_01_11,n
+camera,,undo_twist,undo_position_and_swing,fm30_p fm30_swing fm30_twist fm30_c,314,40,0001,6
+camera,,undo_twist,undo_position_and_swing,fm30_p fm30_swing fm30_twist fm30_c,314,40,0011,6
+camera,,undo_twist,undo_position_and_swing,fm30_p fm30_swing fm30_twist fm30_c,314,40,0101,6
+camera,,undo_twist,undo_position_and_swing,fm30_p fm30_swing fm30_twist fm30_c,314,40,0111,5
+camera,,undo_twist,undo_position_and_swing,fm30_p fm30_swing fm30_twist fm30_c,314,40,1000,1
+camera,,undo_twist,undo_position_and_swing,fm30_p fm30_swing fm30_twist fm30_c,314,40,1001,4
+camera,,undo_twist,undo_position_and_swing,fm30_p fm30_swing fm30_twist fm30_c,314,40,1011,5
+camera,,undo_twist,undo_position_and_swing,fm30_p fm30_swing fm30_twist fm30_c,314,40,1100,5
+camera,,undo_twist,undo_position_and_swing,fm30_p fm30_swing fm30_twist fm30_c,314,40,1101,13
+camera,,undo_twist,undo_position_and_swing,fm30_p fm30_swing fm30_twist fm30_c,314,40,1110,6
+camera,,undo_twist,undo_position_and_swing,fm30_p fm30_swing fm30_twist fm30_c,314,40,1111,257

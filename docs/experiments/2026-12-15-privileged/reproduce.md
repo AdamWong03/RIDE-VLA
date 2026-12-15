@@ -6,7 +6,7 @@ The original server-side working directory is `runs/privileged_20261215/` under 
 
 From the repository root run `python -m ecsd.eval.privileged.verify_tables --core`. This reselects both sets of branches from E1 outcomes and durations, checks the corresponding E2 control durations and recomputes the primary paired, factorial and signal tables. For primary and reserve it also reconstructs the six E3 outcomes and durations from the command records, checks them against E2 and recomputes the paired estimates, task counts, clipping and movement distances. The script uses a temporary directory and compares the resulting bytes with the published CSVs. Use the pinned NumPy version and one BLAS thread for exact comparisons. This checks the aggregation and selection. Verifying the simulator histories and the policy itself requires the server assets.
 
-It also rebuilds the primary camera decomposition and the E1 subgroups, including task-matched angle comparisons. Pooled comparisons require both views of the indicated policy in every included block.
+It also checks that the camera decomposition on both splits and the primary timing controls reuse the E1 outcomes and step counts. It rebuilds the camera tables and E1 subgroups, including task-matched angle comparisons. Pooled comparisons require both views of the indicated policy in every included block.
 
 ## Environment
 
@@ -297,7 +297,7 @@ do
 done
 ```
 
-On the original host, two primary identities differed from the existing C runs at the wrist sensor. Keep those runs and reproduce only the affected conditions in a separate directory. Omit this step and leave the replay array empty if identities already match.
+On the original host, two primary identities differed from the existing C runs and one reserve identity differed from P at the wrist sensor. Keep those runs and reproduce only the affected conditions in separate directories. Omit this step and leave the replay array empty if identities already match.
 
 ```bash
 replay_camera_identity() {
@@ -313,6 +313,7 @@ replay_camera_identity() {
         --split "$split" --seed 20261215 --views "$view" --workers 1 --graph
 }
 replay_camera_identity G0null primary twist 'libero_10-0738|libero_goal-0988'
+replay_camera_identity G1null reserve swing 'libero_goal-1066'
 ```
 
 Collect after the ordinary P and C controls are available. The collector checks the unchanged prefix through the first wrist discrepancy and requires a full identity match. Pass repeat roots in acquisition order. In a fresh run supply only roots for the actual mismatches in that run.
@@ -327,6 +328,7 @@ do
         replay=(--null-replay "$R/technical/G0null")
     else
         name=geometry_reserve
+        replay=(--null-replay "$R/technical/G1null")
     fi
     python -m ecsd.eval.privileged.collect --camera-only --docs "$J" --root "$R" \
         --split "$split" --out "$R/$name.csv" --arms fm30_p fm30_c fm30_swing fm30_twist "${replay[@]}"

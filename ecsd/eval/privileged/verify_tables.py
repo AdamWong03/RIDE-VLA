@@ -15,6 +15,17 @@ from ecsd.eval.privileged.manifest import SEED, read, write_csv
 from ecsd.eval.privileged.stats import load_csv
 
 
+def check_controls(source, records, expected, columns):
+    """A nested study must use the same E1 outcomes and durations, including after technical repeats."""
+    lookup = {row["uid"]: row for row in source}
+    if len(records) != len(expected) or {r["uid"] for r in records} != expected:
+        raise ValueError("Different E1 control IDs")
+    for row in records:
+        for key, original in columns.items():
+            if row[key] != lookup[row["uid"]][original]:
+                raise ValueError(f"Different E1 control for {row['uid']} in {key}")
+
+
 def reselect(folder, split):
     suffix = "" if split == "primary" else "_reserve"
     manifest = [r for r in read(folder / "manifest.csv") if r["split"] == split]
@@ -29,6 +40,16 @@ def reselect(folder, split):
     }
     if len(result) != len(source) or any(r["split"] != split or int(r["seed"]) != SEED for r in source):
         raise ValueError("Wrong source block for branch selection")
+    cameras = {r["uid"] for r in manifest if r["track"] == "camera"}
+    common = {k: k for k in ("split", "seed", "fm30_p", "fm30_c", "fm30_p_steps", "fm30_c_steps")}
+    check_controls(source, load_csv(folder / f"geometry{suffix}.csv"), cameras, common)
+    if split == "primary":
+        timing = {k: k for k in ("fm30_late", "fm30_late_switch", "fm30_late_steps")}
+        check_controls(source, load_csv(folder / "timing.csv"), set(result), common | timing)
+    touch = folder / f"touch_{split}.csv"
+    if touch.exists():
+        columns = {"p": "fm30_p", "late": "fm30_late", "step": "fm30_late_switch"}
+        check_controls(source, load_csv(touch), set(result), columns)
     selected = select(manifest, result)
     write_csv(folder / f"branches{suffix}.csv", selected)
     stored = load_csv(folder / f"e2{suffix}.csv")
@@ -76,6 +97,10 @@ def rebuild(d, core):
     run("utility")
     run("recovery", "--reserve")
     table("geometry_primary", "geometry", study="geometry")
+    table("geometry_reserve", study="geometry")
+    table("geometry", "geometry", "geometry_reserve", study="geometry")
+    geometry = [d / "geometry.csv", d / "geometry_reserve.csv"]
+    run("groups", "--study", "geometry", "--out", d / "geometry_groups.csv", *geometry)
     run("groups", "--study", "e1", "--out", d / "e1_groups.csv", d / "e1.csv", d / "e1_reserve.csv")
     if core:
         return
@@ -85,38 +110,31 @@ def rebuild(d, core):
     table("repeat", "e1", "e1_second")
     table("e2_reserve", study="e2")
     table("e2_expanded", "e2", "e2_reserve", study="e2")
-    table("geometry_reserve", study="geometry")
-    table("geometry", "geometry", "geometry_reserve", study="geometry")
     for split in ("primary", "reserve"):
         run("touch", "--split", split)
-    tables = {
-        "geometry": ["geometry", "geometry_reserve"],
-        "language": ["language_outcomes", "language_reserve", "language_rest"],
-    }
-    for study, names in tables.items():
-        inputs = [d / (x + ".csv") for x in names]
-        run("groups", "--study", study, "--out", d / (study + "_groups.csv"), *inputs)
-        if study == "language":
-            run("items", "--study", study, *inputs)
-            for key in ("language", "language_reserve", "language_rest"):
-                table(key, "language_outcomes" if key == "language" else key, study="language")
-            table("language_followup", "language_reserve", "language_rest", study="language")
-            table("language_all", *names, study="language")
-            run("routing", *inputs)
+    names = ("language_outcomes", "language_reserve", "language_rest")
+    inputs = [d / (x + ".csv") for x in names]
+    run("groups", "--study", "language", "--out", d / "language_groups.csv", *inputs)
+    run("items", "--study", "language", *inputs)
+    for name in names:
+        table("language" if name == "language_outcomes" else name, name, study="language")
+    table("language_followup", "language_reserve", "language_rest", study="language")
+    table("language_all", *names, study="language")
+    run("routing", *inputs)
     run("goal_stats")
 
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--docs", type=Path, default=Path("docs/experiments/2026-12-15-privileged"))
-    p.add_argument("--core", action="store_true", help="Primary E1, E2 and camera study, E1 groups and both E3 splits")
+    p.add_argument("--core", action="store_true", help="Primary E1 and E2, both splits of E1 groups, camera and E3")
     args = p.parse_args()
     names = "manifest e1 timing e2 e2_signals e2_support primary_fm30_p_landmarks coupling"
     names += " e2_events e2_field_steps e3_commands e3_distances channel_replay"
     names += " e1_reserve e2_reserve e3_reserve_commands e3_reserve_distances geometry census"
-    names += " e2_reserve_support reserve_fm30_p_landmarks"
+    names += " e2_reserve_support reserve_fm30_p_landmarks geometry_reserve"
     if not args.core:
-        names += " e1_second geometry_reserve touch_primary touch_reserve"
+        names += " e1_second touch_primary touch_reserve"
         names += " language retrieval choices reach vacancy"
         for f in ("language_outcomes", "language_reserve", "language_rest"):
             names += " " + f + " " + f + "_stages"

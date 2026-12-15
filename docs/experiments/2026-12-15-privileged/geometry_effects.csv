@@ -1,0 +1,6 @@
+track,original_success,factor_a,factor_b,arms_00_10_01_11,units,tasks,effect,pp,lo,hi
+camera,,undo_twist,undo_position_and_swing,fm30_p fm30_swing fm30_twist fm30_c,474,40,a_at_0,0.750469,-3.056637,4.634289
+camera,,undo_twist,undo_position_and_swing,fm30_p fm30_swing fm30_twist fm30_c,474,40,a_at_1,7.103398,1.572175,13.001257
+camera,,undo_twist,undo_position_and_swing,fm30_p fm30_swing fm30_twist fm30_c,474,40,b_at_0,-3.11132,-8.129608,1.429022
+camera,,undo_twist,undo_position_and_swing,fm30_p fm30_swing fm30_twist fm30_c,474,40,b_at_1,3.241609,-0.855289,6.810135
+camera,,undo_twist,undo_position_and_swing,fm30_p fm30_swing fm30_twist fm30_c,474,40,interaction,6.352929,-0.044577,13.205228
