@@ -56,6 +56,13 @@ NOSD_JETSON_CONFIG=configs/real_robot/jetson_wrist.yaml \
 `robot_backend=pymycobot-readonly`、`robot_error_code=2`；腕部相机预览
 `640×480, frame_index=1007, timestamp_source=user_space_receive`。
 
+Phase 4 提交 `2828de280244daeeaf430eba0067b0f9928dba59` 也已通过新 bundle 在 Jetson 上 fast-forward 部署
+（`/home/jetson/RIDE-VLA`, tree `1d9cc567bef616f32b33ccaa30d9d14ae7128bb6`），远端全套
+`real_robot/tests` 为 **79 passed**（`docs/real_robot/test_logs/phase4_jetson_pytest_79.log`）；随后停止旧进程、
+用 `scripts/real_robot/jetson_start.sh` 重新启动更新后服务，确认监听 `0.0.0.0:8766` 并返回
+read-only/dry-run 启动日志，短时 TimeSync 验证 RTT median 7.052 ms、半 RTT 3.526 ms、offset 56527362.436 ms
+（`phase4_service_restart_timesync_verify.jsonl`），验证后已优雅停止该测试后台进程（避免遗留无人监督服务）。
+
 ### 1.3 Windows 运行时配置与一键启动（本机执行入口）
 
 Windows 代码与 Phase 3 相比未重写；依赖与启动步骤在
@@ -329,5 +336,5 @@ PI0Pytorch，仅验证张量形状、条件/mask、归一化和反向传播，�
 | 训练接口 smoke | `real_robot/training_smoke.py`、`docs/real_robot/test_logs/phase4_training_interface_smoke.json`、`outputs/test_logs/phase4_training_smoke_test_only/` 与 `phase4_training_interface_smoke_checkpoints/` |
 | 现场最小清单 | `docs/real_robot/phase4_onsite_checklist.md` |
 | 日志与测试 | `docs/real_robot/test_logs/phase4_*`，全套真实机器人测试 79 passed（`phase4_pytest_sandbox.log`） |
-| 离线 bundle | 原始 `outputs/RIDE-VLA-real-robot-jetcobot-nosd.bundle`；Phase 4 更新包 `outputs/RIDE-VLA-real-robot-jetcobot-nosd-phase4.bundle`（若已生成） |
+| 离线 bundle | 原始 `outputs/RIDE-VLA-real-robot-jetcobot-nosd.bundle`；Phase 4 更新包 `outputs/RIDE-VLA-real-robot-jetcobot-nosd-phase4.bundle`（包含 Phase 4 最终提交） |
 | GitHub 远端分支/commit | `real-robot/jetcobot-nosd`；推送受沙箱无 GitHub 凭据阻塞，见 `phase4_github_push_attempt.log`，最终 SHA 见回复 |

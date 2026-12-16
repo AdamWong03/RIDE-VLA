@@ -1,0 +1,12 @@
+Phase 4 Jetson deployment update
+2026-12-16T22:53:17+08:00
+/home/jetson/RIDE-VLA-real-robot-jetcobot-nosd-phase4.bundle is okay
+The bundle contains this ref:
+2828de280244daeeaf430eba0067b0f9928dba59 refs/heads/real-robot/jetcobot-nosd
+The bundle records a complete history.
+From /home/jetson/RIDE-VLA-real-robot-jetcobot-nosd-phase4.bundle
+ * branch            real-robot/jetcobot-nosd -> FETCH_HEAD
+HEAD is now at 2828de2 Add Phase 4 deployment verification logs, negative checks and CPU training interface smoke
+HEAD=2828de280244daeeaf430eba0067b0f9928dba59
+TREE=1d9cc567bef616f32b33ccaa30d9d14ae7128bb6
+ M scripts/real_robot/jetson_start.sh
