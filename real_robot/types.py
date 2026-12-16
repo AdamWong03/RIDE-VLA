@@ -194,6 +194,12 @@ class CommandResult:
     feedback_state: Optional[RobotState] = None
     feedback_t_mono_ns: Optional[int] = None
     note: str = ""
+    # Optional transport-level execution trace (planned control backend): exact send-call
+    # start/complete timestamps and per-call details.  RobotInterface.t_dispatch_* is the
+    # return timestamp of backend.apply_action(); trace timestamps locate the actual sends.
+    dispatch_started_mono_ns: Optional[int] = None
+    dispatch_completed_mono_ns: Optional[int] = None
+    dispatch_trace: Optional[dict[str, Any]] = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -209,6 +215,9 @@ class CommandResult:
             "t_validate_mono_ns": self.t_validate_mono_ns,
             "t_dispatch_mono_ns": self.t_dispatch_mono_ns,
             "t_dispatch_wall_ns": self.t_dispatch_wall_ns,
+            "dispatch_started_mono_ns": self.dispatch_started_mono_ns,
+            "dispatch_completed_mono_ns": self.dispatch_completed_mono_ns,
+            "dispatch_trace": self.dispatch_trace,
             "feedback_state": self.feedback_state.to_dict() if self.feedback_state else None,
             "feedback_t_mono_ns": self.feedback_t_mono_ns,
             "note": self.note,

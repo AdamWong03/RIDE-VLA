@@ -1,0 +1,623 @@
+{
+  "schema_version": "nosd-unified-windows-ui/1",
+  "software_version": "0.1.0",
+  "git_commit": "bea70875271c2ddbed6adb36bb49857ec157426f",
+  "started_iso": "2026-12-16T20:15:56.095+08:00",
+  "host": {
+    "platform": "windows",
+    "window_root": "/tmp/phase3_int_windows",
+    "motion_control": "disabled_on_windows; jetson local safety layer only",
+    "jetson_connected": true,
+    "jetson_error": null,
+    "dry_run": true,
+    "write_enabled": false,
+    "robot_backend": "pymycobot-readonly",
+    "safety_profile_id": "unverified-jetcobot-on-site",
+    "safety_verified": false,
+    "wrist_preview_available": true
+  },
+  "robot": {
+    "state": {
+      "t_mono_ns": 108276309740153,
+      "t_wall_ns": 1797423405646872174,
+      "source": "pymycobot-readonly",
+      "joints_deg": [
+        0.96,
+        12.21,
+        -104.5,
+        -13.88,
+        18.1,
+        40.86
+      ],
+      "gripper_value": 98.0,
+      "eef_pose_mm_deg": [
+        130.7,
+        -47.3,
+        170.5,
+        156.02,
+        2.49,
+        -133.02
+      ],
+      "error_code": 2,
+      "is_moving": false,
+      "is_paused": false,
+      "fresh_mode": 1,
+      "power_on": 1,
+      "controller_connected": 1,
+      "read_latency_ms": 104.509
+    },
+    "last_error": null,
+    "consecutive_errors": 0
+  },
+  "joystick": {
+    "snapshot": {
+      "connected": true,
+      "device": "/dev/input/js0",
+      "axes": {
+        "0": 0,
+        "1": 0,
+        "2": 0,
+        "3": 0,
+        "4": -32767,
+        "5": -32767,
+        "6": 0,
+        "7": 0
+      },
+      "buttons": {
+        "0": 0,
+        "1": 0,
+        "2": 0,
+        "3": 0,
+        "4": 0,
+        "5": 0,
+        "6": 0,
+        "7": 0,
+        "8": 0,
+        "9": 0,
+        "10": 0,
+        "11": 0,
+        "12": 0,
+        "13": 0,
+        "14": 0
+      },
+      "last_event_mono_ns": 108185847323025,
+      "events_received": 23,
+      "error": null,
+      "backend": "linux_js"
+    },
+    "intent": {
+      "joint_dirs": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "gripper_delta": 0,
+      "gripper_set": null,
+      "step_change": 0,
+      "reset_target": false,
+      "active": false
+    },
+    "mapping": {
+      "device": "/dev/input/js0",
+      "deadzone": 8000,
+      "dominant_axis": true,
+      "dominant_axis_pairs": [
+        [
+          0,
+          1
+        ],
+        [
+          2,
+          3
+        ],
+        [
+          6,
+          7
+        ]
+      ],
+      "axis_bindings": {
+        "1": {
+          "joint": 0,
+          "sign": -1
+        },
+        "0": {
+          "joint": 1,
+          "sign": -1
+        },
+        "7": {
+          "joint": 2,
+          "sign": -1
+        },
+        "3": {
+          "joint": 3,
+          "sign": -1
+        },
+        "2": {
+          "joint": 4,
+          "sign": -1
+        }
+      },
+      "button_joint_bindings": {
+        "1": {
+          "joint": 5,
+          "delta": 1
+        },
+        "3": {
+          "joint": 5,
+          "delta": -1
+        }
+      },
+      "gripper_inc_button": 0,
+      "gripper_dec_button": 4,
+      "gripper_close_button": 7,
+      "gripper_open_button": 9,
+      "step_up_button": 6,
+      "step_down_button": 8,
+      "select_button": 10,
+      "start_button": 11,
+      "trigger_open_axis": 4,
+      "trigger_step_down_axis": 5,
+      "trigger_threshold": 0.99
+    }
+  },
+  "teleop": {
+    "candidate_action": {
+      "joint_targets_deg": [
+        0.96,
+        12.21,
+        -104.5,
+        -13.88,
+        18.1,
+        40.86
+      ],
+      "gripper_target": 98.0
+    },
+    "accepted": false,
+    "violations": [
+      "safety_profile_unverified:unverified-jetcobot-on-site",
+      "robot_error_code_nonzero:2"
+    ],
+    "step_deg": 2.0,
+    "t_mono_ns": 108276347040962,
+    "note": "safety_profile_unverified:unverified-jetcobot-on-site; robot_error_code_nonzero:2",
+    "dry_run": true,
+    "dispatched": false
+  },
+  "cameras": {
+    "external_a": {
+      "name": "external_a",
+      "role": "nominal_scene",
+      "info": {
+        "name": "external_a",
+        "position_label": "nominal_scene",
+        "save_format": "png",
+        "orientation": {
+          "rotate_deg": 0,
+          "flip_h": false,
+          "flip_v": false
+        },
+        "source": "synthetic",
+        "requested_width": 64,
+        "requested_height": 48,
+        "requested_fps": 15.0,
+        "width": 64,
+        "height": 48,
+        "actual_fps_reported": 15.0,
+        "pixel_format": "BGR_SYNTHETIC",
+        "fourcc": "SYNT",
+        "resolved_path": null,
+        "path_source": "synthetic"
+      },
+      "stats": {
+        "camera_name": "external_a",
+        "frames_valid": 69,
+        "frames_invalid": 0,
+        "dropped_frames": 1,
+        "read_failures": 0,
+        "last_frame_index": 68,
+        "first_mono_ns": 51745415960550,
+        "last_mono_ns": 51749948443210,
+        "actual_fps": 15.002815256219865,
+        "last_error": null,
+        "last_error_mono_ns": null
+      },
+      "latest_frame_index": 68,
+      "latest_t_mono_ns": 51749948443210,
+      "latest_t_wall_ns": 1797423356052315492,
+      "latest_t_receive_mono_ns": 51749948443210,
+      "last_error": null,
+      "started": true
+    },
+    "external_b": {
+      "name": "external_b",
+      "role": "perturbed_scene",
+      "info": {
+        "name": "external_b",
+        "position_label": "perturbed_scene",
+        "save_format": "png",
+        "orientation": {
+          "rotate_deg": 0,
+          "flip_h": false,
+          "flip_v": false
+        },
+        "source": "synthetic",
+        "requested_width": 64,
+        "requested_height": 48,
+        "requested_fps": 15.0,
+        "width": 64,
+        "height": 48,
+        "actual_fps_reported": 15.0,
+        "pixel_format": "BGR_SYNTHETIC",
+        "fourcc": "SYNT",
+        "resolved_path": null,
+        "path_source": "synthetic"
+      },
+      "stats": {
+        "camera_name": "external_b",
+        "frames_valid": 69,
+        "frames_invalid": 0,
+        "dropped_frames": 1,
+        "read_failures": 0,
+        "last_frame_index": 68,
+        "first_mono_ns": 51745415793238,
+        "last_mono_ns": 51749948914253,
+        "actual_fps": 15.000702556801256,
+        "last_error": null,
+        "last_error_mono_ns": null
+      },
+      "latest_frame_index": 68,
+      "latest_t_mono_ns": 51749948914253,
+      "latest_t_wall_ns": 1797423356052786284,
+      "latest_t_receive_mono_ns": 51749948914253,
+      "last_error": null,
+      "started": true
+    },
+    "wrist": {
+      "name": "wrist",
+      "role": "shared_wrist",
+      "info": {
+        "name": "wrist",
+        "position_label": "wrist",
+        "save_format": "png",
+        "orientation": {
+          "rotate_deg": 0,
+          "flip_h": false,
+          "flip_v": false
+        },
+        "device_by_path": "/dev/v4l/by-path/platform-3610000.usb-usb-0:2.2:1.0-video-index0",
+        "device_fallback": null,
+        "resolved_path": "/dev/video0",
+        "path_source": "by_path",
+        "requested_width": 640,
+        "requested_height": 480,
+        "requested_fps": 15.0,
+        "requested_fourcc": "YUYV",
+        "width": 640,
+        "height": 480,
+        "actual_fps_reported": 15.0,
+        "fourcc": "YUYV",
+        "pixel_format": "YUYV",
+        "backend": "opencv_v4l2"
+      },
+      "stats": {
+        "camera_name": "wrist",
+        "frames_valid": 1359,
+        "frames_invalid": 0,
+        "dropped_frames": 0,
+        "read_failures": 0,
+        "last_frame_index": 1358,
+        "first_mono_ns": 108185846346260,
+        "last_mono_ns": 108276375676813,
+        "actual_fps": 15.00066322930517,
+        "last_error": null,
+        "last_error_mono_ns": null
+      },
+      "latest_frame_index": 1359,
+      "latest_t_mono_ns": 108276443401303,
+      "latest_t_wall_ns": 1797423405780534252,
+      "latest_t_receive_mono_ns": 108276443401303,
+      "latest_remote_received_mono_ns": 51749927717455,
+      "timestamp_source": "user_space_receive",
+      "location": "jetson",
+      "last_error": null,
+      "started": true,
+      "preview_seq": 44
+    }
+  },
+  "timesync": {
+    "log_path": "/tmp/phase3_int_windows/timesync.jsonl",
+    "rounds": 4,
+    "latest_calibration": {
+      "client_id": "sandbox-host",
+      "server_id": "jetson-jetcobot",
+      "ref_client_mono_ns": 51748523431437,
+      "offset_ns": 56526549221342.836,
+      "drift_ratio": 0.0,
+      "drift_ppm": 0.0,
+      "rtt_min_ns": 8998432,
+      "rtt_median_ns": 9414950.0,
+      "rtt_p95_ns": 14938611.0,
+      "offset_bound_min_ns": 56526543517567.0,
+      "offset_bound_max_ns": 56526553087533.0,
+      "residual_rms_ns": 1161614.1704368633,
+      "residual_max_ns": 1629326.6640625,
+      "samples_total": 8,
+      "samples_used": 3,
+      "samples_rejected": 5,
+      "rejected_reasons": [
+        "sample[1]:high_rtt=15478552ns>13497648ns",
+        "sample[2]:high_rtt=19548710ns>13497648ns",
+        "sample[4]:high_rtt=15279011ns>13497648ns",
+        "sample[6]:high_rtt=16837998ns>13497648ns",
+        "sample[7]:high_rtt=15576728ns>13497648ns"
+      ],
+      "method": "low_rtt_midpoint_offset_only",
+      "drift_estimated": false,
+      "drift_span_ns": 99321070.0,
+      "type": "calibration"
+    },
+    "last_round": {
+      "type": "round",
+      "round_mono_ns": 51748620578617,
+      "samples": 8,
+      "valid_samples": 8,
+      "error": null,
+      "anomalies": [],
+      "calibration": {
+        "client_id": "sandbox-host",
+        "server_id": "jetson-jetcobot",
+        "ref_client_mono_ns": 51748523431437,
+        "offset_ns": 56526549221342.836,
+        "drift_ratio": 0.0,
+        "drift_ppm": 0.0,
+        "rtt_min_ns": 8998432,
+        "rtt_median_ns": 9414950.0,
+        "rtt_p95_ns": 14938611.0,
+        "offset_bound_min_ns": 56526543517567.0,
+        "offset_bound_max_ns": 56526553087533.0,
+        "residual_rms_ns": 1161614.1704368633,
+        "residual_max_ns": 1629326.6640625,
+        "samples_total": 8,
+        "samples_used": 3,
+        "samples_rejected": 5,
+        "rejected_reasons": [
+          "sample[1]:high_rtt=15478552ns>13497648ns",
+          "sample[2]:high_rtt=19548710ns>13497648ns",
+          "sample[4]:high_rtt=15279011ns>13497648ns",
+          "sample[6]:high_rtt=16837998ns>13497648ns",
+          "sample[7]:high_rtt=15576728ns>13497648ns"
+        ],
+        "method": "low_rtt_midpoint_offset_only",
+        "drift_estimated": false,
+        "drift_span_ns": 99321070.0,
+        "type": "calibration"
+      }
+    },
+    "recent_anomalies": [],
+    "started_mono_ns": 51745414479292
+  },
+  "recording": {
+    "schema_version": "nosd-distributed-session/1",
+    "session_id": "sess_20261216_201552_f500cc8a",
+    "episode_id": "ep_20261216_201552_pick_place_red_block_b23b23",
+    "task_id": "pick_place_red_block",
+    "instruction": "Pick up the red block and place it in the tray.",
+    "operator": "sandbox-integration",
+    "notes": "non-motion integration: synthetic external_a/b + real Jetson wrist/read-only robot",
+    "state": "recording",
+    "created_mono_ns": 51746824496125,
+    "created_wall_ns": 1797423352928368555,
+    "windows_host": "claude",
+    "windows_platform": "Linux-6.8.0-149-generic-x86_64-with-glibc2.35",
+    "windows_client_id": "sandbox-host",
+    "camera_configs": [
+      {
+        "name": "external_a",
+        "position_label": "nominal_scene",
+        "source": "synthetic",
+        "device_by_path": null,
+        "device_fallback": null,
+        "width": 64,
+        "height": 48,
+        "fps": 15.0,
+        "pixel_format": "YUYV",
+        "fourcc": "YUYV",
+        "save_format": "png",
+        "jpeg_quality": 95,
+        "queue_size": 64,
+        "color_order": "BGR",
+        "windows_device_id": null,
+        "windows_guid": null,
+        "windows_index": null,
+        "windows_backend": "dshow",
+        "windows_expected_name": null,
+        "rotate_deg": 0,
+        "flip_h": false,
+        "flip_v": false
+      },
+      {
+        "name": "external_b",
+        "position_label": "perturbed_scene",
+        "source": "synthetic",
+        "device_by_path": null,
+        "device_fallback": null,
+        "width": 64,
+        "height": 48,
+        "fps": 15.0,
+        "pixel_format": "YUYV",
+        "fourcc": "YUYV",
+        "save_format": "png",
+        "jpeg_quality": 95,
+        "queue_size": 64,
+        "color_order": "BGR",
+        "windows_device_id": null,
+        "windows_guid": null,
+        "windows_index": null,
+        "windows_backend": "dshow",
+        "windows_expected_name": null,
+        "rotate_deg": 0,
+        "flip_h": false,
+        "flip_v": false
+      }
+    ],
+    "camera_roles": {
+      "external_a": "nominal_scene",
+      "external_b": "perturbed_scene",
+      "wrist": "shared_wrist"
+    },
+    "windows_started_mono_ns": 51746892212396,
+    "windows_started_wall_ns": 1797423352996084674,
+    "windows_stopped_mono_ns": null,
+    "windows_stopped_wall_ns": null,
+    "windows_finalized_mono_ns": null,
+    "aborted": false,
+    "stop_reason": null,
+    "success_marked": null,
+    "success_marked_note": "",
+    "error": null,
+    "writers": {},
+    "jetson_prepare_ack": {
+      "ok": true,
+      "type": "record_prepare_ack",
+      "session_id": "sess_20261216_201552_f500cc8a",
+      "episode_id": "ep_20261216_201552_pick_place_red_block_b23b23",
+      "server_id": "jetson-jetcobot",
+      "server_mono_ns": 108273354698905,
+      "prepared_mono_ns": 108273318978460,
+      "prepared_wall_ns": 1797423402656110417,
+      "config_version": "2ac41ae88d289119",
+      "dry_run": true,
+      "write_enabled": false,
+      "safety_verified": false,
+      "robot_backend": "pymycobot-readonly",
+      "cameras": [
+        "wrist"
+      ]
+    },
+    "jetson_start_ack": {
+      "ok": true,
+      "type": "record_start_ack",
+      "session_id": "sess_20261216_201552_f500cc8a",
+      "episode_id": "ep_20261216_201552_pick_place_red_block_b23b23",
+      "started_mono_ns": 108273410227356,
+      "started_wall_ns": 1797423402747360113,
+      "server_id": "jetson-jetcobot",
+      "server_mono_ns": 108273426303574,
+      "episode_dir_name": "ep_20261216_201552_pick_place_red_block_b23b23"
+    },
+    "jetson_stop_ack": null,
+    "timesync_calibration": {
+      "client_id": "sandbox-host",
+      "server_id": "jetson-jetcobot",
+      "ref_client_mono_ns": 51746637351782,
+      "offset_ns": 56526545324823.164,
+      "drift_ratio": 0.0,
+      "drift_ppm": 0.0,
+      "rtt_min_ns": 4893903,
+      "rtt_median_ns": 6270411.0,
+      "rtt_p95_ns": 8206257.0,
+      "offset_bound_min_ns": 56526542909937.0,
+      "offset_bound_max_ns": 56526548440078.0,
+      "residual_rms_ns": 982134.1045055349,
+      "residual_max_ns": 1388622.6640625,
+      "samples_total": 8,
+      "samples_used": 3,
+      "samples_rejected": 5,
+      "rejected_reasons": [
+        "sample[0]:high_rtt=41989426ns>7340854ns",
+        "sample[1]:high_rtt=110557560ns>7340854ns",
+        "sample[2]:high_rtt=89693664ns>7340854ns",
+        "sample[4]:high_rtt=152165889ns>7340854ns",
+        "sample[6]:high_rtt=14520358ns>7340854ns"
+      ],
+      "method": "low_rtt_midpoint_offset_only",
+      "drift_estimated": false,
+      "drift_span_ns": 200204216.5,
+      "type": "calibration"
+    },
+    "updated_mono_ns": 51746908462189,
+    "jetson_confirm_start_ack": {
+      "ok": true,
+      "type": "record_confirm_start_ack",
+      "session_id": "sess_20261216_201552_f500cc8a",
+      "episode_id": "ep_20261216_201552_pick_place_red_block_b23b23",
+      "server_mono_ns": 108273452073069
+    }
+  },
+  "merge": null,
+  "recent_events": [
+    {
+      "t_mono_ns": 51745416199655,
+      "t_wall_ns": 1797423351520071665,
+      "type": "windows_host_started",
+      "cameras": [
+        "external_a",
+        "external_b"
+      ]
+    },
+    {
+      "t_mono_ns": 51746911883544,
+      "t_wall_ns": 1797423353015756698,
+      "type": "session_started",
+      "session_id": "sess_20261216_201552_f500cc8a",
+      "episode_id": "ep_20261216_201552_pick_place_red_block_b23b23"
+    }
+  ],
+  "tasks": {
+    "task_id": "pick_place_red_block",
+    "instruction": "Pick up the red block and place it in the tray."
+  },
+  "camera_assignments": {
+    "external_a": {
+      "name": "external_a",
+      "position_label": "nominal_scene",
+      "source": "synthetic",
+      "device_by_path": null,
+      "width": 64,
+      "height": 48,
+      "fps": 15.0,
+      "pixel_format": "YUYV",
+      "fourcc": "YUYV",
+      "windows_device_id": null,
+      "windows_guid": null,
+      "windows_index": null,
+      "windows_backend": "dshow",
+      "windows_expected_name": null,
+      "rotate_deg": 0,
+      "flip_h": false,
+      "flip_v": false
+    },
+    "external_b": {
+      "name": "external_b",
+      "position_label": "perturbed_scene",
+      "source": "synthetic",
+      "device_by_path": null,
+      "width": 64,
+      "height": 48,
+      "fps": 15.0,
+      "pixel_format": "YUYV",
+      "fourcc": "YUYV",
+      "windows_device_id": null,
+      "windows_guid": null,
+      "windows_index": null,
+      "windows_backend": "dshow",
+      "windows_expected_name": null,
+      "rotate_deg": 0,
+      "flip_h": false,
+      "flip_v": false
+    }
+  },
+  "motion_endpoints": [],
+  "recording_endpoints": [
+    "POST /api/session/start",
+    "POST /api/session/stop",
+    "POST /api/session/abort",
+    "POST /api/session/mark_success",
+    "POST /api/session/retry_merge",
+    "POST /api/cameras/assign",
+    "POST /api/sync/now"
+  ]
+}

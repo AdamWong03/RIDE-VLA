@@ -1,0 +1,19 @@
+{
+  "schema_version": "nosd-camera-collection/1",
+  "started_mono_ns": 104375544694808,
+  "started_wall_ns": 1797419504881828398,
+  "started_iso": "2026-12-16T19:11:44.881+08:00",
+  "ended_mono_ns": 104977529144681,
+  "ended_wall_ns": 1797420106866278174,
+  "duration_s": 601.984449873,
+  "writers": {
+    "cam0": {
+      "camera_name": "cam0",
+      "frames_written": 9000,
+      "frames_queue_dropped": 0,
+      "capture_dropped_sum": 0,
+      "bytes_written": 3882737484,
+      "write_errors": []
+    }
+  }
+}

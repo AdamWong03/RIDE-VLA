@@ -1,0 +1,4 @@
+# Machine-specific camera assignments / hostnames / local overrides must not be committed.
+*.local.yaml
+*.local.yml
+*.local.json

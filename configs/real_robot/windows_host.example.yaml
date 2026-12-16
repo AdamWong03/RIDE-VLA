@@ -1,0 +1,126 @@
+# Windows host example configuration (three-camera architecture).
+# Machine-specific camera identities/orientations are saved locally to
+# runs/real_robot/windows/camera_assignments.local.json and must NOT be committed.
+# Run on the Windows PC:
+#   python -m real_robot camera-probe
+#   python -m real_robot windows-app --config configs/real_robot/windows_host.example.yaml \
+#       --jetson-host 192.168.124.36 --jetson-port 8766
+# The Windows host does NOT create a RobotInterface and has NO robot motion endpoints.
+schema_version: "nosd-real-robot-config/1"
+
+robot:
+  # Unused on the Windows host; kept conservative/read-only so this config can never
+  # authorize robot writes even if accidentally passed to a robot-side entry point.
+  backend: pymycobot
+  port: /dev/mycobot
+  baud: 1000000
+  timeout_s: 0.35
+  allow_hardware_writes: false
+  lock_path: /tmp/nosd_real_robot/robot_serial.lock
+  status_cache_ttl_s: 1.0
+
+safety:
+  profile_id: "unverified-windows-host-not-a-robot-controller"
+  verified: false
+  joint_min_deg: null
+  joint_max_deg: null
+  workspace_min_mm: null
+  workspace_max_mm: null
+  max_joint_step_deg: null
+  max_gripper_step: null
+  gripper_min: 0.0
+  gripper_max: 100.0
+  allowed_error_codes: [0]
+  require_power_on: true
+  require_controller_connected: true
+  max_state_age_s: 0.5
+  max_command_rate_hz: 10.0
+
+cameras:
+  # Device identities are placeholders on purpose.  Use the unified UI (or edit a local
+  # copy ignored by git) to select actual devices after `camera-probe` enumeration.
+  - name: external_a
+    position_label: nominal_scene
+    source: windows
+    windows_device_id: null
+    windows_guid: null
+    windows_index: null
+    windows_backend: dshow
+    windows_expected_name: null
+    width: 640
+    height: 480
+    fps: 15.0
+    pixel_format: MJPG
+    fourcc: MJPG
+    save_format: png
+    jpeg_quality: 95
+    queue_size: 128
+    color_order: BGR
+    rotate_deg: 0
+    flip_h: false
+    flip_v: false
+  - name: external_b
+    position_label: perturbed_scene
+    source: windows
+    windows_device_id: null
+    windows_guid: null
+    windows_index: null
+    windows_backend: dshow
+    windows_expected_name: null
+    width: 640
+    height: 480
+    fps: 15.0
+    pixel_format: MJPG
+    fourcc: MJPG
+    save_format: png
+    jpeg_quality: 95
+    queue_size: 128
+    color_order: BGR
+    rotate_deg: 0
+    flip_h: false
+    flip_v: false
+
+joystick:
+  device: "unused_on_windows_host"
+
+teleop:
+  loop_hz: 10.0
+  step_default_deg: 2.0
+  step_min_deg: 1.0
+  step_max_deg: 3.0
+  gripper_step: 2.0
+  gripper_min: 0.0
+  gripper_max: 100.0
+  gripper_open_value: 100.0
+  gripper_close_value: 20.0
+
+recorder:
+  episodes_dir: runs/real_robot/windows/episodes
+  queue_size: 128
+  flush_interval_s: 0.5
+  default_save_format: png
+  operator: ""
+  notes: ""
+
+validator:
+  state_hz_nominal: 10.0
+  max_state_gap_ms: 500.0
+  min_state_samples: 2
+  min_action_requests: 1
+  max_state_jump_deg: 90.0
+  max_action_state_skew_ms: 150.0
+  max_camera_skew_ms: 50.0
+  max_camera_gap_ms: 500.0
+  max_action_step_deg: null
+  require_success_marked: true
+  decode_images: true
+  allow_dry_run_demonstrations: false
+  max_dropped_frames_per_camera: 0
+  min_camera_frames: 1
+  max_action_rejections: null
+
+ui:
+  host: 127.0.0.1
+  port: 8765
+  jpeg_quality: 80
+  stream_fps: 10.0

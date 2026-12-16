@@ -1,0 +1,106 @@
+{
+  "robot_version": {
+    "ok": true,
+    "value": 101,
+    "ms": 27.8
+  },
+  "system_version": {
+    "ok": true,
+    "value": 6.5,
+    "ms": 30.0
+  },
+  "robot_id": {
+    "ok": true,
+    "value": 0,
+    "ms": 30.0
+  },
+  "power_on": {
+    "ok": true,
+    "value": 1,
+    "ms": 29.9
+  },
+  "controller_connected": {
+    "ok": true,
+    "value": 1,
+    "ms": 29.9
+  },
+  "fresh_mode": {
+    "ok": true,
+    "value": 1,
+    "ms": 30.1
+  },
+  "paused": {
+    "ok": true,
+    "value": 0,
+    "ms": 30.1
+  },
+  "moving": {
+    "ok": true,
+    "value": 0,
+    "ms": 35.3
+  },
+  "error_information": {
+    "ok": true,
+    "value": 2,
+    "ms": 30.7
+  },
+  "read_next_error": {
+    "ok": true,
+    "value": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "ms": 37.0
+  },
+  "all_servo_enable": {
+    "ok": true,
+    "value": 1,
+    "ms": 35.6
+  },
+  "angles_coords": {
+    "ok": true,
+    "value": [
+      0.96,
+      12.21,
+      -104.5,
+      -13.88,
+      18.1,
+      40.86,
+      130.7,
+      -47.3,
+      170.5,
+      156.02,
+      2.49,
+      -133.02
+    ],
+    "ms": 36.9
+  },
+  "gripper_value": {
+    "ok": true,
+    "value": 98,
+    "ms": 36.8
+  },
+  "servo_status": {
+    "ok": true,
+    "value": [
+      0,
+      0,
+      0
+    ],
+    "ms": 36.3
+  },
+  "servo_temps": {
+    "ok": true,
+    "value": [
+      8486,
+      10025,
+      11809
+    ],
+    "ms": 35.9
+  }
+}

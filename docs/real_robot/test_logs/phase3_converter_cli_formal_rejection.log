@@ -1,0 +1,4 @@
+{
+  "ok": false,
+  "error": "no eligible episodes for conversion: {\"ep_mock_a\": [\"formal_gate:synthetic_camera_in_meta\"], \"ep_mock_b\": [\"formal_gate:synthetic_camera_in_meta\"]}"
+}

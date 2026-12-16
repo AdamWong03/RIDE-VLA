@@ -1,0 +1,338 @@
+{
+  "session_id": "sess_20261216_201552_f500cc8a",
+  "episode_id": "ep_20261216_201552_pick_place_red_block_b23b23",
+  "merged_dir": "/tmp/phase3_int_windows/episodes/ep_20261216_201552_pick_place_red_block_b23b23",
+  "status": "completed",
+  "success": true,
+  "manual_abort": false,
+  "abnormal_reasons": [],
+  "checks": [
+    {
+      "name": "windows_session_present",
+      "ok": true,
+      "detail": "/tmp/phase3_int_windows/sessions/sess_20261216_201552_f500cc8a/ep_20261216_201552_pick_place_red_block_b23b23/session.json"
+    },
+    {
+      "name": "jetson_service_session_present",
+      "ok": true,
+      "detail": "service_session.json"
+    },
+    {
+      "name": "session_id_match",
+      "ok": true,
+      "detail": "windows=sess_20261216_201552_f500cc8a jetson=sess_20261216_201552_f500cc8a"
+    },
+    {
+      "name": "episode_id_match",
+      "ok": true,
+      "detail": "windows=ep_20261216_201552_pick_place_red_block_b23b23 jetson=ep_20261216_201552_pick_place_red_block_b23b23"
+    },
+    {
+      "name": "windows_session_stopped",
+      "ok": true,
+      "detail": "stopped"
+    },
+    {
+      "name": "windows_session_not_aborted",
+      "ok": true,
+      "detail": false
+    },
+    {
+      "name": "jetson_meta_present",
+      "ok": true,
+      "detail": "/tmp/phase3_int_windows/sessions/sess_20261216_201552_f500cc8a/ep_20261216_201552_pick_place_red_block_b23b23/jetson_raw/meta.json"
+    },
+    {
+      "name": "jetson_complete_marker_present",
+      "ok": true,
+      "detail": "COMPLETE"
+    },
+    {
+      "name": "jetson_session_stopped",
+      "ok": true,
+      "detail": "stopped"
+    },
+    {
+      "name": "jetson_meta_completed",
+      "ok": true,
+      "detail": "completed"
+    },
+    {
+      "name": "jetson_not_manual_aborted",
+      "ok": true,
+      "detail": false
+    },
+    {
+      "name": "jetson_robot_state_file_present",
+      "ok": true,
+      "detail": "robot_state.jsonl"
+    },
+    {
+      "name": "jetson_actions_file_present",
+      "ok": true,
+      "detail": "actions.jsonl"
+    },
+    {
+      "name": "jetson_events_file_present",
+      "ok": true,
+      "detail": "events.jsonl"
+    },
+    {
+      "name": "timesync_calibration_present",
+      "ok": true,
+      "detail": "required for Jetson->Windows timestamp mapping"
+    },
+    {
+      "name": "calibration_server_id_match",
+      "ok": true,
+      "detail": "jetson-jetcobot vs jetson-jetcobot"
+    },
+    {
+      "name": "no_duplicate_camera_names",
+      "ok": true,
+      "detail": [
+        "external_a",
+        "external_b",
+        "wrist"
+      ]
+    },
+    {
+      "name": "required_camera_external_a",
+      "ok": true,
+      "detail": "external_a"
+    },
+    {
+      "name": "required_camera_external_b",
+      "ok": true,
+      "detail": "external_b"
+    },
+    {
+      "name": "required_camera_wrist",
+      "ok": true,
+      "detail": "wrist"
+    }
+  ],
+  "counts": {
+    "state_samples": 27,
+    "action_requests": 33,
+    "actions_dispatched": 0,
+    "actions_rejected": 33,
+    "events": 39,
+    "safety_events": 33,
+    "cameras": {
+      "external_a": {
+        "camera_name": "external_a",
+        "frames_written": 50,
+        "frames_queue_dropped": 0,
+        "capture_dropped_sum": 1,
+        "bytes_written": 92672,
+        "write_errors": [],
+        "source_host": "windows"
+      },
+      "external_b": {
+        "camera_name": "external_b",
+        "frames_written": 50,
+        "frames_queue_dropped": 0,
+        "capture_dropped_sum": 1,
+        "bytes_written": 92672,
+        "write_errors": [],
+        "source_host": "windows"
+      },
+      "wrist": {
+        "camera_name": "wrist",
+        "frames_written": 49,
+        "frames_queue_dropped": 0,
+        "capture_dropped_sum": 0,
+        "bytes_written": 21169875,
+        "write_errors": [],
+        "source_host": "jetson"
+      }
+    }
+  },
+  "times": {
+    "windows_start_mono_ns": 51746892212396,
+    "windows_end_mono_ns": 51750083831700,
+    "jetson_start_windows_mono_ns": 51746859419395,
+    "jetson_end_windows_mono_ns": 51750169704026,
+    "created_mono_ns": 51746859419395,
+    "ended_mono_ns": 51750169704026,
+    "duration_s": 3.310284631
+  },
+  "camera_roles": {
+    "external_a": "nominal_scene",
+    "external_b": "perturbed_scene",
+    "wrist": "shared_wrist"
+  },
+  "timesync_calibration": {
+    "client_id": "sandbox-host",
+    "server_id": "jetson-jetcobot",
+    "ref_client_mono_ns": 51759300758896,
+    "offset_ns": 56526550807961.0,
+    "drift_ratio": 0.0,
+    "drift_ppm": 0.0,
+    "rtt_min_ns": 7587500,
+    "rtt_median_ns": 11434512.0,
+    "rtt_p95_ns": 18266056.0,
+    "offset_bound_min_ns": 56526544611608.0,
+    "offset_bound_max_ns": 56526556203368.0,
+    "residual_rms_ns": 2105447.4310475355,
+    "residual_max_ns": 2724452.0,
+    "samples_total": 8,
+    "samples_used": 3,
+    "samples_rejected": 5,
+    "rejected_reasons": [
+      "sample[0]:high_rtt=26405579ns>11381250ns",
+      "sample[1]:high_rtt=35807735ns>11381250ns",
+      "sample[3]:high_rtt=24203733ns>11381250ns",
+      "sample[4]:high_rtt=105727274ns>11381250ns",
+      "sample[6]:high_rtt=18814127ns>11381250ns"
+    ],
+    "method": "low_rtt_midpoint_offset_only",
+    "drift_estimated": false,
+    "drift_span_ns": 199683841.0,
+    "type": "calibration"
+  },
+  "validation": {
+    "valid_demonstration": false,
+    "errors": [
+      {
+        "code": "robot_error_code_nonzero",
+        "message": "27 state sample(s) have error_code not in [0]"
+      }
+    ],
+    "warnings": [
+      {
+        "code": "dry_run_episode",
+        "message": "dry-run episode is not a real demonstration"
+      }
+    ],
+    "metrics": {
+      "event_counts": {
+        "recording_started": 1,
+        "windows_recording_started": 1,
+        "action_rejected": 33,
+        "success_marked": 1,
+        "windows_recording_stopped": 1,
+        "recording_finalized": 1,
+        "distributed_merge_finalized": 1
+      },
+      "action_rejected_events": 33,
+      "state_samples": 27,
+      "state_stats": {
+        "count": 27,
+        "duration_s": 3.198658305,
+        "fps": 8.128408076398145,
+        "median_interval_ms": 105.009651,
+        "p95_interval_ms": 262.210086,
+        "max_gap_ms": 262.82265,
+        "gaps_over_threshold": 3,
+        "non_monotonic": 0,
+        "gap_threshold_ms": 200.0
+      },
+      "max_state_jump_deg": 0.0,
+      "action_requests": 33,
+      "actions_dispatched": 0,
+      "actions_rejected": 33,
+      "dry_run": true,
+      "action_state_skew_ms": {
+        "median": 39.558445,
+        "p95": 118.684518,
+        "max": 124.696503,
+        "count": 33
+      },
+      "cameras": {
+        "external_a": {
+          "frames": 50,
+          "stream_stats": {
+            "count": 50,
+            "duration_s": 3.266649444,
+            "fps": 15.00007908409042,
+            "median_interval_ms": 66.669143,
+            "p95_interval_ms": 66.818107,
+            "max_gap_ms": 164.929419,
+            "gaps_over_threshold": 1,
+            "non_monotonic": 0,
+            "gap_threshold_ms": 133.33333333333334
+          },
+          "dropped_since_prev_sum": 1,
+          "frames_queue_dropped": 0,
+          "total_dropped": 1
+        },
+        "external_b": {
+          "frames": 50,
+          "stream_stats": {
+            "count": 50,
+            "duration_s": 3.266652682,
+            "fps": 15.00006421558103,
+            "median_interval_ms": 66.650888,
+            "p95_interval_ms": 67.093436,
+            "max_gap_ms": 164.192368,
+            "gaps_over_threshold": 1,
+            "non_monotonic": 0,
+            "gap_threshold_ms": 133.33333333333334
+          },
+          "dropped_since_prev_sum": 1,
+          "frames_queue_dropped": 0,
+          "total_dropped": 1
+        },
+        "wrist": {
+          "frames": 49,
+          "stream_stats": {
+            "count": 49,
+            "duration_s": 3.200891971,
+            "fps": 14.995820051060386,
+            "median_interval_ms": 67.934576,
+            "p95_interval_ms": 68.31798,
+            "max_gap_ms": 68.721639,
+            "gaps_over_threshold": 0,
+            "non_monotonic": 0,
+            "gap_threshold_ms": 133.33333333333334
+          },
+          "dropped_since_prev_sum": 0,
+          "frames_queue_dropped": 0,
+          "total_dropped": 0
+        }
+      },
+      "camera_pair_skew_ms": {
+        "external_a__external_b": {
+          "count": 50,
+          "paired": 50,
+          "median_abs_ms": 0.455787,
+          "p95_abs_ms": 0.775278,
+          "max_abs_ms": 0.878559,
+          "median_signed_ms": 0.455787,
+          "overlap_start_ns": 51746748780224,
+          "overlap_end_ns": 51750015149583,
+          "max_pair_delta_ms": null
+        },
+        "external_a__wrist": {
+          "count": 50,
+          "paired": 50,
+          "median_abs_ms": 10.831776,
+          "p95_abs_ms": 20.923108,
+          "max_abs_ms": 144.006311,
+          "median_signed_ms": 10.772626,
+          "overlap_start_ns": 51746892506450,
+          "overlap_end_ns": 51750015149583,
+          "max_pair_delta_ms": null
+        },
+        "external_b__wrist": {
+          "count": 50,
+          "paired": 50,
+          "median_abs_ms": 10.359662,
+          "p95_abs_ms": 20.466142,
+          "max_abs_ms": 143.726226,
+          "median_signed_ms": 10.323615,
+          "overlap_start_ns": 51746892506450,
+          "overlap_end_ns": 51750015432906,
+          "max_pair_delta_ms": null
+        }
+      }
+    },
+    "demo_invalid_reasons": [
+      "dry_run_episode",
+      "validation_errors"
+    ]
+  },
+  "valid_demonstration": false
+}

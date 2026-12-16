@@ -1,0 +1,24 @@
+# Formal real-robot dataset converter settings for Task pick_place_red_block.
+# Input episodes must be real, non-mock, executed (write_enabled=true), completed and
+# quality-valid; test/mock conversion must use --mode test_only into a separate directory.
+converter:
+  mode: formal
+  nominal_camera: external_a
+  perturbed_camera: external_b
+  wrist_camera: wrist
+  task_id: pick_place_red_block
+  instruction: "Pick up the red block and place it in the tray."
+  action_horizon: 10
+  sample_stride: 1
+  val_ratio: 0.2
+  split_seed: 0
+  max_observation_age_ms: 250.0
+  max_state_age_ms: 250.0
+  max_camera_skew_ms: 100.0
+  max_nominal_perturbed_skew_ms: 100.0
+  max_wrist_scene_skew_ms: 100.0
+  max_pair_state_joint_deg: 10.0
+  min_valid_sample_ratio: 0.8
+  require_all_cameras: true
+  max_clock_uncertainty_ms: 10.0
+  max_clock_drift_ppm: 100.0

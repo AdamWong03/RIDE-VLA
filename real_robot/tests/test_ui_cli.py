@@ -13,6 +13,8 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+import yaml
+
 from real_robot.config import mock_config
 from real_robot.runtime import DryRunRuntime
 from real_robot.ui import make_server
@@ -150,6 +152,8 @@ def test_cli_validate_reports_valid_and_invalid_episode(tmp_path):
     cfg = mock_config(verified_safety=True, num_cameras=1, frame_size=(64, 48))
     cfg.recorder.episodes_dir = str(tmp_path / "episodes")
     cfg.validator.max_action_state_skew_ms = 250.0
+    cfg_path = tmp_path / "mock_validator_config.yaml"
+    cfg_path.write_text(yaml.safe_dump(cfg.to_dict()), encoding="utf-8")
     runtime = DryRunRuntime(cfg, mock_allow_write=True)
     runtime.start()
     try:
@@ -167,6 +171,8 @@ def test_cli_validate_reports_valid_and_invalid_episode(tmp_path):
     r = _run_cli(
         [
             "validate",
+            "--config",
+            str(cfg_path),
             "--episodes",
             str(tmp_path / "episodes"),
             "--report-json",
@@ -187,7 +193,7 @@ def test_cli_validate_reports_valid_and_invalid_episode(tmp_path):
     bad = tmp_path / "bad_episodes" / "ep_bad"
     shutil.copytree(tmp_path / "episodes" / "ep_cli", bad)
     (bad / "COMPLETE").unlink()
-    r2 = _run_cli(["validate", "--episodes", str(tmp_path / "bad_episodes")])
+    r2 = _run_cli(["validate", "--config", str(cfg_path), "--episodes", str(tmp_path / "bad_episodes")])
     assert r2.returncode == 2
     assert "incomplete_episode" in r2.stdout
 

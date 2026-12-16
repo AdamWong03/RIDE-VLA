@@ -401,6 +401,15 @@ def cmd_ui(args: argparse.Namespace) -> int:
         timer.daemon = True
         timer.start()
     try:
+        import signal
+
+        def _term_handler(signum, frame):  # noqa: ANN001
+            raise KeyboardInterrupt
+
+        signal.signal(signal.SIGTERM, _term_handler)
+    except Exception:
+        pass
+    try:
         server.serve_forever(poll_interval=0.2)
     except KeyboardInterrupt:
         pass
@@ -410,6 +419,256 @@ def cmd_ui(args: argparse.Namespace) -> int:
         server.stopping.set()
         server.server_close()
         runtime.stop()
+    return 0
+
+
+def cmd_camera_probe(args: argparse.Namespace) -> int:
+    import platform as _platform
+
+    from .windows_camera import probe_windows_cameras
+
+    if sys.platform.startswith("win"):
+        out = probe_windows_cameras(backend=args.backend, max_indices=args.max_indices, test_modes=not args.no_modes)
+    else:
+        out = {
+            "schema_version": "nosd-windows-camera-probe/1",
+            "platform": sys.platform,
+            "is_windows": False,
+            "backend": args.backend,
+            "cim": {"ok": False, "error": "not_running_on_windows", "devices": []},
+            "directshow_names": None,
+            "devices": [],
+            "notes": [
+                "Windows camera device detection/probing only runs on Windows hardware.",
+                "The current execution environment cannot access Windows physical USB cameras; no device results are fabricated.",
+                f"host platform: {_platform.platform()}",
+            ],
+        }
+    print(_dump(out))
+    return 0
+
+
+def cmd_jetson_service(args: argparse.Namespace) -> int:
+    from .distributed import JetsonService
+
+    cfg = load_config(args.config)
+    service = JetsonService(
+        cfg,
+        host=args.host,
+        port=args.port,
+        root=args.root,
+        server_id=args.server_id,
+    )
+    service.start_background()
+    print(
+        f"Jetson distributed service listening on {args.host}:{service.port} "
+        f"(read-only/dry-run runtime, writes_enabled={not service.runtime.robot.dry_run}, no motion endpoint)",
+        flush=True,
+    )
+    try:
+        import signal
+
+        def _term_handler(signum, frame):  # noqa: ANN001
+            raise KeyboardInterrupt
+
+        signal.signal(signal.SIGTERM, _term_handler)
+    except Exception:
+        pass
+    try:
+        while True:
+            time.sleep(0.5)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        service.stop()
+    return 0
+
+
+def cmd_timesync(args: argparse.Namespace) -> int:
+    from .timesync import TimeSyncClient
+
+    client = TimeSyncClient(args.host, args.port, client_id=args.client_id, timeout_s=args.timeout, connect_timeout_s=args.timeout)
+    try:
+        res = client.run(
+            duration_s=args.duration,
+            rounds=args.rounds,
+            const_interval_s=args.interval,
+            samples_per_round=args.samples_per_round,
+            sample_interval_s=args.sample_interval,
+            log_path=args.log,
+        )
+    finally:
+        client.close()
+    last = res.get("last_calibration")
+    out = {
+        "rounds": res.get("rounds"),
+        "last_calibration": last,
+        "log": args.log,
+        "anomalies": [a for r in res.get("round_results", []) for a in (r.get("anomalies") or [])],
+        "summary": {
+            "offset_ms": (last["offset_ns"] / 1e6) if last else None,
+            "rtt_median_ms": (last["rtt_median_ns"] / 1e6) if last else None,
+            "drift_ppm": last.get("drift_ppm") if last else None,
+            "uncertainty_half_rtt_ms": (last["rtt_median_ns"] / 2e6) if last else None,
+        },
+    }
+    print(_dump(out))
+    return 0 if last else 1
+
+
+def cmd_windows_app(args: argparse.Namespace) -> int:
+    from .distributed import DistributedJetsonClient
+    from .windows_app import WindowsHostRuntime, make_unified_server
+
+    cfg = load_config(args.config)
+    client = DistributedJetsonClient(
+        args.jetson_host,
+        args.jetson_port,
+        client_id=args.client_id,
+        timeout_s=args.timeout_s,
+    )
+    runtime = WindowsHostRuntime(
+        cfg,
+        client,
+        windows_root=args.windows_root,
+        operator=args.operator,
+        notes=args.notes,
+        sync_interval_s=args.sync_interval,
+        sync_samples_per_round=args.sync_samples,
+    )
+    runtime.start()
+    server = make_unified_server(runtime, args.host, args.port)
+    print(
+        f"Unified Windows UI on http://{args.host}:{server.server_address[1]}/ "
+        f"(jetson={args.jetson_host}:{args.jetson_port}, local only, no motion endpoints)",
+        flush=True,
+    )
+    timer = None
+    if args.duration:
+        def _shutdown() -> None:
+            server.shutdown()
+        timer = threading.Timer(float(args.duration), _shutdown)
+        timer.daemon = True
+        timer.start()
+    try:
+        import signal
+
+        def _term_handler(signum, frame):  # noqa: ANN001
+            raise KeyboardInterrupt
+
+        signal.signal(signal.SIGTERM, _term_handler)
+    except Exception:
+        pass
+    try:
+        server.serve_forever(poll_interval=0.2)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        if timer is not None:
+            timer.cancel()
+        server.stopping.set()
+        server.server_close()
+        runtime.stop()
+    return 0
+
+
+def cmd_convert(args: argparse.Namespace) -> int:
+    from .converter import ConversionError, ConverterConfig, RealRobotDatasetConverter, load_converter_config
+
+    if args.converter_config:
+        cfg = load_converter_config(args.converter_config)
+    else:
+        cfg = ConverterConfig()
+    if args.mode is not None:
+        cfg.mode = args.mode
+    if args.val_ratio is not None:
+        cfg.val_ratio = float(args.val_ratio)
+    if args.seed is not None:
+        cfg.split_seed = int(args.seed)
+    if args.action_horizon is not None:
+        cfg.action_horizon = int(args.action_horizon)
+    if args.sample_stride is not None:
+        cfg.sample_stride = int(args.sample_stride)
+    if args.task_id is not None:
+        cfg.task_id = args.task_id
+    if args.instruction is not None:
+        cfg.instruction = args.instruction
+    if args.nominal_camera is not None:
+        cfg.nominal_camera = args.nominal_camera
+    if args.perturbed_camera is not None:
+        cfg.perturbed_camera = args.perturbed_camera
+    if args.wrist_camera is not None:
+        cfg.wrist_camera = args.wrist_camera
+    try:
+        cfg = ConverterConfig.from_dict(cfg.to_dict())
+    except ValueError as exc:
+        print(json.dumps({"ok": False, "error": f"invalid converter config: {exc}"}, ensure_ascii=False, indent=2))
+        return 2
+    validator_cfg = load_config(args.validator_config).validator if args.validator_config else ValidatorConfig()
+    try:
+        manifest = RealRobotDatasetConverter(cfg, validator_cfg).convert(args.episodes, args.out)
+    except ConversionError as exc:
+        print(json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False, indent=2))
+        return 2
+    print(
+        _dump(
+            {
+                "ok": True,
+                "mode": manifest["mode"],
+                "test_only": manifest["test_only"],
+                "out": str(Path(args.out)),
+                "counts": manifest["counts"],
+                "task_id": manifest["task_id"],
+                "instruction": manifest["instruction"],
+                "norm_stats_digest": manifest["openpi_adapter"]["norm_stats_digest"],
+                "files": manifest["files"],
+            }
+        )
+    )
+    return 0
+
+
+def cmd_distributed_merge(args: argparse.Namespace) -> int:
+    from .distributed import DistributedJetsonClient, pull_and_merge_cli_helper
+
+    if args.session_id and args.episode_id:
+        if not args.jetson_host:
+            print(_dump({"ok": False, "error": "--jetson-host is required when pulling with --session-id/--episode-id"}))
+            return 2
+        client = DistributedJetsonClient(args.jetson_host, args.jetson_port, client_id=args.client_id)
+        try:
+            pulled = client.pull_episode(args.session_id, args.episode_id, args.jetson_raw)
+        finally:
+            client.close()
+        print(_dump({"pulled_files": len(pulled.get("files", [])), "dest": pulled.get("dest_dir")}), file=sys.stderr)
+    validator_cfg = load_config(args.config).validator if args.config else ValidatorConfig()
+    try:
+        report = pull_and_merge_cli_helper(
+            args.windows_raw,
+            args.jetson_raw,
+            args.merged,
+            calibration_json=args.calibration_json,
+            sync_log=args.sync_log,
+            validator_cfg=validator_cfg,
+        )
+    except Exception as exc:
+        print(_dump({"ok": False, "error": f"{type(exc).__name__}: {exc}"}))
+        return 2
+    print(
+        _dump(
+            {
+                "merged_dir": report["merged_dir"],
+                "session_id": report["session_id"],
+                "episode_id": report["episode_id"],
+                "status": report["status"],
+                "success": report["success"],
+                "abnormal_reasons": report["abnormal_reasons"],
+                "valid_demonstration": report["valid_demonstration"],
+                "counts": report["counts"],
+                "merge_report": str(Path(report["merged_dir"]) / "merge_report.json"),
+            }
+        )
+    )
     return 0
 
 
@@ -484,6 +743,80 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--port", type=int, default=None)
     sp.add_argument("--duration", type=float, default=None)
     sp.set_defaults(func=cmd_ui)
+
+    sp = sub.add_parser("camera-probe", help="probe Windows camera devices (run on Windows)")
+    sp.add_argument("--backend", default="dshow", choices=["dshow", "msmf"])
+    sp.add_argument("--max-indices", type=int, default=8)
+    sp.add_argument("--no-modes", action="store_true")
+    sp.set_defaults(func=cmd_camera_probe)
+
+    sp = sub.add_parser("jetson-service", help="Jetson local wrist/robot recording + timesync/control service")
+    sp.add_argument("--config", required=True)
+    sp.add_argument("--host", default="0.0.0.0")
+    sp.add_argument("--port", type=int, default=8766)
+    sp.add_argument("--root", default="runs/real_robot/jetson")
+    sp.add_argument("--server-id", default="jetson")
+    sp.set_defaults(func=cmd_jetson_service)
+
+    sp = sub.add_parser("timesync", help="four-timestamp clock sync client")
+    sp.add_argument("--host", required=True)
+    sp.add_argument("--port", type=int, default=8766)
+    sp.add_argument("--client-id", default="windows")
+    sp.add_argument("--timeout", type=float, default=1.5)
+    sp.add_argument("--duration", type=float, default=None)
+    sp.add_argument("--rounds", type=int, default=None)
+    sp.add_argument("--interval", type=float, default=5.0)
+    sp.add_argument("--samples-per-round", type=int, default=8)
+    sp.add_argument("--sample-interval", type=float, default=0.01)
+    sp.add_argument("--log", default=None)
+    sp.set_defaults(func=cmd_timesync)
+
+    sp = sub.add_parser("windows-app", help="Windows unified 3-camera preview + recording UI")
+    sp.add_argument("--config", required=True)
+    sp.add_argument("--host", default="127.0.0.1")
+    sp.add_argument("--port", type=int, default=8765)
+    sp.add_argument("--jetson-host", default="192.168.124.36")
+    sp.add_argument("--jetson-port", type=int, default=8766)
+    sp.add_argument("--windows-root", default="runs/real_robot/windows")
+    sp.add_argument("--operator", default="")
+    sp.add_argument("--notes", default="")
+    sp.add_argument("--client-id", default="windows")
+    sp.add_argument("--timeout-s", type=float, default=5.0)
+    sp.add_argument("--sync-interval", type=float, default=5.0)
+    sp.add_argument("--sync-samples", type=int, default=8)
+    sp.add_argument("--duration", type=float, default=None)
+    sp.set_defaults(func=cmd_windows_app)
+
+    sp = sub.add_parser("convert", help="real-robot dataset converter (formal or test_only)")
+    sp.add_argument("--episodes", required=True)
+    sp.add_argument("--out", required=True)
+    sp.add_argument("--mode", default="formal", choices=["formal", "test_only"])
+    sp.add_argument("--converter-config", default=None)
+    sp.add_argument("--validator-config", default=None, help="full real_robot YAML whose validator section is used")
+    sp.add_argument("--val-ratio", type=float, default=None)
+    sp.add_argument("--seed", type=int, default=None)
+    sp.add_argument("--action-horizon", type=int, default=None)
+    sp.add_argument("--sample-stride", type=int, default=None)
+    sp.add_argument("--task-id", default=None)
+    sp.add_argument("--instruction", default=None)
+    sp.add_argument("--nominal-camera", default=None)
+    sp.add_argument("--perturbed-camera", default=None)
+    sp.add_argument("--wrist-camera", default=None)
+    sp.set_defaults(func=cmd_convert)
+
+    sp = sub.add_parser("distributed-merge", help="pull/merge Windows + Jetson raw session into an episode")
+    sp.add_argument("--windows-raw", required=True)
+    sp.add_argument("--jetson-raw", required=True)
+    sp.add_argument("--merged", required=True)
+    sp.add_argument("--sync-log", default=None)
+    sp.add_argument("--calibration-json", default=None)
+    sp.add_argument("--config", default=None)
+    sp.add_argument("--jetson-host", default=None)
+    sp.add_argument("--jetson-port", type=int, default=8766)
+    sp.add_argument("--session-id", default=None)
+    sp.add_argument("--episode-id", default=None)
+    sp.add_argument("--client-id", default="windows")
+    sp.set_defaults(func=cmd_distributed_merge)
     return p
 
 

@@ -1,0 +1,30 @@
+{
+  "ok": true,
+  "mode": "test_only",
+  "test_only": true,
+  "out": "/sessions/nifty-cool-wrightf192c7/mnt/outputs/test_logs/phase3_converter_smoke_test_only",
+  "counts": {
+    "episodes_discovered": 2,
+    "episodes_accepted": 2,
+    "episodes_rejected": 0,
+    "train_episodes": 1,
+    "val_episodes": 1,
+    "samples_train": 6,
+    "samples_val": 6,
+    "samples_total": 12,
+    "rejected_samples_total": 0
+  },
+  "task_id": "pick_place_red_block",
+  "instruction": "Pick up the red block and place it in the tray.",
+  "norm_stats_digest": "b976c542a3b0b032",
+  "files": {
+    "samples_jsonl": "samples.jsonl",
+    "rejected_samples_jsonl": "rejected_samples.jsonl",
+    "splits_json": "splits.json",
+    "norm_stats_json": "norm_stats.json",
+    "quality_report_json": "quality_report.json",
+    "quality_report_md": "quality_report.md",
+    "train_npz": "samples_train.npz",
+    "val_npz": "samples_val.npz"
+  }
+}

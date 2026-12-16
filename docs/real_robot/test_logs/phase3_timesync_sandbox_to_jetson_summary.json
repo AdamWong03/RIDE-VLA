@@ -1,0 +1,38 @@
+{
+  "rounds": 6,
+  "last_calibration": {
+    "client_id": "sandbox-host",
+    "server_id": "jetson-jetcobot",
+    "ref_client_mono_ns": 51705371155882,
+    "offset_ns": 56526539333480.2,
+    "drift_ratio": 0.0,
+    "drift_ppm": 0.0,
+    "rtt_min_ns": 14184888,
+    "rtt_median_ns": 16910193.0,
+    "rtt_p95_ns": 19044474.0,
+    "offset_bound_min_ns": 56526530707966.0,
+    "offset_bound_max_ns": 56526547833539.0,
+    "residual_rms_ns": 2263188.620146774,
+    "residual_max_ns": 3919149.296875,
+    "samples_total": 8,
+    "samples_used": 5,
+    "samples_rejected": 3,
+    "rejected_reasons": [
+      "sample[0]:high_rtt=136736049ns>21277332ns",
+      "sample[1]:high_rtt=36455071ns>21277332ns",
+      "sample[7]:high_rtt=21704547ns>21277332ns"
+    ],
+    "method": "low_rtt_midpoint_offset_only",
+    "drift_estimated": false,
+    "drift_span_ns": 120356130.0,
+    "type": "calibration"
+  },
+  "log": "docs/real_robot/test_logs/phase3_timesync_sandbox_to_jetson.jsonl",
+  "anomalies": [],
+  "summary": {
+    "offset_ms": 56526539.3334802,
+    "rtt_median_ms": 16.910193,
+    "drift_ppm": 0.0,
+    "uncertainty_half_rtt_ms": 8.4550965
+  }
+}

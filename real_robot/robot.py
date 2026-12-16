@@ -505,16 +505,20 @@ class RobotInterface:
         allow_write: Optional[bool] = None,
         dry_run: Optional[bool] = None,
     ) -> "RobotInterface":
+        # Hard guard first: never open a real serial backend when writes are requested or
+        # when an unverified/unapproved safety configuration is marked verified.
+        if cfg.robot.backend != "mock" and allow_write:
+            raise HardwareWriteDisabled("real robot writes are disabled in this development phase")
+        if cfg.robot.backend != "mock" and cfg.safety.verified:
+            raise UnsafeActionError("real backend requires an explicitly verified safety profile")
+        if cfg.robot.backend != "mock" and cfg.robot.allow_hardware_writes:
+            raise HardwareWriteDisabled("allow_hardware_writes must remain false in this phase")
         if cfg.robot.backend == "mock":
             backend: RobotBackend = mock_backend or MockRobotBackend()
         elif cfg.robot.backend == "pymycobot":
             backend = PymycobotReadOnlyBackend(cfg.robot)
         else:
             raise ValueError(f"unknown robot backend: {cfg.robot.backend!r}")
-        if cfg.robot.backend != "mock" and allow_write:
-            raise HardwareWriteDisabled("real robot writes are disabled in this development phase")
-        if cfg.robot.backend != "mock" and cfg.safety.verified:
-            raise UnsafeActionError("real backend requires an explicitly verified safety profile")
         allow = bool(cfg.robot.allow_hardware_writes) if allow_write is None else bool(allow_write)
         if cfg.robot.backend != "mock":
             allow = False
@@ -644,6 +648,13 @@ class RobotInterface:
                 result.dispatched_action = sent
                 result.t_dispatch_mono_ns = t_disp_mono
                 result.t_dispatch_wall_ns = t_disp_wall
+                trace = getattr(self.backend, "last_dispatch_trace", None)
+                if isinstance(trace, dict):
+                    result.dispatch_trace = dict(trace)
+                    if isinstance(trace.get("send_started_mono_ns"), int):
+                        result.dispatch_started_mono_ns = trace["send_started_mono_ns"]
+                    if isinstance(trace.get("send_completed_mono_ns"), int):
+                        result.dispatch_completed_mono_ns = trace["send_completed_mono_ns"]
                 try:
                     fb = self.backend.read_state()
                     result.feedback_state = fb
@@ -653,6 +664,19 @@ class RobotInterface:
                 except Exception as exc:
                     result.note = f"feedback_read_failed:{type(exc).__name__}:{exc}"
             except Exception as exc:
+                trace = getattr(self.backend, "last_dispatch_trace", None)
+                if isinstance(trace, dict):
+                    result.dispatch_trace = dict(trace)
+                    if isinstance(trace.get("send_started_mono_ns"), int):
+                        result.dispatch_started_mono_ns = trace["send_started_mono_ns"]
+                    if isinstance(trace.get("send_completed_mono_ns"), int):
+                        result.dispatch_completed_mono_ns = trace["send_completed_mono_ns"]
+                    if trace.get("partial_dispatch"):
+                        # A multi-command action was only partially sent; expose it in the
+                        # execution record so validators/conversion can reject this episode.
+                        result.dispatched = True
+                        result.dispatched_action = action
+                        result.note = "partial_dispatch; see dispatch_trace"
                 result.accepted = False
                 result.violations = [f"dispatch_failed:{type(exc).__name__}:{exc}"]
                 return result

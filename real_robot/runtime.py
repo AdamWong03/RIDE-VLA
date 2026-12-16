@@ -345,6 +345,7 @@ class DryRunRuntime:
         notes: Optional[str] = None,
         episode_id: Optional[str] = None,
         episodes_dir: Optional[str | Path] = None,
+        extra_meta: Optional[dict[str, Any]] = None,
     ) -> EpisodeWriter:
         with self._recording_lock:
             if self._recorder is not None:
@@ -362,6 +363,7 @@ class DryRunRuntime:
                 dry_run=self.robot.dry_run,
                 write_enabled=self.robot.allow_write,
                 camera_infos=cam_infos,
+                extra_meta=extra_meta,
             )
             self._recorder = writer
             self._last_writer = writer

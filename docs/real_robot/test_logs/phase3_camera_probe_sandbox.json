@@ -1,0 +1,18 @@
+{
+  "schema_version": "nosd-windows-camera-probe/1",
+  "platform": "linux",
+  "is_windows": false,
+  "backend": "dshow",
+  "cim": {
+    "ok": false,
+    "error": "not_running_on_windows",
+    "devices": []
+  },
+  "directshow_names": null,
+  "devices": [],
+  "notes": [
+    "Windows camera device detection/probing only runs on Windows hardware.",
+    "The current execution environment cannot access Windows physical USB cameras; no device results are fabricated.",
+    "host platform: Linux-6.8.0-149-generic-x86_64-with-glibc2.35"
+  ]
+}

@@ -74,7 +74,7 @@ class SafetyProfile:
 class CameraConfig:
     name: str
     position_label: str = "unlabeled"
-    source: str = "v4l2"  # "v4l2" | "synthetic"
+    source: str = "v4l2"  # "v4l2" | "windows" | "synthetic"
     device_by_path: Optional[str] = None
     device_fallback: Optional[str] = None
     width: int = 640
@@ -86,6 +86,20 @@ class CameraConfig:
     jpeg_quality: int = 95
     queue_size: int = 64
     color_order: str = "BGR"
+    # Windows CameraInterface backend fields.  ``windows_device_id`` is the stable PnP
+    # DeviceID (e.g. USB\VID_...); ``windows_guid`` is the DirectShow device GUID when the
+    # driver exposes it (OpenCV CAP_PROP_GUID); ``windows_index`` is only a last-resort
+    # fallback and should not be the primary identity.
+    windows_device_id: Optional[str] = None
+    windows_guid: Optional[str] = None
+    windows_index: Optional[int] = None
+    windows_backend: str = "dshow"  # "dshow" | "msmf"
+    windows_expected_name: Optional[str] = None
+    # Display-canonical orientation applied deterministically at capture time and recorded
+    # in metadata (raw sensor frame before this transform is not stored).
+    rotate_deg: int = 0  # clockwise: 0, 90, 180, 270
+    flip_h: bool = False
+    flip_v: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

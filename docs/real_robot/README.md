@@ -187,5 +187,24 @@ PYTHONPATH=.:/tmp/pydeps python3 -m pytest real_robot/tests -v
 
 - 数据格式：[`data_format.md`](data_format.md)
 - 现场人员最小操作清单与授权门槛：[`onsite_checklist.md`](onsite_checklist.md)
-- 本阶段测试报告（含日志文件清单）：[`test_report.md`](test_report.md)
+- 本阶段（第二阶段）测试报告（含日志文件清单）：[`test_report.md`](test_report.md)
 - 第一阶段硬件调查：交付物 `hardware_inventory.md`
+- **第三阶段（三相机分布式采集/TimeSync/转换器）**：
+  - 架构、协议与启动/部署命令：[`distributed_architecture.md`](distributed_architecture.md)
+  - 第三阶段测试报告（相机质量、TimeSync、真实 Jetson service 集成、转换器 smoke、限制）：[`phase3_test_report.md`](phase3_test_report.md)
+  - 错误码 2 只读诊断与厂商问题清单：[`error_code2_diagnostic_report.md`](error_code2_diagnostic_report.md)
+  - 真实控制后端设计评审（离线实现）：[`control_backend_design_review.md`](control_backend_design_review.md)
+  - 三相机原始 → 双槽配对观测 I/O 契约与 OpenPI 32-D 适配：[`io_contract.md`](io_contract.md)
+  - `pick_place_red_block` 5 条真实专家示教试点手册：[`pilot_pick_place_manual.md`](pilot_pick_place_manual.md)
+  - 下一阶段现场最小操作清单：[`phase3_onsite_checklist.md`](phase3_onsite_checklist.md)
+
+## 9. 第三阶段增量摘要（2026-12-16）
+
+- **代码已增量实现**（不修改仿真主线 `aefd`）：`windows_camera.py`、`windows_app.py`（三路预览统一本地 UI，无运动端点）、`netlink.py`、`timesync.py`、`distributed.py`（Jetson service/客户端/分布式 Recorder/自动拉取校验合并）、`control_backend.py`（计划写后端仅离线测试，真实写入继续禁用）、`openpi_adapter.py`、`converter.py`（三路原始→双槽视图、formal/test_only 隔离、train-only norm）。
+
+- **配置/脚本**：`configs/real_robot/{jetson_wrist.yaml,windows_host.example.yaml,converter_pick_place.yaml}`；`scripts/real_robot/{jetson_start.sh,windows_start.bat}`。本地机器特定相机分配写入 `runs/.../camera_assignments.local.json`（被 `.gitignore` 忽略），不得提交。
+
+- **测试**：全量 `real_robot/tests` 共 76 个测试通过（含新增 windows_camera/control_backend/timesync/distributed/windows_ui/converter 40 个）；Jetson 远程 Python 兼容子集 25 passed；真实 Jetson wrist 10 min（9000 帧、0 丢帧、15 fps、约 6.45 MB/s）与 20 s 新时间戳字段采集、真实 TimeSync 日志、真实 Jetson service + 合成 external 的分布式集成、CLI converter formal 拒绝/test_only 隔离均已实测。详见 [`phase3_test_report.md`](phase3_test_report.md)。
+
+- **约束仍生效**：真实机械臂写入禁用、`safety.verified=false`；`error_code=2` 未解决；未进行真实 Windows 物理相机探测/双相机 10 min/真实三相机光学同步测试，也不将合成 external 数据称为真实配对数据。真实运动仍须按现场清单取得厂商/负责人确认与授权。
+

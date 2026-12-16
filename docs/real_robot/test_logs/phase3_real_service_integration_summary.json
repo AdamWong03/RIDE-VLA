@@ -1,0 +1,196 @@
+{
+  "note": "NON-MOTION integration test: WindowsHostRuntime stand-in ran in Linux sandbox with synthetic external_a/external_b cameras; wrist camera, robot state, joystick and teleop came from the real Jetson via jetson-service (read-only, writes disabled). Not a Windows physical camera test.",
+  "session_id": "sess_20261216_201552_f500cc8a",
+  "episode_id": "ep_20261216_201552_pick_place_red_block_b23b23",
+  "merge_status": "completed",
+  "success": true,
+  "manual_abort": false,
+  "abnormal_reasons": [],
+  "checks_failed": [],
+  "valid_demonstration": false,
+  "validation_errors": [
+    {
+      "code": "robot_error_code_nonzero",
+      "message": "27 state sample(s) have error_code not in [0]"
+    }
+  ],
+  "validation_warnings": [
+    {
+      "code": "dry_run_episode",
+      "message": "dry-run episode is not a real demonstration"
+    }
+  ],
+  "demo_invalid_reasons": [
+    "dry_run_episode",
+    "validation_errors"
+  ],
+  "counts": {
+    "state_samples": 27,
+    "action_requests": 33,
+    "actions_dispatched": 0,
+    "actions_rejected": 33,
+    "events": 39,
+    "safety_events": 33,
+    "cameras": {
+      "external_a": {
+        "camera_name": "external_a",
+        "frames_written": 50,
+        "frames_queue_dropped": 0,
+        "capture_dropped_sum": 1,
+        "bytes_written": 92672,
+        "write_errors": [],
+        "source_host": "windows"
+      },
+      "external_b": {
+        "camera_name": "external_b",
+        "frames_written": 50,
+        "frames_queue_dropped": 0,
+        "capture_dropped_sum": 1,
+        "bytes_written": 92672,
+        "write_errors": [],
+        "source_host": "windows"
+      },
+      "wrist": {
+        "camera_name": "wrist",
+        "frames_written": 49,
+        "frames_queue_dropped": 0,
+        "capture_dropped_sum": 0,
+        "bytes_written": 21169875,
+        "write_errors": [],
+        "source_host": "jetson"
+      }
+    }
+  },
+  "validation_metrics": {
+    "state_stats": {
+      "count": 27,
+      "duration_s": 3.198658305,
+      "fps": 8.128408076398145,
+      "median_interval_ms": 105.009651,
+      "p95_interval_ms": 262.210086,
+      "max_gap_ms": 262.82265,
+      "gaps_over_threshold": 3,
+      "non_monotonic": 0,
+      "gap_threshold_ms": 200.0
+    },
+    "action_state_skew_ms": {
+      "median": 39.558445,
+      "p95": 118.684518,
+      "max": 124.696503,
+      "count": 33
+    },
+    "cameras": {
+      "external_a": {
+        "frames": 50,
+        "stream_stats": {
+          "count": 50,
+          "duration_s": 3.266649444,
+          "fps": 15.00007908409042,
+          "median_interval_ms": 66.669143,
+          "p95_interval_ms": 66.818107,
+          "max_gap_ms": 164.929419,
+          "gaps_over_threshold": 1,
+          "non_monotonic": 0,
+          "gap_threshold_ms": 133.33333333333334
+        },
+        "dropped_since_prev_sum": 1,
+        "frames_queue_dropped": 0,
+        "total_dropped": 1
+      },
+      "external_b": {
+        "frames": 50,
+        "stream_stats": {
+          "count": 50,
+          "duration_s": 3.266652682,
+          "fps": 15.00006421558103,
+          "median_interval_ms": 66.650888,
+          "p95_interval_ms": 67.093436,
+          "max_gap_ms": 164.192368,
+          "gaps_over_threshold": 1,
+          "non_monotonic": 0,
+          "gap_threshold_ms": 133.33333333333334
+        },
+        "dropped_since_prev_sum": 1,
+        "frames_queue_dropped": 0,
+        "total_dropped": 1
+      },
+      "wrist": {
+        "frames": 49,
+        "stream_stats": {
+          "count": 49,
+          "duration_s": 3.200891971,
+          "fps": 14.995820051060386,
+          "median_interval_ms": 67.934576,
+          "p95_interval_ms": 68.31798,
+          "max_gap_ms": 68.721639,
+          "gaps_over_threshold": 0,
+          "non_monotonic": 0,
+          "gap_threshold_ms": 133.33333333333334
+        },
+        "dropped_since_prev_sum": 0,
+        "frames_queue_dropped": 0,
+        "total_dropped": 0
+      }
+    },
+    "camera_pair_skew_ms": {
+      "external_a__external_b": {
+        "count": 50,
+        "paired": 50,
+        "median_abs_ms": 0.455787,
+        "p95_abs_ms": 0.775278,
+        "max_abs_ms": 0.878559,
+        "median_signed_ms": 0.455787,
+        "overlap_start_ns": 51746748780224,
+        "overlap_end_ns": 51750015149583,
+        "max_pair_delta_ms": null
+      },
+      "external_a__wrist": {
+        "count": 50,
+        "paired": 50,
+        "median_abs_ms": 10.831776,
+        "p95_abs_ms": 20.923108,
+        "max_abs_ms": 144.006311,
+        "median_signed_ms": 10.772626,
+        "overlap_start_ns": 51746892506450,
+        "overlap_end_ns": 51750015149583,
+        "max_pair_delta_ms": null
+      },
+      "external_b__wrist": {
+        "count": 50,
+        "paired": 50,
+        "median_abs_ms": 10.359662,
+        "p95_abs_ms": 20.466142,
+        "max_abs_ms": 143.726226,
+        "median_signed_ms": 10.323615,
+        "overlap_start_ns": 51746892506450,
+        "overlap_end_ns": 51750015432906,
+        "max_pair_delta_ms": null
+      }
+    },
+    "actions_dispatched": 0,
+    "actions_rejected": 33,
+    "dry_run": true
+  },
+  "timesync_calibration_metadata": {
+    "client_id": "sandbox-host",
+    "server_id": "jetson-jetcobot",
+    "offset_ns": 56526550807961.0,
+    "rtt_min_ns": 7587500,
+    "rtt_median_ns": 11434512.0,
+    "rtt_p95_ns": 18266056.0,
+    "drift_ppm": 0.0,
+    "drift_estimated": false,
+    "drift_span_ns": 199683841.0,
+    "residual_rms_ns": 2105447.4310475355,
+    "residual_max_ns": 2724452.0,
+    "samples_used": 3,
+    "samples_total": 8,
+    "samples_rejected": 5,
+    "method": "low_rtt_midpoint_offset_only"
+  },
+  "cameras": {
+    "external_a": "nominal_scene",
+    "external_b": "perturbed_scene",
+    "wrist": "shared_wrist"
+  }
+}

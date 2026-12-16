@@ -39,6 +39,17 @@ class CameraFrame:
     pixel_format: str
     color_order: str
     dropped_since_prev: int = 0
+    # Timestamp provenance (all optional; None means "not available").  t_capture_* is the
+    # host monotonic/wall timestamp at which the frame became available in user space after
+    # OpenCV read; it is NOT a hardware exposure timestamp.  t_receive_* explicitly records
+    # the user-space receive timestamp; device/driver timestamps are only filled when a
+    # backend actually exposes them.
+    t_receive_mono_ns: Optional[int] = None
+    t_receive_wall_ns: Optional[int] = None
+    t_device_ns: Optional[int] = None
+    t_driver_ns: Optional[int] = None
+    timestamp_source: str = "user_space_receive"
+    orientation_applied: str = "none"
 
     def shape_ok(self) -> bool:
         return (
@@ -288,6 +299,10 @@ class CameraInterface:
             self.source = SyntheticCameraSource(cfg)
         elif cfg.source == "v4l2":
             self.source = OpenCVCameraSource(cfg)
+        elif cfg.source == "windows":
+            from .windows_camera import WindowsCameraSource
+
+            self.source = WindowsCameraSource(cfg)
         else:
             raise ValueError(f"unknown camera source: {cfg.source!r}")
         self._opened = False
@@ -305,7 +320,16 @@ class CameraInterface:
         self._opened = True
 
     def info(self) -> dict[str, Any]:
-        out = {"name": self.cfg.name, "position_label": self.cfg.position_label, "save_format": self.cfg.save_format}
+        out = {
+            "name": self.cfg.name,
+            "position_label": self.cfg.position_label,
+            "save_format": self.cfg.save_format,
+            "orientation": {
+                "rotate_deg": int(self.cfg.rotate_deg),
+                "flip_h": bool(self.cfg.flip_h),
+                "flip_v": bool(self.cfg.flip_v),
+            },
+        }
         out.update(self._info)
         return out
 
@@ -331,9 +355,14 @@ class CameraInterface:
                 self._stats.last_error = "source returned no frame"
                 self._stats.last_error_mono_ns = time.monotonic_ns()
             return None
+        orientation_applied = self._apply_orientation(img)
         t_mono, t_wall = now_ns()
+        ts_meta = dict(getattr(self.source, "last_timestamps", None) or {})
+        img = self._orient_image(img)
         expected_w = int(self._info.get("width") or self.cfg.width)
         expected_h = int(self._info.get("height") or self.cfg.height)
+        if int(self.cfg.rotate_deg) % 180 == 90:
+            expected_w, expected_h = expected_h, expected_w
         if (
             not isinstance(img, np.ndarray)
             or img.ndim != 3
@@ -378,7 +407,43 @@ class CameraInterface:
             pixel_format=self.cfg.pixel_format,
             color_order=self.cfg.color_order,
             dropped_since_prev=dropped,
+            t_receive_mono_ns=t_mono,
+            t_receive_wall_ns=t_wall,
+            t_device_ns=ts_meta.get("t_device_ns"),
+            t_driver_ns=ts_meta.get("t_driver_ns"),
+            timestamp_source=str(ts_meta.get("timestamp_source", "user_space_receive")),
+            orientation_applied=orientation_applied,
         )
+
+    def _apply_orientation(self, img: np.ndarray) -> str:
+        rot = int(self.cfg.rotate_deg) % 360
+        parts = []
+        if rot:
+            parts.append(f"rotate_{rot}")
+        if self.cfg.flip_h:
+            parts.append("flip_h")
+        if self.cfg.flip_v:
+            parts.append("flip_v")
+        return "+".join(parts) if parts else "none"
+
+    def _orient_image(self, img: np.ndarray) -> np.ndarray:
+        rot = int(self.cfg.rotate_deg) % 360
+        out = img
+        if not isinstance(out, np.ndarray) or out.ndim != 3:
+            return out
+        if rot == 90:
+            out = np.ascontiguousarray(np.rot90(out, k=-1))
+        elif rot == 180:
+            out = np.ascontiguousarray(np.rot90(out, k=2))
+        elif rot == 270:
+            out = np.ascontiguousarray(np.rot90(out, k=1))
+        elif rot != 0:
+            raise CameraError(f"camera {self.cfg.name!r}: unsupported rotate_deg={self.cfg.rotate_deg}")
+        if self.cfg.flip_h:
+            out = np.ascontiguousarray(out[:, ::-1, :])
+        if self.cfg.flip_v:
+            out = np.ascontiguousarray(out[::-1, :, :])
+        return out
 
     def close(self) -> None:
         if self._opened:
@@ -573,6 +638,12 @@ class CameraFrameWriter:
                     "t_capture_wall_ns": item.t_capture_wall_ns,
                     "t_write_mono_ns": t_write_mono,
                     "t_write_wall_ns": t_write_wall,
+                    "t_receive_mono_ns": item.t_receive_mono_ns,
+                    "t_receive_wall_ns": item.t_receive_wall_ns,
+                    "t_device_ns": item.t_device_ns,
+                    "t_driver_ns": item.t_driver_ns,
+                    "timestamp_source": item.timestamp_source,
+                    "orientation_applied": item.orientation_applied,
                     "write_duration_ms": (t_write_mono - t0) / 1e6,
                     "filename": filename,
                     "width": item.width,
