@@ -1,0 +1,122 @@
+# JetCobot real-robot acquisition pilot configuration.
+# Safety: hardware writes disabled; safety limits are UNVERIFIED until on-site validation.
+schema_version: "nosd-real-robot-config/1"
+
+robot:
+  backend: pymycobot
+  port: /dev/mycobot
+  baud: 1000000
+  timeout_s: 0.35
+  allow_hardware_writes: false
+  lock_path: /tmp/nosd_real_robot/robot_serial.lock
+  status_cache_ttl_s: 1.0
+
+safety:
+  # NOT A SAFE WORKSPACE: placeholders left null on purpose. Fill only with on-site verified
+  # values and explicit authorization; this phase refuses real hardware writes regardless.
+  profile_id: "unverified-jetcobot-on-site"
+  verified: false
+  joint_min_deg: null
+  joint_max_deg: null
+  workspace_min_mm: null
+  workspace_max_mm: null
+  max_joint_step_deg: null
+  max_gripper_step: null
+  gripper_min: 0.0
+  gripper_max: 100.0
+  allowed_error_codes: [0]
+  require_power_on: true
+  require_controller_connected: true
+  max_state_age_s: 0.5
+  max_command_rate_hz: 10.0
+
+cameras:
+  - name: cam0
+    position_label: unlabeled_verify_on_site
+    source: v4l2
+    device_by_path: /dev/v4l/by-path/platform-3610000.usb-usb-0:2.2:1.0-video-index0
+    device_fallback: null
+    width: 640
+    height: 480
+    # Measured on the Jetson (2026-12-16): requesting 10 fps at 640x480 YUYV still yielded
+    # ~15.0 fps (median interval 67.9 ms, p95 68.3 ms).  Config uses the measured cadence.
+    fps: 15.0
+    pixel_format: YUYV
+    fourcc: YUYV
+    save_format: png
+    jpeg_quality: 95
+    queue_size: 64
+    color_order: BGR
+
+joystick:
+  device: /dev/input/js0
+  deadzone: 8000
+  dominant_axis: true
+  # Raw DragonRise mapping aligned with vendor manual / prior device notes; confirm physically
+  # with `python -m real_robot joystick-probe --config ... --print-events`.
+  axis_bindings:
+    "1": {joint: 0, sign: -1}   # left stick up/down -> J1
+    "0": {joint: 1, sign: -1}   # left stick left/right -> J2
+    "7": {joint: 2, sign: -1}   # D-pad up/down -> J3
+    "3": {joint: 3, sign: -1}   # right stick up/down -> J4
+    "2": {joint: 4, sign: -1}   # right stick left/right -> J5
+  button_joint_bindings:
+    "1": {joint: 5, delta: 1}   # B -> J6+
+    "3": {joint: 5, delta: -1}  # X -> J6-
+  gripper_inc_button: 0         # A
+  gripper_dec_button: 4         # Y
+  gripper_close_button: 7       # R1
+  gripper_open_button: 9        # R2
+  step_up_button: 6             # L1
+  step_down_button: 8           # L2
+  select_button: 10             # SELECT -> reset candidate to measured state (no motion)
+  start_button: 11
+  trigger_open_axis: 4
+  trigger_step_down_axis: 5
+  trigger_threshold: 0.99
+
+teleop:
+  loop_hz: 10.0
+  step_default_deg: 2.0
+  step_min_deg: 1.0
+  step_max_deg: 3.0
+  gripper_step: 2.0
+  gripper_min: 0.0
+  gripper_max: 100.0
+  gripper_open_value: 100.0
+  gripper_close_value: 20.0
+  # Preview clamp only (not safety); null while unverified.
+  preview_joint_min_deg: null
+  preview_joint_max_deg: null
+
+recorder:
+  episodes_dir: data/real_robot/episodes
+  queue_size: 64
+  flush_interval_s: 0.5
+  default_save_format: png
+  operator: ""
+  notes: ""
+
+validator:
+  state_hz_nominal: 10.0
+  max_state_gap_ms: 500.0
+  min_state_samples: 2
+  min_action_requests: 1
+  max_state_jump_deg: 90.0
+  max_action_state_skew_ms: 150.0
+  max_camera_skew_ms: 50.0
+  max_camera_gap_ms: 500.0
+  max_action_step_deg: null
+  max_action_gripper_step: null
+  require_success_marked: true
+  decode_images: true
+  allow_dry_run_demonstrations: false
+  max_dropped_frames_per_camera: 0
+  min_camera_frames: 1
+  max_action_rejections: null
+
+ui:
+  host: 127.0.0.1
+  port: 8765
+  jpeg_quality: 80
+  stream_fps: 10.0

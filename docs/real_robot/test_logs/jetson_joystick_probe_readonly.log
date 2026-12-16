@@ -1,0 +1,121 @@
+===== Jetson read-only DragonRise joystick probe (no motion); units/hands not actuated by this command
+===== $ python3 -m real_robot joystick-probe --config configs/real_robot/jetcobot.yaml --seconds 3 --print-events
+{
+  "device": "/dev/input/js0",
+  "device_name": "Controller",
+  "snapshot": {
+    "connected": true,
+    "device": "/dev/input/js0",
+    "axes": {
+      "0": 0,
+      "1": 0,
+      "2": 0,
+      "3": 0,
+      "4": -32767,
+      "5": -32767,
+      "6": 0,
+      "7": 0
+    },
+    "buttons": {
+      "0": 0,
+      "1": 0,
+      "2": 0,
+      "3": 0,
+      "4": 0,
+      "5": 0,
+      "6": 0,
+      "7": 0,
+      "8": 0,
+      "9": 0,
+      "10": 0,
+      "11": 0,
+      "12": 0,
+      "13": 0,
+      "14": 0
+    },
+    "last_event_mono_ns": 102564316339616,
+    "events_received": 23,
+    "error": null,
+    "backend": "linux_js"
+  },
+  "intent": {
+    "joint_dirs": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "gripper_delta": 0,
+    "gripper_set": null,
+    "step_change": 0,
+    "reset_target": false,
+    "active": false
+  },
+  "event_count": 23,
+  "mapping": {
+    "device": "/dev/input/js0",
+    "deadzone": 8000,
+    "dominant_axis": true,
+    "dominant_axis_pairs": [
+      [
+        0,
+        1
+      ],
+      [
+        2,
+        3
+      ],
+      [
+        6,
+        7
+      ]
+    ],
+    "axis_bindings": {
+      "1": {
+        "joint": 0,
+        "sign": -1
+      },
+      "0": {
+        "joint": 1,
+        "sign": -1
+      },
+      "7": {
+        "joint": 2,
+        "sign": -1
+      },
+      "3": {
+        "joint": 3,
+        "sign": -1
+      },
+      "2": {
+        "joint": 4,
+        "sign": -1
+      }
+    },
+    "button_joint_bindings": {
+      "1": {
+        "joint": 5,
+        "delta": 1
+      },
+      "3": {
+        "joint": 5,
+        "delta": -1
+      }
+    },
+    "gripper_inc_button": 0,
+    "gripper_dec_button": 4,
+    "gripper_close_button": 7,
+    "gripper_open_button": 9,
+    "step_up_button": 6,
+    "step_down_button": 8,
+    "select_button": 10,
+    "start_button": 11,
+    "trigger_open_axis": 4,
+    "trigger_step_down_axis": 5,
+    "trigger_threshold": 0.99
+  },
+  "note": "read-only probe; confirm each stick/button physically before relying on signs"
+}
+[exit=0]

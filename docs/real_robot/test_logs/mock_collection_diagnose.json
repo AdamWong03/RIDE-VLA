@@ -1,0 +1,42 @@
+{
+  "streams": {
+    "cam0": {
+      "count": 9,
+      "duration_s": 0.799749343,
+      "fps": 10.003134194509741,
+      "median_interval_ms": 99.958349,
+      "p95_interval_ms": 100.069918,
+      "max_gap_ms": 100.069918,
+      "gaps_over_threshold": 0,
+      "non_monotonic": 0,
+      "gap_threshold_ms": 200.0
+    },
+    "cam1": {
+      "count": 9,
+      "duration_s": 0.799941155,
+      "fps": 10.0007356166092,
+      "median_interval_ms": 100.040286,
+      "p95_interval_ms": 100.384164,
+      "max_gap_ms": 100.384164,
+      "gaps_over_threshold": 0,
+      "non_monotonic": 0,
+      "gap_threshold_ms": 200.0
+    }
+  },
+  "pairs": {
+    "cam0__cam1": {
+      "count": 9,
+      "paired": 9,
+      "median_abs_ms": 27.977746,
+      "p95_abs_ms": 28.337188,
+      "max_abs_ms": 28.337188,
+      "median_signed_ms": 27.977746,
+      "overlap_start_ns": 45940368479693,
+      "overlap_end_ns": 45941140443102,
+      "max_pair_delta_ms": null
+    }
+  },
+  "threshold_ms": 50.0,
+  "within_threshold": true,
+  "note": "alignment uses nearest timestamps, never frame indices"
+}

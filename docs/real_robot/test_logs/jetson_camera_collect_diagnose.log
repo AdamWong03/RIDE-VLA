@@ -1,0 +1,112 @@
+===== Jetson real UVC single-camera parallel-capture pipeline smoke test (5s, read-only)
+===== $ python3 -m real_robot camera-collect --config configs/real_robot/jetcobot.yaml --out /tmp/nosd_real_robot_test/real_collect --seconds 5
+{
+  "schema_version": "nosd-camera-collection/1",
+  "started_mono_ns": 102537099574823,
+  "started_wall_ns": 1797417666436708348,
+  "started_iso": "2026-12-16T18:41:06.436+08:00",
+  "ended_mono_ns": 102544118716062,
+  "ended_wall_ns": 1797417673455849459,
+  "duration_s": 7.019141239,
+  "writers": {
+    "cam0": {
+      "camera_name": "cam0",
+      "frames_written": 76,
+      "frames_queue_dropped": 0,
+      "capture_dropped_sum": 0,
+      "bytes_written": 32938770,
+      "write_errors": []
+    }
+  }
+}
+{
+  "cameras": [
+    {
+      "name": "cam0",
+      "position_label": "unlabeled_verify_on_site",
+      "save_format": "png",
+      "device_by_path": "/dev/v4l/by-path/platform-3610000.usb-usb-0:2.2:1.0-video-index0",
+      "device_fallback": null,
+      "resolved_path": "/dev/video0",
+      "path_source": "by_path",
+      "requested_width": 640,
+      "requested_height": 480,
+      "requested_fps": 10.0,
+      "requested_fourcc": "YUYV",
+      "width": 640,
+      "height": 480,
+      "actual_fps_reported": 10.0,
+      "fourcc": "YUYV",
+      "pixel_format": "YUYV",
+      "backend": "opencv_v4l2",
+      "stats": {
+        "camera_name": "cam0",
+        "frames_valid": 76,
+        "frames_invalid": 0,
+        "dropped_frames": 0,
+        "read_failures": 0,
+        "last_frame_index": 75,
+        "first_mono_ns": 102539013812993,
+        "last_mono_ns": 102544012183892,
+        "actual_fps": 15.00488889590104,
+        "last_error": null,
+        "last_error_mono_ns": null
+      },
+      "last_error": null
+    }
+  ]
+}
+[collect exit=0]
+===== $ python3 -m real_robot camera-diagnose --path /tmp/nosd_real_robot_test/real_collect --expected-fps 10 --report-json /tmp/nosd_real_robot_test/real_collect_diagnose.json
+{
+  "streams": {
+    "cam0": {
+      "count": 76,
+      "duration_s": 4.998370899,
+      "fps": 15.00488889590104,
+      "median_interval_ms": 67.902217,
+      "p95_interval_ms": 68.277829,
+      "max_gap_ms": 68.631574,
+      "gaps_over_threshold": 0,
+      "non_monotonic": 0,
+      "gap_threshold_ms": 200.0
+    }
+  },
+  "pairs": {},
+  "threshold_ms": 50.0,
+  "within_threshold": null,
+  "note": "alignment uses nearest timestamps, never frame indices"
+}
+[diagnose exit=0]
+===== remote files
+/tmp/nosd_real_robot_test/real_collect:
+total 16
+drwxrwxr-x 3 jetson jetson 4096 Dec 16 18:41 .
+drwxrwxr-x 5 jetson jetson 4096 Dec 16 18:41 ..
+drwxrwxr-x 3 jetson jetson 4096 Dec 16 18:41 camera_cam0
+-rw-rw-r-- 1 jetson jetson 1533 Dec 16 18:41 manifest.json
+
+/tmp/nosd_real_robot_test/real_collect/camera_cam0:
+total 44
+drwxrwxr-x 3 jetson jetson  4096 Dec 16 18:41 .
+drwxrwxr-x 3 jetson jetson  4096 Dec 16 18:41 ..
+drwxrwxr-x 2 jetson jetson  4096 Dec 16 18:41 frames
+-rw-rw-r-- 1 jetson jetson 31370 Dec 16 18:41 frames.jsonl
+76
+{
+  "schema_version": "nosd-camera-collection/1",
+  "started_mono_ns": 102537099574823,
+  "started_wall_ns": 1797417666436708348,
+  "started_iso": "2026-12-16T18:41:06.436+08:00",
+  "ended_mono_ns": 102544118716062,
+  "ended_wall_ns": 1797417673455849459,
+  "duration_s": 7.019141239,
+  "cameras": [
+    {
+      "name": "cam0",
+      "position_label": "unlabeled_verify_on_site",
+      "save_format": "png",
+      "device_by_path": "/dev/v4l/by-path/platform-3610000.usb-usb-0:2.2:1.0-video-index0",
+      "device_fallback": null,
+      "resolved_path": "/dev/video0",
+      "path_source": "by_path",

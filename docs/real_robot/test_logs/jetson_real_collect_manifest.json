@@ -1,0 +1,54 @@
+{
+  "schema_version": "nosd-camera-collection/1",
+  "started_mono_ns": 102537099574823,
+  "started_wall_ns": 1797417666436708348,
+  "started_iso": "2026-12-16T18:41:06.436+08:00",
+  "ended_mono_ns": 102544118716062,
+  "ended_wall_ns": 1797417673455849459,
+  "duration_s": 7.019141239,
+  "cameras": [
+    {
+      "name": "cam0",
+      "position_label": "unlabeled_verify_on_site",
+      "save_format": "png",
+      "device_by_path": "/dev/v4l/by-path/platform-3610000.usb-usb-0:2.2:1.0-video-index0",
+      "device_fallback": null,
+      "resolved_path": "/dev/video0",
+      "path_source": "by_path",
+      "requested_width": 640,
+      "requested_height": 480,
+      "requested_fps": 10.0,
+      "requested_fourcc": "YUYV",
+      "width": 640,
+      "height": 480,
+      "actual_fps_reported": 10.0,
+      "fourcc": "YUYV",
+      "pixel_format": "YUYV",
+      "backend": "opencv_v4l2",
+      "stats": {
+        "camera_name": "cam0",
+        "frames_valid": 76,
+        "frames_invalid": 0,
+        "dropped_frames": 0,
+        "read_failures": 0,
+        "last_frame_index": 75,
+        "first_mono_ns": 102539013812993,
+        "last_mono_ns": 102544012183892,
+        "actual_fps": 15.00488889590104,
+        "last_error": null,
+        "last_error_mono_ns": null
+      },
+      "last_error": null
+    }
+  ],
+  "writers": {
+    "cam0": {
+      "camera_name": "cam0",
+      "frames_written": 76,
+      "frames_queue_dropped": 0,
+      "capture_dropped_sum": 0,
+      "bytes_written": 32938770,
+      "write_errors": []
+    }
+  }
+}

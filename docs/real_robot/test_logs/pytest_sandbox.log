@@ -1,0 +1,56 @@
+============================= test session starts ==============================
+platform linux -- Python 3.10.12, pytest-9.2.0, pluggy-1.7.0 -- /usr/bin/python3
+cachedir: .pytest_cache
+rootdir: /sessions/nifty-cool-wrightf192c7/mnt/outputs/RIDE-VLA
+configfile: pyproject.toml
+collecting ... collected 36 items
+
+real_robot/tests/test_cameras_alignment.py::test_synthetic_camera_basic_frame_and_stats PASSED [  2%]
+real_robot/tests/test_cameras_alignment.py::test_synthetic_camera_drop_and_invalid_detection PASSED [  5%]
+real_robot/tests/test_cameras_alignment.py::test_resolve_camera_device_missing_raises PASSED [  8%]
+real_robot/tests/test_cameras_alignment.py::test_camera_stream_latest_and_errors PASSED [ 11%]
+real_robot/tests/test_cameras_alignment.py::test_frame_writer_and_collect_cameras_multicamera PASSED [ 13%]
+real_robot/tests/test_cameras_alignment.py::test_nearest_offsets_and_pairing_is_timestamp_based PASSED [ 16%]
+real_robot/tests/test_cameras_alignment.py::test_frame_writer_drop_on_full_queue PASSED [ 19%]
+real_robot/tests/test_recorder_validator.py::test_valid_mock_episode_end_to_end_and_metadata PASSED [ 22%]
+real_robot/tests/test_recorder_validator.py::test_two_camera_mock_episode_and_skew_metric PASSED [ 25%]
+real_robot/tests/test_recorder_validator.py::test_aborted_episode_never_becomes_success PASSED [ 27%]
+real_robot/tests/test_recorder_validator.py::test_missing_complete_marker_and_recording_status_is_incomplete PASSED [ 30%]
+real_robot/tests/test_recorder_validator.py::test_corrupt_frames_nan_state_bad_action_and_timestamp_errors PASSED [ 33%]
+real_robot/tests/test_recorder_validator.py::test_multicamera_skew_error_detected PASSED [ 36%]
+real_robot/tests/test_recorder_validator.py::test_unverified_dry_run_record_refuses_actions_but_stores_episode PASSED [ 38%]
+real_robot/tests/test_recorder_validator.py::test_dropped_frames_detected_with_strict_threshold PASSED [ 41%]
+real_robot/tests/test_recorder_validator.py::test_dataset_report_mixed_valid_and_invalid PASSED [ 44%]
+real_robot/tests/test_robot.py::test_action_and_state_finite_checks PASSED [ 47%]
+real_robot/tests/test_robot.py::test_unverified_profile_rejects_everything PASSED [ 50%]
+real_robot/tests/test_robot.py::test_safety_validator_rejections PASSED  [ 52%]
+real_robot/tests/test_robot.py::test_robot_interface_dry_run_accepts_validates_without_dispatch PASSED [ 55%]
+real_robot/tests/test_robot.py::test_mock_write_dispatch_and_feedback PASSED [ 58%]
+real_robot/tests/test_robot.py::test_mock_write_failure_and_disconnect PASSED [ 61%]
+real_robot/tests/test_robot.py::test_invalid_state_from_backend_is_rejected PASSED [ 63%]
+real_robot/tests/test_robot.py::test_safe_stop_latch_and_reset PASSED    [ 66%]
+real_robot/tests/test_robot.py::test_readonly_backend_cannot_enable_writes PASSED [ 69%]
+real_robot/tests/test_robot.py::test_single_instance_lock PASSED         [ 72%]
+real_robot/tests/test_robot.py::test_mock_config_requires_unverified_safety_for_real_backend PASSED [ 75%]
+real_robot/tests/test_teleop.py::test_linux_joystick_parses_js_events_from_file PASSED [ 77%]
+real_robot/tests/test_teleop.py::test_joystick_mapper_mapping_and_dominant_axis PASSED [ 80%]
+real_robot/tests/test_teleop.py::test_teleop_controller_dry_run_no_writes_and_step_edge PASSED [ 83%]
+real_robot/tests/test_teleop.py::test_teleop_unverified_profile_preview_only_and_rejected PASSED [ 86%]
+real_robot/tests/test_teleop.py::test_teleop_rejects_out_of_bounds_and_latched_stop PASSED [ 88%]
+real_robot/tests/test_ui_cli.py::test_ui_server_read_only_endpoints_and_mjpeg_stream PASSED [ 91%]
+real_robot/tests/test_ui_cli.py::test_cli_mock_robot_state_camera_preview_collect_diagnose_joystick_teleop PASSED [ 94%]
+real_robot/tests/test_ui_cli.py::test_cli_validate_reports_valid_and_invalid_episode PASSED [ 97%]
+real_robot/tests/test_ui_cli.py::test_cli_ui_starts_and_stops_read_only PASSED [100%]
+
+============================= slowest 10 durations =============================
+3.05s call     real_robot/tests/test_ui_cli.py::test_cli_mock_robot_state_camera_preview_collect_diagnose_joystick_teleop
+1.96s call     real_robot/tests/test_ui_cli.py::test_cli_ui_starts_and_stops_read_only
+1.89s call     real_robot/tests/test_recorder_validator.py::test_two_camera_mock_episode_and_skew_metric
+1.88s call     real_robot/tests/test_ui_cli.py::test_cli_validate_reports_valid_and_invalid_episode
+1.67s call     real_robot/tests/test_recorder_validator.py::test_valid_mock_episode_end_to_end_and_metadata
+1.58s call     real_robot/tests/test_recorder_validator.py::test_multicamera_skew_error_detected
+1.56s call     real_robot/tests/test_recorder_validator.py::test_missing_complete_marker_and_recording_status_is_incomplete
+1.55s call     real_robot/tests/test_recorder_validator.py::test_corrupt_frames_nan_state_bad_action_and_timestamp_errors
+1.52s call     real_robot/tests/test_recorder_validator.py::test_aborted_episode_never_becomes_success
+1.29s call     real_robot/tests/test_recorder_validator.py::test_unverified_dry_run_record_refuses_actions_but_stores_episode
+============================= 36 passed in 23.41s ==============================

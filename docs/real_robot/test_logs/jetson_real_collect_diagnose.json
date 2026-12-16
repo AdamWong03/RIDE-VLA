@@ -1,0 +1,19 @@
+{
+  "streams": {
+    "cam0": {
+      "count": 76,
+      "duration_s": 4.998370899,
+      "fps": 15.00488889590104,
+      "median_interval_ms": 67.902217,
+      "p95_interval_ms": 68.277829,
+      "max_gap_ms": 68.631574,
+      "gaps_over_threshold": 0,
+      "non_monotonic": 0,
+      "gap_threshold_ms": 200.0
+    }
+  },
+  "pairs": {},
+  "threshold_ms": 50.0,
+  "within_threshold": null,
+  "note": "alignment uses nearest timestamps, never frame indices"
+}

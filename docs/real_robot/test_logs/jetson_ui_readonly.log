@@ -1,0 +1,148 @@
+===== Jetson local read-only UI (bound 127.0.0.1, dry-run, writes disabled)
+===== remote script
+cd /tmp/nosd_real_robot_test
+rm -f ui.log ui_state.json ui_stream.bin ui_post.txt
+python3 -m real_robot ui --config configs/real_robot/jetcobot.yaml --host 127.0.0.1 --port 18765 --duration 10 > ui.log 2>&1 &
+UIPID=$!
+for i in $(seq 1 50); do
+  if curl -s -o /dev/null http://127.0.0.1:18765/healthz; then break; fi
+  sleep 0.2
+done
+sleep 1.5
+echo "--- GET /healthz"
+curl -s http://127.0.0.1:18765/healthz; echo
+echo "--- GET /state (selected fields)"
+curl -s http://127.0.0.1:18765/state -o ui_state.json
+python3 - <<'PY'
+import json
+s=json.load(open('/tmp/nosd_real_robot_test/ui_state.json'))
+print(json.dumps({
+ 'dry_run': s.get('dry_run'), 'write_enabled': s.get('write_enabled'), 'robot_backend': s.get('robot_backend'),
+ 'safety_profile_id': s.get('safety_profile_id'), 'safety_verified': s.get('safety_verified'),
+ 'robot_state': s.get('robot',{}).get('state'), 'robot_last_error': s.get('robot',{}).get('last_error'),
+ 'camera_stats': {k: v.get('stats') for k,v in (s.get('cameras') or {}).items()},
+ 'camera_latest_t_wall_ns': {k: v.get('latest_t_wall_ns') for k,v in (s.get('cameras') or {}).items()},
+ 'joystick_connected': (s.get('joystick') or {}).get('snapshot',{}).get('connected'),
+ 'teleop_candidate': (s.get('teleop') or {}).get('candidate_action'),
+ 'teleop_accepted': (s.get('teleop') or {}).get('accepted'),
+ 'teleop_violations': (s.get('teleop') or {}).get('violations'),
+ 'recording_active': (s.get('recording') or {}).get('active'),
+ 'sync': s.get('sync'),
+ 'recent_events': s.get('recent_events'),
+}, indent=2, ensure_ascii=False))
+PY
+echo "--- POST /move (must be rejected, read-only UI)"
+curl -s -X POST -d '{}' -o ui_post.txt -w "http_code=%{http_code}\n" http://127.0.0.1:18765/move
+cat ui_post.txt; echo
+echo "--- GET /stream?camera=cam0&max_frames=1 (MJPEG first JPEG)"
+curl -s --max-time 5 -o ui_stream.bin -w "http_code=%{http_code} bytes=%{size_download} content_type=%{content_type}\n" 'http://127.0.0.1:18765/stream?camera=cam0&max_frames=1' -D ui_stream_headers.txt
+head -5 ui_stream_headers.txt
+python3 - <<'PY'
+data=open('/tmp/nosd_real_robot_test/ui_stream.bin','rb').read()
+print('starts_with_frame_boundary=', data.startswith(b'--frame\r\n'), 'has_jpeg_soi=', b'\xff\xd8\xff' in data, 'has_jpeg_eoi=', b'\xff\xd9' in data, 'len=', len(data))
+PY
+echo "--- GET / html bytes"
+curl -s http://127.0.0.1:18765/ | wc -c
+wait $UIPID
+echo "ui_exit=$?"
+echo "--- ui stdout/stderr"
+cat ui.log
+===== output
+--- GET /healthz
+{"ok": true, "read_only": true}
+--- GET /state (selected fields)
+{
+  "dry_run": true,
+  "write_enabled": false,
+  "robot_backend": "pymycobot-readonly",
+  "safety_profile_id": "unverified-jetcobot-on-site",
+  "safety_verified": false,
+  "robot_state": {
+    "t_mono_ns": 102601698610175,
+    "t_wall_ns": 1797417731035743029,
+    "source": "pymycobot-readonly",
+    "joints_deg": [
+      0.96,
+      12.21,
+      -104.5,
+      -13.88,
+      18.1,
+      40.86
+    ],
+    "gripper_value": 98.0,
+    "eef_pose_mm_deg": [
+      130.7,
+      -47.3,
+      170.5,
+      156.02,
+      2.49,
+      -133.02
+    ],
+    "error_code": 2,
+    "is_moving": false,
+    "is_paused": false,
+    "fresh_mode": 1,
+    "power_on": 1,
+    "controller_connected": 1,
+    "read_latency_ms": 104.238
+  },
+  "robot_last_error": null,
+  "camera_stats": {
+    "cam0": {
+      "camera_name": "cam0",
+      "frames_valid": 25,
+      "frames_invalid": 0,
+      "dropped_frames": 0,
+      "read_failures": 0,
+      "last_frame_index": 24,
+      "first_mono_ns": 102600123258486,
+      "last_mono_ns": 102601722464293,
+      "actual_fps": 15.007449256967337,
+      "last_error": null,
+      "last_error_mono_ns": null
+    }
+  },
+  "camera_latest_t_wall_ns": {
+    "cam0": 1797417731059598490
+  },
+  "joystick_connected": true,
+  "teleop_candidate": {
+    "joint_targets_deg": [
+      0.96,
+      12.21,
+      -104.5,
+      -13.88,
+      18.1,
+      40.86
+    ],
+    "gripper_target": 98.0
+  },
+  "teleop_accepted": false,
+  "teleop_violations": [
+    "safety_profile_unverified:unverified-jetcobot-on-site",
+    "robot_error_code_nonzero:2"
+  ],
+  "recording_active": false,
+  "sync": {
+    "max_latest_frame_skew_ms": null,
+    "camera_count": 1
+  },
+  "recent_events": []
+}
+--- POST /move (must be rejected, read-only UI)
+http_code=405
+{"error": "read_only_ui"}
+--- GET /stream?camera=cam0&max_frames=1 (MJPEG first JPEG)
+http_code=200 bytes=27065 content_type=multipart/x-mixed-replace; boundary=frame
+HTTP/1.0 200 OK
+Server: BaseHTTP/0.6 Python/3.10.12
+Date: Wed, 16 Dec 2026 10:42:11 GMT
+Content-Type: multipart/x-mixed-replace; boundary=frame
+Cache-Control: no-store
+starts_with_frame_boundary= True has_jpeg_soi= True has_jpeg_eoi= True len= 27065
+--- GET / html bytes
+12352
+ui_exit=0
+--- ui stdout/stderr
+Read-only UI on http://127.0.0.1:18765/ (dry_run=True)
+[ssh exit=0]

@@ -1,0 +1,131 @@
+{
+  "schema_version": "nosd-dataset-validation/1",
+  "root": "../test_logs/mock_episode_2cam",
+  "generated_mono_ns": 45943608368832,
+  "generated_wall_ns": 1797417549712241097,
+  "generated_iso": "2026-12-16T18:39:09.712+08:00",
+  "validator_config": {
+    "state_hz_nominal": 10.0,
+    "max_state_gap_ms": 500.0,
+    "min_state_samples": 2,
+    "min_action_requests": 1,
+    "max_state_jump_deg": 90.0,
+    "max_action_state_skew_ms": 150.0,
+    "max_camera_skew_ms": 50.0,
+    "max_camera_gap_ms": 500.0,
+    "max_action_step_deg": null,
+    "max_action_gripper_step": null,
+    "require_success_marked": true,
+    "decode_images": true,
+    "allow_dry_run_demonstrations": false,
+    "max_dropped_frames_per_camera": 0,
+    "min_camera_frames": 1,
+    "max_action_rejections": null
+  },
+  "summary": {
+    "episodes_total": 1,
+    "episodes_quality_ok": 1,
+    "episodes_with_errors": 0,
+    "valid_demonstrations": 1,
+    "errors_total": 0,
+    "warnings_total": 0,
+    "issue_codes": {}
+  },
+  "episodes": [
+    {
+      "episode_id": "ep_mock_2cam_demo",
+      "path": "../test_logs/mock_episode_2cam/ep_mock_2cam_demo",
+      "status": "completed",
+      "complete": true,
+      "success": true,
+      "manual_abort": false,
+      "dry_run": false,
+      "valid_demonstration": true,
+      "demo_invalid_reasons": [],
+      "errors": [],
+      "warnings": [],
+      "infos": [],
+      "metrics": {
+        "event_counts": {
+          "recording_started": 1,
+          "success_marked": 1,
+          "recording_finalized": 1
+        },
+        "action_rejected_events": 0,
+        "state_samples": 14,
+        "state_stats": {
+          "count": 14,
+          "duration_s": 1.30012647,
+          "fps": 9.999027248479912,
+          "median_interval_ms": 100.032386,
+          "p95_interval_ms": 101.823029,
+          "max_gap_ms": 101.823029,
+          "gaps_over_threshold": 0,
+          "non_monotonic": 0,
+          "gap_threshold_ms": 200.0
+        },
+        "max_state_jump_deg": 0.0,
+        "action_requests": 14,
+        "actions_dispatched": 14,
+        "actions_rejected": 0,
+        "dry_run": false,
+        "max_action_jump_deg": 0.0,
+        "action_state_skew_ms": {
+          "median": 0.407096,
+          "p95": 1.186608,
+          "max": 1.186608,
+          "count": 14
+        },
+        "cameras": {
+          "cam0": {
+            "frames": 14,
+            "stream_stats": {
+              "count": 14,
+              "duration_s": 1.299588249,
+              "fps": 10.003168318891133,
+              "median_interval_ms": 99.973691,
+              "p95_interval_ms": 102.799183,
+              "max_gap_ms": 102.799183,
+              "gaps_over_threshold": 0,
+              "non_monotonic": 0,
+              "gap_threshold_ms": 200.0
+            },
+            "dropped_since_prev_sum": 0,
+            "frames_queue_dropped": 0,
+            "total_dropped": 0
+          },
+          "cam1": {
+            "frames": 14,
+            "stream_stats": {
+              "count": 14,
+              "duration_s": 1.300062392,
+              "fps": 9.999520084571449,
+              "median_interval_ms": 99.847943,
+              "p95_interval_ms": 102.545922,
+              "max_gap_ms": 102.545922,
+              "gaps_over_threshold": 0,
+              "non_monotonic": 0,
+              "gap_threshold_ms": 200.0
+            },
+            "dropped_since_prev_sum": 0,
+            "frames_queue_dropped": 0,
+            "total_dropped": 0
+          }
+        },
+        "camera_pair_skew_ms": {
+          "cam0__cam1": {
+            "count": 14,
+            "paired": 14,
+            "median_abs_ms": 0.34629,
+            "p95_abs_ms": 1.64477,
+            "max_abs_ms": 1.64477,
+            "median_signed_ms": 0.34629,
+            "overlap_start_ns": 45927992411653,
+            "overlap_end_ns": 45929291621025,
+            "max_pair_delta_ms": null
+          }
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,311 @@
+===== $ python3 -m real_robot robot-state --mock --samples 2 --interval 0.05
+{"sample": 0, "t_mono_ns": 45939569457168, "t_wall_ns": 1797417545673329830, "source": "mock", "joints_deg": [0.0, 10.0, -30.0, 20.0, 0.0, -20.0], "gripper_value": 80.0, "eef_pose_mm_deg": [150.0, -40.0, 180.0, 150.0, 0.0, -130.0], "error_code": 0, "is_moving": false, "is_paused": false, "fresh_mode": 1, "power_on": 1, "controller_connected": 1, "read_latency_ms": 0.5}
+{"sample": 1, "t_mono_ns": 45939619665515, "t_wall_ns": 1797417545723538477, "source": "mock", "joints_deg": [0.0, 10.0, -30.0, 20.0, 0.0, -20.0], "gripper_value": 80.0, "eef_pose_mm_deg": [150.0, -40.0, 180.0, 150.0, 0.0, -130.0], "error_code": 0, "is_moving": false, "is_paused": false, "fresh_mode": 1, "power_on": 1, "controller_connected": 1, "read_latency_ms": 0.5}
+[exit=0]
+===== $ python3 -m real_robot camera-preview --mock --max-frames 3 --snapshot ../test_logs/mock_preview.png
+{
+  "camera": "cam0",
+  "info": {
+    "name": "cam0",
+    "position_label": "mock_view_0",
+    "save_format": "png",
+    "source": "synthetic",
+    "requested_width": 320,
+    "requested_height": 240,
+    "requested_fps": 10.0,
+    "width": 320,
+    "height": 240,
+    "actual_fps_reported": 10.0,
+    "pixel_format": "BGR_SYNTHETIC",
+    "fourcc": "SYNT",
+    "resolved_path": null,
+    "path_source": "synthetic"
+  },
+  "frames_displayed": 3,
+  "elapsed_s": 0.200148487,
+  "stats": {
+    "camera_name": "cam0",
+    "frames_valid": 3,
+    "frames_invalid": 0,
+    "dropped_frames": 0,
+    "read_failures": 0,
+    "last_frame_index": 2,
+    "first_mono_ns": 45939827146262,
+    "last_mono_ns": 45940027294749,
+    "actual_fps": 9.992581158007953,
+    "last_error": null,
+    "last_error_mono_ns": null
+  },
+  "snapshot": "../test_logs/mock_preview.png",
+  "note": "headless capture check"
+}
+[exit=0]
+===== $ python3 -m real_robot camera-collect --mock 2 --out ../test_logs/mock_collection --seconds 0.7
+{
+  "schema_version": "nosd-camera-collection/1",
+  "started_mono_ns": 45940319431478,
+  "started_wall_ns": 1797417546423305020,
+  "started_iso": "2026-12-16T18:39:06.423+08:00",
+  "ended_mono_ns": 45941180920786,
+  "ended_wall_ns": 1797417547284793760,
+  "duration_s": 0.861489308,
+  "writers": {
+    "cam0": {
+      "camera_name": "cam0",
+      "frames_written": 9,
+      "frames_queue_dropped": 0,
+      "capture_dropped_sum": 0,
+      "bytes_written": 396066,
+      "write_errors": []
+    },
+    "cam1": {
+      "camera_name": "cam1",
+      "frames_written": 9,
+      "frames_queue_dropped": 0,
+      "capture_dropped_sum": 0,
+      "bytes_written": 396066,
+      "write_errors": []
+    }
+  }
+}
+{
+  "cameras": [
+    {
+      "name": "cam0",
+      "position_label": "mock_view_0",
+      "save_format": "png",
+      "source": "synthetic",
+      "requested_width": 320,
+      "requested_height": 240,
+      "requested_fps": 10.0,
+      "width": 320,
+      "height": 240,
+      "actual_fps_reported": 10.0,
+      "pixel_format": "BGR_SYNTHETIC",
+      "fourcc": "SYNT",
+      "resolved_path": null,
+      "path_source": "synthetic",
+      "stats": {
+        "camera_name": "cam0",
+        "frames_valid": 9,
+        "frames_invalid": 0,
+        "dropped_frames": 0,
+        "read_failures": 0,
+        "last_frame_index": 8,
+        "first_mono_ns": 45940340693759,
+        "last_mono_ns": 45941140443102,
+        "actual_fps": 10.003134194509741,
+        "last_error": null,
+        "last_error_mono_ns": null
+      },
+      "last_error": null
+    },
+    {
+      "name": "cam1",
+      "position_label": "mock_view_1",
+      "save_format": "png",
+      "source": "synthetic",
+      "requested_width": 320,
+      "requested_height": 240,
+      "requested_fps": 10.0,
+      "width": 320,
+      "height": 240,
+      "actual_fps_reported": 10.0,
+      "pixel_format": "BGR_SYNTHETIC",
+      "fourcc": "SYNT",
+      "resolved_path": null,
+      "path_source": "synthetic",
+      "stats": {
+        "camera_name": "cam1",
+        "frames_valid": 9,
+        "frames_invalid": 0,
+        "dropped_frames": 0,
+        "read_failures": 0,
+        "last_frame_index": 8,
+        "first_mono_ns": 45940368479693,
+        "last_mono_ns": 45941168420848,
+        "actual_fps": 10.0007356166092,
+        "last_error": null,
+        "last_error_mono_ns": null
+      },
+      "last_error": null
+    }
+  ]
+}
+[exit=0]
+===== $ python3 -m real_robot camera-diagnose --path ../test_logs/mock_collection --expected-fps 10 --report-json ../test_logs/mock_collection_diagnose.json
+{
+  "streams": {
+    "cam0": {
+      "count": 9,
+      "duration_s": 0.799749343,
+      "fps": 10.003134194509741,
+      "median_interval_ms": 99.958349,
+      "p95_interval_ms": 100.069918,
+      "max_gap_ms": 100.069918,
+      "gaps_over_threshold": 0,
+      "non_monotonic": 0,
+      "gap_threshold_ms": 200.0
+    },
+    "cam1": {
+      "count": 9,
+      "duration_s": 0.799941155,
+      "fps": 10.0007356166092,
+      "median_interval_ms": 100.040286,
+      "p95_interval_ms": 100.384164,
+      "max_gap_ms": 100.384164,
+      "gaps_over_threshold": 0,
+      "non_monotonic": 0,
+      "gap_threshold_ms": 200.0
+    }
+  },
+  "pairs": {
+    "cam0__cam1": {
+      "count": 9,
+      "paired": 9,
+      "median_abs_ms": 27.977746,
+      "p95_abs_ms": 28.337188,
+      "max_abs_ms": 28.337188,
+      "median_signed_ms": 27.977746,
+      "overlap_start_ns": 45940368479693,
+      "overlap_end_ns": 45941140443102,
+      "max_pair_delta_ms": null
+    }
+  },
+  "threshold_ms": 50.0,
+  "within_threshold": true,
+  "note": "alignment uses nearest timestamps, never frame indices"
+}
+[exit=0]
+===== $ python3 -m real_robot joystick-probe --mock --seconds 0
+{
+  "device": "mock",
+  "device_name": "MockJoystick",
+  "snapshot": {
+    "connected": true,
+    "device": "mock",
+    "axes": {
+      "0": 0,
+      "1": 0,
+      "2": 0,
+      "3": 0,
+      "4": -32767,
+      "5": -32767,
+      "6": 0,
+      "7": 0
+    },
+    "buttons": {
+      "0": 0,
+      "1": 0,
+      "3": 0,
+      "4": 0,
+      "6": 0,
+      "7": 0,
+      "8": 0,
+      "9": 0,
+      "10": 0,
+      "11": 0
+    },
+    "last_event_mono_ns": 45941695996089,
+    "events_received": 0,
+    "error": null,
+    "backend": "mock"
+  },
+  "intent": {
+    "joint_dirs": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "gripper_delta": 0,
+    "gripper_set": null,
+    "step_change": 0,
+    "reset_target": false,
+    "active": false
+  },
+  "mapping": {
+    "device": "mock",
+    "deadzone": 8000,
+    "dominant_axis": true,
+    "dominant_axis_pairs": [
+      [
+        0,
+        1
+      ],
+      [
+        2,
+        3
+      ],
+      [
+        6,
+        7
+      ]
+    ],
+    "axis_bindings": {
+      "1": {
+        "joint": 0,
+        "sign": -1
+      },
+      "0": {
+        "joint": 1,
+        "sign": -1
+      },
+      "7": {
+        "joint": 2,
+        "sign": -1
+      },
+      "3": {
+        "joint": 3,
+        "sign": -1
+      },
+      "2": {
+        "joint": 4,
+        "sign": -1
+      }
+    },
+    "button_joint_bindings": {
+      "1": {
+        "joint": 5,
+        "delta": 1
+      },
+      "3": {
+        "joint": 5,
+        "delta": -1
+      }
+    },
+    "gripper_inc_button": 0,
+    "gripper_dec_button": 4,
+    "gripper_close_button": 7,
+    "gripper_open_button": 9,
+    "step_up_button": 6,
+    "step_down_button": 8,
+    "select_button": 10,
+    "start_button": 11,
+    "trigger_open_axis": 4,
+    "trigger_step_down_axis": 5,
+    "trigger_threshold": 0.99
+  }
+}
+[exit=0]
+===== $ python3 -m real_robot teleop --mock --duration 1.2 --status-every-s 0.4
+Dry-run teleop started (writes disabled). Hotkeys: r=start/stop recording, s=mark success, f=mark failure, a=abort recording, q=quit
+task_id='pilot_task' instruction='pick up the object' dry_run=True
+[0001] state_err=0 joints=[0.0, 10.0, -30.0, 20.0, 0.0, -20.0] cand=[0.0, 10.0, -30.0, 20.0, 0.0, -20.0] accepted=True rec_active=False ep=None cam_frames=cam0:1
+[0002] state_err=0 joints=[0.0, 10.0, -30.0, 20.0, 0.0, -20.0] cand=[0.0, 10.0, -30.0, 20.0, 0.0, -20.0] accepted=True rec_active=False ep=None cam_frames=cam0:5
+[0003] state_err=0 joints=[0.0, 10.0, -30.0, 20.0, 0.0, -20.0] cand=[0.0, 10.0, -30.0, 20.0, 0.0, -20.0] accepted=True rec_active=False ep=None cam_frames=cam0:9
+[exit=0]
+===== $ python3 -m real_robot validate --episodes ../test_logs/mock_episode_2cam --report-json ../test_logs/mock_episode_2cam_validation_report.json --report-md ../test_logs/mock_episode_2cam_validation_report.md
+{
+  "episodes_total": 1,
+  "episodes_quality_ok": 1,
+  "episodes_with_errors": 0,
+  "valid_demonstrations": 1,
+  "errors_total": 0,
+  "warnings_total": 0,
+  "issue_codes": {}
+}
+ep_mock_2cam_demo: status=completed complete=True success=True valid_demo=True errors=0 warnings=0 reasons=
+[exit=0]
