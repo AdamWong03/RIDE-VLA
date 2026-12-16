@@ -3,7 +3,7 @@ import json
 
 import pytest
 
-from ecsd.eval.libero_plus import parse_args, record_protocol, resolve_input_contract
+from aefd.eval.libero_plus import parse_args, record_protocol, resolve_input_contract
 
 
 def arguments(tmp_path):
@@ -59,27 +59,39 @@ def test_a_queue_written_under_one_mount_resumes_under_the_other(monkeypatch, tm
     """The same tree is `/nfs/ofs-llm-ssd` here and `/nfs/dataset-ofs-llm-ssd` in a task container.
 
     `resolve()` therefore returns a different absolute string on each side, and a guard that stores
-    it rejects a queue it wrote itself. `ECSD_PATH_ROOT` makes what is recorded the part that
+    it rejects a queue it wrote itself. `AEFD_PATH_ROOT` makes what is recorded the part that
     identifies the experiment.
     """
-    from ecsd.eval.libero_plus import recorded_path
+    from aefd.eval.libero_plus import recorded_path
 
     project, container = tmp_path / "ofs-llm-ssd", tmp_path / "dataset-ofs-llm-ssd"
     for root in (project, container):
         (root / "user" / "someone" / "research" / "LIBERO-plus").mkdir(parents=True)
 
-    monkeypatch.setenv("ECSD_PATH_ROOT", str(project))
+    monkeypatch.setenv("AEFD_PATH_ROOT", str(project))
     here = recorded_path(project / "user/someone/research/LIBERO-plus")
-    monkeypatch.setenv("ECSD_PATH_ROOT", str(container))
+    monkeypatch.setenv("AEFD_PATH_ROOT", str(container))
     there = recorded_path(container / "user/someone/research/LIBERO-plus")
 
     assert here == there == "user/someone/research/LIBERO-plus"
 
 
+def test_old_queue_path_root_is_supported_until_aefd_overrides_it(monkeypatch, tmp_path):
+    from aefd.eval.libero_plus import recorded_path
+
+    target = tmp_path / "runs" / "checkpoint"
+    monkeypatch.delenv("AEFD_PATH_ROOT", raising=False)
+    monkeypatch.setenv("ECSD_PATH_ROOT", str(tmp_path))
+    assert recorded_path(target) == "runs/checkpoint"
+    monkeypatch.setenv("AEFD_PATH_ROOT", str(tmp_path / "runs"))
+    assert recorded_path(target) == "checkpoint"
+
+
 def test_without_a_path_root_the_absolute_path_is_recorded(monkeypatch, tmp_path):
     """A checkout that names no root keeps the old behaviour rather than inventing one."""
-    from ecsd.eval.libero_plus import recorded_path
+    from aefd.eval.libero_plus import recorded_path
 
+    monkeypatch.delenv("AEFD_PATH_ROOT", raising=False)
     monkeypatch.delenv("ECSD_PATH_ROOT", raising=False)
     target = tmp_path / "somewhere"
     target.mkdir()
@@ -87,7 +99,7 @@ def test_without_a_path_root_the_absolute_path_is_recorded(monkeypatch, tmp_path
 
 
 def test_record_protocol_preserves_custom_max_steps_and_rejects_legacy_unpatched_dir(tmp_path):
-    from ecsd.eval import libero_env
+    from aefd.eval import libero_env
 
     args = arguments(tmp_path)
     resolve_input_contract(args)
@@ -118,7 +130,7 @@ def test_record_protocol_preserves_custom_max_steps_and_rejects_legacy_unpatched
 
 
 def test_cluster_passthrough_phase_env_and_dry_run(tmp_path):
-    from ecsd.eval import cluster
+    from aefd.eval import cluster
 
     args = arguments(tmp_path)
     args.norm_stats = str(tmp_path / "ckpt/assets/norm_stats.json")

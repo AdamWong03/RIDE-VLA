@@ -4,9 +4,12 @@ Both tests exist because the same pi0.5 reaches this repository in three differe
 loader that silently accepts the wrong one produces a plausible score under the wrong contract.
 """
 
+import pytest
+import safetensors.torch
 import torch
 
-from ecsd.model import model_config, strip_root_prefix
+from aefd import model as model_api
+from aefd.model import model_config, strip_root_prefix
 
 
 class _Model:
@@ -42,6 +45,46 @@ def test_an_explicit_choice_still_wins():
     assert model_config(discrete_state_input=False).discrete_state_input is False
 
 
+@pytest.mark.parametrize("layout", ["head", "embedding", "both"])
+def test_mapped_checkpoint_restores_the_tied_embedding(tmp_path, monkeypatch, layout):
+    class TinyPaligemma(torch.nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.model = torch.nn.Module()
+            self.model.language_model = torch.nn.Module()
+            self.model.language_model.embed_tokens = torch.nn.Embedding(4, 2)
+            self.lm_head = torch.nn.Linear(2, 4, bias=False)
+
+        def tie_weights(self):
+            self.lm_head.weight = self.model.language_model.embed_tokens.weight
+
+    def construct(_config):
+        net = torch.nn.Module()
+        net.paligemma_with_expert = torch.nn.Module()
+        net.paligemma_with_expert.paligemma = TinyPaligemma()
+        return net
+
+    monkeypatch.setattr(model_api, "PI0Pytorch", construct)
+    monkeypatch.setattr(model_api, "set_attention", lambda *_: None)
+    values = torch.arange(8, dtype=torch.float32).reshape(4, 2)
+    prefix = "paligemma_with_expert.paligemma."
+    state = {}
+    if layout != "embedding":
+        state[prefix + "lm_head.weight"] = values.clone()
+    if layout != "head":
+        state[prefix + "model.language_model.embed_tokens.weight"] = values
+    path = tmp_path / "model.safetensors"
+    safetensors.torch.save_file(state, path)
+    loaded = model_api.build_model(None, path, "cpu")
+    tower = loaded.paligemma_with_expert.paligemma
+    assert tower.lm_head.weight is tower.model.language_model.embed_tokens.weight
+    assert tower.lm_head.weight.dtype == torch.bfloat16
+    assert torch.equal(tower.lm_head.weight, values.bfloat16())
+    safetensors.torch.save_file({}, path)
+    with pytest.raises(ValueError, match="does not define"):
+        model_api.build_model(None, path, "cpu")
+
+
 def test_a_checkpoint_under_one_model_root_is_re_rooted():
     """``lerobot/pi05_libero*`` is the same 812 tensors under a single ``model.`` root."""
     model = _Model(["paligemma_with_expert.paligemma.lm_head.weight"])
@@ -69,7 +112,7 @@ def test_openpi_transformers_replacements_are_served_from_the_pinned_submodule()
     from transformers.models.gemma import modeling_gemma
     from transformers.models.siglip import check
 
-    import ecsd  # noqa: F401
+    import aefd  # noqa: F401
 
     assert "third_party/openpi" in modeling_gemma.__file__
     assert "transformers_replace" in modeling_gemma.__file__

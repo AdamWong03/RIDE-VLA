@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Build the verified paraphrase bank that `ecsd.train --paraphrase-file` reads.
+"""Build the verified paraphrase bank that `aefd.train --paraphrase-file` reads.
 
 **Format.** Flat ``{canonical instruction: [paraphrase, ...]}``, which is exactly what
-:func:`ecsd.train.load_paraphrases` accepts. Provenance goes to a sidecar ``<out>.meta.json``
+:func:`aefd.train.load_paraphrases` accepts. Provenance goes to a sidecar ``<out>.meta.json``
 instead of into the bank, because the loader takes the file literally and a wrapper key would be
 read as a task. The old `RIDE_VLA/data/processed_instructions.json` on the other branches is the
 legacy **string-only** bank (40 tasks, 400 candidates, no verification); it is not what this
@@ -40,9 +40,9 @@ the output before publishing it.
 Usage::
 
     export LLM_API_KEY=sk-...
-    python tools/build_paraphrase_bank.py --tasks-from "$ECSD_PAIRS" \
+    python tools/build_paraphrase_bank.py --tasks-from "$AEFD_PAIRS" \
         --avoid /tmp/libero_plus_language.txt --out data/paraphrases_libero_v1.json
-    python tools/build_paraphrase_bank.py --tasks-from "$ECSD_PAIRS" --limit 2   # smoke
+    python tools/build_paraphrase_bank.py --tasks-from "$AEFD_PAIRS" --limit 2   # smoke
 
 The output is resumable: a task already present with enough accepted rewrites is skipped, so a
 rate-limited or interrupted run continues where it stopped.
@@ -66,7 +66,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 
-from ecsd.data.pairs import COLOR_TERMS  # noqa: E402  the same colour set the augmenter protects
+from aefd.data.pairs import COLOR_TERMS  # noqa: E402  the same colour set the augmenter protects
 
 #: A backstop only; semantic equivalence is the adjudicator's job. Each pair must be on the same
 #: side in both sentences.
@@ -350,7 +350,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--tasks-from", type=Path, required=True,
-                        help="pair cache (ECSD_PAIRS) or a JSON list of canonical instructions")
+                        help="pair cache (AEFD_PAIRS) or a JSON list of canonical instructions")
     parser.add_argument("--out", type=Path, default=REPO_ROOT / "data/paraphrases_libero_v1.json")
     parser.add_argument("--avoid", type=Path, default=None,
                         help="sentences a paraphrase must not reproduce (LIBERO-Plus languages)")

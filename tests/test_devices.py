@@ -7,8 +7,8 @@ import pytest
 import torch
 from torch import nn
 
-from ecsd.ema import ModelEMA
-from ecsd.train import demo_row_loss, flow_terms, sd_row_loss, total_row_loss
+from aefd.ema import ModelEMA
+from aefd.train import demo_row_loss, flow_terms, sd_row_loss, total_row_loss
 from tests.conftest import DEVICES
 
 B, H, A = 4, 10, 32

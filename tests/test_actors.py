@@ -11,7 +11,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from ecsd.eval.actors import Actor, run_pool, run_refill_pool
+from aefd.eval.actors import Actor, run_pool, run_refill_pool
 
 
 class FakeEnv:
@@ -98,7 +98,7 @@ def test_the_evaluation_stack_is_frozen(monkeypatch):
     """
     import importlib.metadata
 
-    from ecsd.eval import libero_env
+    from aefd.eval import libero_env
 
     libero_env.check_stack()
 
@@ -121,7 +121,7 @@ def test_the_client_unnormalizes_and_leaves_the_gripper_alone():
 
     import numpy as np
 
-    from ecsd.eval.libero_plus import unnormalize_actions
+    from aefd.eval.libero_plus import unnormalize_actions
 
     q01 = np.array([-1.0, -1.0, -1.0, -1.0, -1.0, -1.0, 0.0])
     q99 = np.array([1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0])
@@ -150,7 +150,7 @@ def test_run_unit_builds_one_environment_per_instance():
     """
     from pathlib import Path
 
-    from ecsd.eval.libero_plus import Task, run_unit
+    from aefd.eval.libero_plus import Task, run_unit
 
     tasks = [Task(suite="libero_goal", task_id=index, track="Camera Viewpoints",
                   bddl=f"/bddl/{index}_view_0_0_100_2_352_initstate_{index}.bddl", instruction=f"do {index}")
@@ -172,7 +172,7 @@ def test_run_unit_builds_one_environment_per_instance():
         batches.append([actor.prompt for actor in actors])
         return [(len(batches) % 2 == 1, 3) for _ in actors]
 
-    import ecsd.eval.libero_plus as libero_plus_module
+    import aefd.eval.libero_plus as libero_plus_module
 
     original = libero_plus_module.init_state_for
     libero_plus_module.init_state_for = lambda *a, **k: (None, False)
@@ -191,7 +191,7 @@ def test_run_unit_builds_one_environment_per_instance():
 
 def test_patch_robosuite_render_context_binds_gl_context_before_every_gl_call():
     """Multi-env rendering inside one process requires binding each env's own EGL context."""
-    from ecsd.eval.libero_env import patch_robosuite_render_context
+    from aefd.eval.libero_env import patch_robosuite_render_context
 
     events: list[tuple[str, str]] = []
 
@@ -312,7 +312,7 @@ def test_refill_pool_immediately_replaces_finished_envs_and_preserves_order():
 
 def test_server_window_dispatches_early_once_target_batch_is_reached():
     """Once pending queries reach TARGET_BATCH, the server does not stall for the rest of BATCH_WINDOW_S."""
-    from ecsd.eval.cluster import TARGET_BATCH, Server
+    from aefd.eval.cluster import TARGET_BATCH, Server
 
     server = Server(policy=None, shards=4)
     server.clients = {object(): 0.0 for _ in range(4)}

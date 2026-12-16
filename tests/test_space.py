@@ -10,7 +10,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from ecsd.data.space import (
+from aefd.data.space import (
     DatasetSpace,
 )
 

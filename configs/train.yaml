@@ -1,4 +1,4 @@
-# Shared contract defaults for the direct-from-Base three-arm comparison.
+# AEFD from Base. Both ablations use this schedule and the same student inputs.
 # Machine paths live in configs/machine.local.yaml (untracked; see machine.example.yaml).
 defaults:
   steps: 30000
@@ -22,4 +22,6 @@ defaults:
   # off by default; --grad-checkpoint trades speed for lower memory
   grad_checkpoint: false
   compile: true
+  # Update the FP32 average and the active BF16 teacher together on CUDA.
+  fused_ema: true
   diagnostics: true

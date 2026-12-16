@@ -6,10 +6,10 @@ import pytest
 import torch
 from openpi.models.tokenizer import PaligemmaTokenizer
 
-from ecsd.data.pairset import PairedDataset, collate
-from ecsd.data.space import DatasetSpace
-from ecsd.eval.libero_plus import policy_batch
-from ecsd.model import CAMERA_SLOTS, CLEAN, PERTURBED, Augmentation, Inputs
+from aefd.data.pairset import PairedDataset, collate
+from aefd.data.space import DatasetSpace
+from aefd.eval.libero_plus import policy_batch
+from aefd.model import CAMERA_SLOTS, CLEAN, PERTURBED, Augmentation, Inputs
 from tests.test_pairset import HORIZON, SIZE, SPACE, build_cache
 
 
@@ -35,7 +35,7 @@ def test_training_and_eval_produce_identical_state_tokens(tmp_path, monkeypatch,
     tokenizer = PaligemmaTokenizer.__new__(PaligemmaTokenizer)
     tokenizer._max_len = 200
     tokenizer._tokenizer = TextEncoder()
-    monkeypatch.setattr("ecsd.model.make_tokenizer", lambda _: tokenizer)
+    monkeypatch.setattr("aefd.model.make_tokenizer", lambda _: tokenizer)
     inputs = Inputs(statistics(), discrete_state=discrete)
     train_obs = inputs.observation(training, image_key=CLEAN, device="cpu")
     eval_obs = inputs.observation(evaluation, image_key=PERTURBED, device="cpu")
@@ -72,7 +72,7 @@ def test_the_online_augmentation_reaches_the_pixels_only_when_it_is_passed(tmp_p
     tokenizer = PaligemmaTokenizer.__new__(PaligemmaTokenizer)
     tokenizer._max_len = 200
     tokenizer._tokenizer = TextEncoder()
-    monkeypatch.setattr("ecsd.model.make_tokenizer", lambda _: tokenizer)
+    monkeypatch.setattr("aefd.model.make_tokenizer", lambda _: tokenizer)
     inputs = Inputs(statistics())
     plain = inputs.observation(batch, image_key=PERTURBED, device="cpu")
     # the default is None, and that path must stay bit-for-bit what evaluation and the reference see
@@ -88,7 +88,7 @@ def test_training_token_limit_keeps_valid_tokens_and_rejects_truncation(monkeypa
     tokenizer = PaligemmaTokenizer.__new__(PaligemmaTokenizer)
     tokenizer._max_len = 48
     tokenizer._tokenizer = TextEncoder()
-    monkeypatch.setattr("ecsd.model.make_tokenizer", lambda _: tokenizer)
+    monkeypatch.setattr("aefd.model.make_tokenizer", lambda _: tokenizer)
     inputs = Inputs(statistics(), discrete_state=False, max_token_len=48, reject_truncation=True)
     tokens, mask = inputs.prompt(["move the block"], "cpu")
     assert tokens.shape == (1, 48)

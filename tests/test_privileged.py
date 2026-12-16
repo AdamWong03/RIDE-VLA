@@ -10,12 +10,12 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from ecsd.eval.privileged import e3, observe
-from ecsd.eval.privileged.branches import indices, select
-from ecsd.eval.privileged.census import extension
-from ecsd.eval.privileged.clocks import reversals
-from ecsd.eval.privileged.clocks import scores as clock_scores
-from ecsd.eval.privileged.collect import (
+from aefd.eval.privileged import e3, observe
+from aefd.eval.privileged.branches import indices, select
+from aefd.eval.privileged.census import extension
+from aefd.eval.privileged.clocks import reversals
+from aefd.eval.privileged.clocks import scores as clock_scores
+from aefd.eval.privileged.collect import (
     PREFIX,
     first_matching_late,
     first_matching_null,
@@ -27,37 +27,37 @@ from ecsd.eval.privileged.collect import (
     verify_switch,
     verify_transfer,
 )
-from ecsd.eval.privileged.cost import job, probe_cost
-from ecsd.eval.privileged.coupling import groups as output_groups
-from ecsd.eval.privileged.coupling import integrate, observations
-from ecsd.eval.privileged.coupling import summary as coupling_summary
-from ecsd.eval.privileged.descriptor import changes as descriptor_changes
-from ecsd.eval.privileged.descriptor import choose
-from ecsd.eval.privileged.descriptor import sensitivity as descriptor_sensitivity
-from ecsd.eval.privileged.directions import COMPLEMENTS, HALVES, at_switch, forecast_error, moments, projected_energy
-from ecsd.eval.privileged.directions import summarize as direction_table
-from ecsd.eval.privileged.factors import contrasts, overlap, suffix_change, summarize, view_gap_change
-from ecsd.eval.privileged.geometry import camera_pose, split_rotation
-from ecsd.eval.privileged.goal_stats import condition, vacancy_table
-from ecsd.eval.privileged.groups import angle_contrasts, groups
-from ecsd.eval.privileged.items import events as item_events
-from ecsd.eval.privileged.items import outcome as item_outcome
-from ecsd.eval.privileged.manifest import SEED, describe, grouped_draw, read, seed_for, write_csv
-from ecsd.eval.privileged.movement import project
-from ecsd.eval.privileged.normalize import normalize as normalize_prompts
-from ecsd.eval.privileged.objects import PARK, classify, exchange, relocate_item, rows_for
-from ecsd.eval.privileged.observe import hold_rgb, render_nominal
-from ecsd.eval.privileged.occupancy import nearest
-from ecsd.eval.privileged.pixels import wrist_difference
-from ecsd.eval.privileged.prefix import activate
-from ecsd.eval.privileged.prefix import audit as audit_prefix
-from ecsd.eval.privileged.prefix import replay as replay_text
-from ecsd.eval.privileged.profiles import landmarks, metric
-from ecsd.eval.privileged.progression import points, scores, wire_images
-from ecsd.eval.privileged.recovery import failure_bands, paired_ranks, recovery
-from ecsd.eval.privileged.recovery import join as join_support
-from ecsd.eval.privileged.retrieval import decide, digest, effective, jaccard, rank, routed
-from ecsd.eval.privileged.rollout import (
+from aefd.eval.privileged.cost import job, probe_cost
+from aefd.eval.privileged.coupling import groups as output_groups
+from aefd.eval.privileged.coupling import integrate, observations
+from aefd.eval.privileged.coupling import summary as coupling_summary
+from aefd.eval.privileged.descriptor import changes as descriptor_changes
+from aefd.eval.privileged.descriptor import choose
+from aefd.eval.privileged.descriptor import sensitivity as descriptor_sensitivity
+from aefd.eval.privileged.directions import COMPLEMENTS, HALVES, at_switch, forecast_error, moments, projected_energy
+from aefd.eval.privileged.directions import summarize as direction_table
+from aefd.eval.privileged.factors import contrasts, overlap, suffix_change, summarize, view_gap_change
+from aefd.eval.privileged.geometry import camera_pose, split_rotation
+from aefd.eval.privileged.goal_stats import condition, vacancy_table
+from aefd.eval.privileged.groups import angle_contrasts, groups
+from aefd.eval.privileged.items import events as item_events
+from aefd.eval.privileged.items import outcome as item_outcome
+from aefd.eval.privileged.manifest import SEED, describe, grouped_draw, read, seed_for, write_csv
+from aefd.eval.privileged.movement import project
+from aefd.eval.privileged.normalize import normalize as normalize_prompts
+from aefd.eval.privileged.objects import PARK, classify, exchange, relocate_item, rows_for
+from aefd.eval.privileged.observe import hold_rgb, render_nominal
+from aefd.eval.privileged.occupancy import nearest
+from aefd.eval.privileged.pixels import wrist_difference
+from aefd.eval.privileged.prefix import activate
+from aefd.eval.privileged.prefix import audit as audit_prefix
+from aefd.eval.privileged.prefix import replay as replay_text
+from aefd.eval.privileged.profiles import landmarks, metric
+from aefd.eval.privileged.progression import points, scores, wire_images
+from aefd.eval.privileged.recovery import failure_bands, paired_ranks, recovery
+from aefd.eval.privileged.recovery import join as join_support
+from aefd.eval.privileged.retrieval import decide, digest, effective, jaccard, rank, routed
+from aefd.eval.privileged.rollout import (
     ReplayPixelsError,
     compose,
     intervention,
@@ -67,12 +67,12 @@ from ecsd.eval.privileged.rollout import (
     transfer,
     verify,
 )
-from ecsd.eval.privileged.routing import candidates, consensus, decisions, replay_sources
-from ecsd.eval.privileged.run import predict_triples
-from ecsd.eval.privileged.setup import digest as image_hash
-from ecsd.eval.privileged.signals import compare_on_fm_path, distribution, metrics, sign_gap
-from ecsd.eval.privileged.stages import markers
-from ecsd.eval.privileged.stats import (
+from aefd.eval.privileged.routing import candidates, consensus, decisions, replay_sources
+from aefd.eval.privileged.run import predict_triples
+from aefd.eval.privileged.setup import digest as image_hash
+from aefd.eval.privileged.signals import compare_on_fm_path, distribution, metrics, sign_gap
+from aefd.eval.privileged.stages import markers
+from aefd.eval.privileged.stats import (
     Clusters,
     branch_sensitivity,
     e2,
@@ -81,12 +81,12 @@ from ecsd.eval.privileged.stats import (
     reproducibility,
     transfer_between_seeds,
 )
-from ecsd.eval.privileged.support import all_positions
-from ecsd.eval.privileged.touch import at_contact, probe_values, report
-from ecsd.eval.privileged.transfer import shifts
-from ecsd.eval.privileged.transitions import informative
-from ecsd.eval.privileged.utility import concentration, first_chunk
-from ecsd.eval.privileged.verify_tables import check_controls
+from aefd.eval.privileged.support import all_positions
+from aefd.eval.privileged.touch import at_contact, probe_values, report
+from aefd.eval.privileged.transfer import shifts
+from aefd.eval.privileged.transitions import informative
+from aefd.eval.privileged.utility import concentration, first_chunk
+from aefd.eval.privileged.verify_tables import check_controls
 
 DOCS = Path(__file__).resolve().parents[1] / "docs/experiments/2026-12-15-privileged"
 
@@ -437,7 +437,7 @@ def test_observe_osc_reads_the_actual_step_once_and_restores_controller_on_error
 
 
 def test_velocity_pair_checks_both_controls_and_all_replan_masks(monkeypatch):
-    from ecsd.eval import cluster
+    from aefd.eval import cluster
 
     calls = []
     data = np.repeat(np.arange(3), 2)[:, None, None] * np.ones((6, 10, 14))

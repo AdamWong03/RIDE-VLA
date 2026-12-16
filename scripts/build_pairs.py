@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build the offline same-state pair cache of every LIBERO suite, one process per GPU.
 
-`ecsd.data.render_cache` owns the episode format and the yield report of *one* suite and an
+`aefd.data.render_cache` owns the episode format and the yield report of *one* suite and an
 optional ``--tasks`` subset. This driver is the node-level wrapper a cluster job runs: it splits
 the **tasks** -- not the suites -- across the ranks, because the suites are not the same size
 (libero_10 carries 87k of the 245k frames of the four suites), gives every rank its own
@@ -16,7 +16,7 @@ directory, and merges the per-rank reports into the suite manifests.
 
 Layout: ``<out>/<suite><suffix>/part<rank>of<world>/*.npz`` and, after the merge,
 ``<out>/<suite><suffix>/manifest.json`` plus ``<out>/build.json`` (the default root
-``pairs_v2`` gives suffix ``_pairs_v2``). `ecsd.data.cache.EpisodeCache` reads recursively,
+``pairs_v2`` gives suffix ``_pairs_v2``). `aefd.data.cache.EpisodeCache` reads recursively,
 so training passes ``--out`` as its ``--data`` root.
 
 Three properties this wrapper is responsible for:
@@ -51,11 +51,10 @@ from pathlib import Path
 
 import numpy as np
 
-from ecsd.data.index import (LeRobotEpisode, read_lerobot_episode_arrays,
-                             read_lerobot_episodes)
-from ecsd.data.pairs import DEFAULT_CONFIG as PAIR_DEFAULT_CONFIG
-from ecsd.data.pairs import PairedPerturbationSampler
-from ecsd.data.render_cache import MANIFEST, SOURCE, build_task, write_manifest
+from aefd.data.index import LeRobotEpisode, read_lerobot_episode_arrays, read_lerobot_episodes
+from aefd.data.pairs import DEFAULT_CONFIG as PAIR_DEFAULT_CONFIG
+from aefd.data.pairs import PairedPerturbationSampler
+from aefd.data.render_cache import MANIFEST, SOURCE, build_task, write_manifest
 
 LOG = logging.getLogger("build_pairs")
 

@@ -9,13 +9,13 @@ import pytest
 import torch
 from torch import nn
 
-from ecsd.diagnostics import (
+from aefd.diagnostics import (
     PreparedBatch,
     gradient_geometry,
     preserved_rng,
     teacher_view_errors,
 )
-from ecsd.objective import demo_row_loss, sd_row_loss
+from aefd.objective import demo_row_loss, sd_row_loss
 
 
 def prepared(value: float = 0.0) -> list[PreparedBatch]:
@@ -46,7 +46,7 @@ def test_teacher_view_errors_report_both_gaps():
     student = lambda obs, x_t, t: torch.ones_like(x_t)  # noqa: E731
     reference = lambda obs, x_t, t: torch.full_like(  # noqa: E731
         x_t, 2.0 if obs == "student" else 3.0)
-    report = teacher_view_errors(student, reference, prepared(0.0), arm="ecsd", device="cpu")
+    report = teacher_view_errors(student, reference, prepared(0.0), arm="aefd", device="cpu")
     assert report["student_perturbed"] == pytest.approx(1.0)
     assert report["teacher_perturbed"] == pytest.approx(4.0)
     assert report["teacher_nominal"] == pytest.approx(9.0)
@@ -120,7 +120,7 @@ def test_preserved_rng_restores_every_stream_even_on_failure():
 
 
 def test_run_diagnostics_prepares_one_effective_batch_and_restores_rng():
-    from ecsd.diagnostics import run_diagnostics
+    from aefd.diagnostics import run_diagnostics
 
     class TinyStudent(nn.Module):
         def __init__(self):

@@ -11,11 +11,10 @@ import torch
 from openpi.models.tokenizer import PaligemmaTokenizer
 from torch import nn
 
-from ecsd import train
-from ecsd.ema import ModelEMA
-from ecsd.model import CAMERA_SLOTS, PAD_SLOT, Inputs
-from ecsd.train import (
-    ECSD_CAMERAS,
+from aefd.ema import ModelEMA
+from aefd.model import CAMERA_SLOTS, PAD_SLOT, Inputs
+from aefd.train import (
+    AEFD_CAMERAS,
     build_reference_model,
     direct_step,
     optimizer_ema_step,
@@ -44,7 +43,7 @@ def simple_tokenizer(monkeypatch):
     tokenizer = PaligemmaTokenizer.__new__(PaligemmaTokenizer)
     tokenizer._max_len = 200
     tokenizer._tokenizer = TextEncoder()
-    monkeypatch.setattr("ecsd.model.make_tokenizer", lambda _: tokenizer)
+    monkeypatch.setattr("aefd.model.make_tokenizer", lambda _: tokenizer)
 
 
 def batch(rows: int = 2) -> dict:
@@ -101,7 +100,7 @@ class TinyVelocity(nn.Module):
 
 # --------------------------------------------------------------------------- contract parser
 
-def argv_for(arm: str = "ecsd", **overrides) -> list[str]:
+def argv_for(arm: str = "aefd", **overrides) -> list[str]:
     values = {
         "--arm": arm, "--init": "/tmp/pi05_base_jax2pt", "--norm-stats": "/tmp/stats.json",
         "--data": "/tmp/pairs_v2", "--paraphrase-file": "/tmp/bank.json", "--out": "/tmp/out",
@@ -116,17 +115,21 @@ def argv_for(arm: str = "ecsd", **overrides) -> list[str]:
 
 def test_parser_pins_the_direct_base_contract_and_refuses_legacy_modes():
     args = parse_args(argv_for())
+    assert args.arm == "aefd"
+    assert args.fused_ema
+    assert not parse_args([*argv_for(), "--no-fused-ema"]).fused_ema
+    assert parse_args(argv_for(**{"--arm": None})).arm == "aefd"
     assert (args.steps, args.batch, args.accum) == (30_000, 64, 4)
     assert (args.lr, args.min_lr, args.warmup) == (5e-5, 3e-5, 1_000)
     assert (args.sd_start, args.sd_ramp, args.sd_lambda) == (2_000, 2_000, 0.07)
     assert (args.online_aug_prob, args.paraphrase_prob) == (0.6, 0.5)
     assert args.train_max_token_len == 48
     assert parse_args(argv_for("augfm")).sd_lambda == 0.0
-    for bad in (argv_for("ecsd", **{"--init": "/tmp/pi05_libero_jax2pt"}),
-                argv_for("ecsd", **{"--task-warmup": "10000"}),
-                argv_for("ecsd", **{"--sd-start": "30000"}),
-                argv_for("ecsd", **{"--sd-ramp": "0"}),
-                ["--arm", "ecsd"]):
+    for bad in (argv_for("aefd", **{"--init": "/tmp/pi05_libero_jax2pt"}),
+                argv_for("aefd", **{"--task-warmup": "10000"}),
+                argv_for("aefd", **{"--sd-start": "30000"}),
+                argv_for("aefd", **{"--sd-ramp": "0"}),
+                ["--arm", "aefd"]):
         with pytest.raises(SystemExit):
             parse_args(bad)
 
@@ -135,7 +138,7 @@ def test_parser_pins_the_direct_base_contract_and_refuses_legacy_modes():
 
 def test_zero_weight_and_augfm_skip_the_reference_and_return_zero_sd():
     inputs = make_inputs()
-    for arm, weight in (("ecsd", 0.0), ("augfm", 0.5)):
+    for arm, weight in (("aefd", 0.0), ("augfm", 0.5)):
         model = FakeModel()
         terms = direct_step(Recorder(), FailReference(), model, inputs, batch(), "cpu",
                             arm=arm, weight=weight, online_aug_prob=0.0)
@@ -161,16 +164,16 @@ def test_same_view_passes_the_identical_student_observation_and_flow():
     assert torch.equal(terms.sd_row, torch.zeros(2))
 
 
-def test_ecsd_replaces_only_both_camera_slots_with_the_unaltered_nominal_render():
+def test_aefd_replaces_only_both_camera_slots_with_the_unaltered_nominal_render():
     inputs = make_inputs()
     student, reference = Recorder(), Recorder()
     torch.manual_seed(0)
     terms = direct_step(student, reference, FakeModel(), inputs, batch(), "cpu",
-                        arm="ecsd", weight=0.07, online_aug_prob=1.0)
+                        arm="aefd", weight=0.07, online_aug_prob=1.0)
     student_obs = student.calls[0][0]
     teacher_obs = reference.calls[0][0]
     assert teacher_obs is not student_obs
-    assert ECSD_CAMERAS == CAMERA_SLOTS
+    assert AEFD_CAMERAS == CAMERA_SLOTS
     for slot in CAMERA_SLOTS:
         assert torch.equal(teacher_obs.images[slot], torch.full_like(teacher_obs.images[slot], -1.0))
         assert not torch.equal(student_obs.images[slot], teacher_obs.images[slot])
@@ -208,79 +211,45 @@ def test_sd_target_is_detached_in_the_step():
 
 # --------------------------------------------------------------------------- RNG, EMA and setup
 
-def noisy_constructor(_config, _weights, device):
-    random.random()
-    np.random.rand(10)
-    torch.rand(10)
-    return nn.Linear(4, 2, device=device)
+def test_reference_copies_base_without_shared_weights_or_random_draws():
+    student = nn.Linear(4, 4)
+    student.alias = student.weight
+    before = rng_fingerprint()
+    teacher = build_reference_model(student)
+    assert before == rng_fingerprint()
+    assert not teacher.training
+    assert student.training
+    assert teacher.weight is teacher.alias
+    for source, target in zip(student.parameters(), teacher.parameters(), strict=True):
+        assert torch.equal(source, target)
+        assert source.data_ptr() != target.data_ptr()
+        assert source.requires_grad
+        assert not target.requires_grad
 
 
-def test_reference_construction_does_not_move_any_random_stream(monkeypatch):
-    monkeypatch.setattr(train, "build_model", noisy_constructor)
-
-    def run(with_reference):
-        torch.manual_seed(42)
-        np.random.seed(42)
-        random.seed(42)
-        student = nn.Linear(4, 2)
-        if with_reference:
-            assert isinstance(build_reference_model(None, None, "cpu"), nn.Linear)
-        optim = torch.optim.SGD(student.parameters(), lr=0.01)
-        for _ in range(4):
-            loss = (student(torch.randn(3, 4)) - torch.randn(3, 2)).pow(2).mean()
-            loss.backward()
-            optim.step()
-            optim.zero_grad(set_to_none=True)
-        return student.state_dict(), torch.randn(5), np.random.rand(5), random.random()
-
-    plain, with_reference = run(False), run(True)
-    for name in plain[0]:
-        assert torch.equal(plain[0][name], with_reference[0][name])
-    assert torch.equal(plain[1], with_reference[1])
-    np.testing.assert_array_equal(plain[2], with_reference[2])
-    assert plain[3] == with_reference[3]
-
-
-def test_failed_reference_construction_also_restores_streams(monkeypatch):
-    def fail(*args):
-        noisy_constructor(*args)
-        raise RuntimeError("load failed")
-
-    monkeypatch.setattr(train, "build_model", fail)
-    before = torch.get_rng_state().clone(), np.random.get_state(), random.getstate()
-    with pytest.raises(RuntimeError, match="load failed"):
-        build_reference_model(None, None, "cpu")
-    assert torch.equal(torch.get_rng_state(), before[0])
-    np.testing.assert_array_equal(np.random.get_state()[1], before[1][1])
-    assert np.random.get_state()[2:] == before[1][2:]
-    assert random.getstate() == before[2]
-
-
-def test_optimizer_then_ema_then_reference_copy_order():
+@pytest.mark.parametrize("fused", [False, True])
+def test_optimizer_then_ema_then_reference_copy_order(fused):
     events = []
 
     class Optim:
-        def step(self):
+        def step(self, *, mark=None):
             events.append("optim_step")
 
         def zero_grad(self, set_to_none=True):
             events.append("zero_grad")
 
     class Ema:
-        def update(self, decay):
-            events.append(("ema_update", decay))
+        def update(self, decay, *, reference, fused):
+            events.append(("ema_update", decay, reference, fused))
 
-        def copy_into(self, model):
-            events.append(("copy", model))
-
-    optimizer_ema_step(Optim(), Ema(), 0.999, reference_model="ref", reference_synced=True)
-    assert events == ["optim_step", "zero_grad", ("ema_update", 0.999), ("copy", "ref")]
+    optimizer_ema_step(Optim(), Ema(), 0.999, reference_model="ref", reference_synced=True, fused_ema=fused)
+    assert events == ["optim_step", "zero_grad", ("ema_update", 0.999, "ref", fused)]
     events.clear()
-    optimizer_ema_step(Optim(), Ema(), 0.999, reference_model="ref", reference_synced=False)
-    assert events == ["optim_step", "zero_grad", ("ema_update", 0.999)]
+    optimizer_ema_step(Optim(), Ema(), 0.999, reference_model="ref", reference_synced=False, fused_ema=fused)
+    assert events == ["optim_step", "zero_grad", ("ema_update", 0.999, None, fused)]
     events.clear()
-    optimizer_ema_step(Optim(), Ema(), 0.999, reference_model=None, reference_synced=True)
-    assert events == ["optim_step", "zero_grad", ("ema_update", 0.999)]
+    optimizer_ema_step(Optim(), Ema(), 0.999, reference_model=None, reference_synced=True, fused_ema=fused)
+    assert events == ["optim_step", "zero_grad", ("ema_update", 0.999, None, fused)]
 
 
 def test_reference_is_copied_only_once_the_ema_has_reached_the_activation_step():

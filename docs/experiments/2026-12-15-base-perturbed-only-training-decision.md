@@ -1,4 +1,6 @@
-# ECSD: direct-from-Base, perturbed-only training decision
+# AEFD direct-from-Base training decision
+
+> The direct-from-Base method was renamed from ECSD to AEFD on December 16. The original comparison, teacher and schedule are unchanged. See the [current contract](../AEFD.md).
 
 Date: 2026-12-15. Evidence cutoff: `5520aa9854c50bbba88e1d926da5754c01428fdc`. User-approved direction: remove the clean-task warmup, keep the Student's FM data strictly perturbed, and compare against FM with identical student training exposure. This document is an experiment/development brief, not manuscript text, a completed run, or a claim of efficacy.
 
@@ -32,7 +34,7 @@ All three arms use identical pi0.5 Base student weights and the same perturbed-o
 | Arm | Student FM observation | Additional target | Purpose |
 |---|---|---|---|
 | AugFM | Perturbed only | None | Primary ablation / fair training alternative |
-| ECSD | Perturbed only | Full-model EMA on paired nominal observation | Test total incremental value of the proposed learning signal |
+| AEFD | Perturbed only | Full-model EMA on paired nominal observation | Test total incremental value of the proposed learning signal |
 | Same-view SD | Perturbed only | Full-model EMA on exactly the student's perturbed input | Separate nominal-view signal from temporal self-distillation |
 
 Same-view SD is a mechanism control, not a substitute for the main FM comparison. The two SD arms should use the same coefficient and onset schedule. All arms use the same demonstrated action, flow time, noise, normalization, trainable parameters, optimizer budget and deployment averaging. No clean FM rows, no official clean LIBERO stream, no independently clean-trained teacher in this comparison. A nominal image can be available in the paired record without entering Student FM. An independently trained privileged teacher would be a separately named method/compute condition requiring a new decision.
@@ -56,22 +58,22 @@ The [latest code audit](2026-12-15-privileged/audit.md#从-base-只看扰动图�
 
 - Check loaded weights, expert trainability, parameter groups, normalization, state-input setting and real action dimensions. Use corrected cache alignment; verify observation/action clocks rather than assume from old pairs_v1.
 - Isolate reference construction from CPU/CUDA/data-loader RNG. Preserve sampler, exact student augmentations, prompts, epsilon and t across arms before their weights diverge. Record per-rank RNG checks. The original 10k discrepancy must not recur.
-- In Same-view SD reuse the already constructed augmented/tokenized Student Observation (not a second stochastic augmentation call). In ECSD replace only the prescribed image inputs with the paired nominal ones; match tokens, masks, other conditioning and flow coordinates. Document camera slots actually changed.
+- In Same-view SD reuse the already constructed augmented/tokenized Student Observation (not a second stochastic augmentation call). In AEFD replace only the prescribed image inputs with the paired nominal ones; match tokens, masks, other conditioning and flow coordinates. Document camera slots actually changed.
 - Ensure the target is detached and full-model EMA updates after the optimizer update. Match EMA dtype/decay/cadence and checkpoint selection in FM and SD. Compare Student vs Student, EMA vs EMA, not Student vs another arm's EMA.
 - Test that FM actually has no SD gradients, and both SD arms have the declared nonzero schedule when active. At identical initialization and identical inputs Same-view SD gradient is zero; this is expected and must not trigger an infinite or enormous calibrated weight.
 - Verify checkpoint, loss logging, command-line arguments and gradient norms on a small representative pilot. No new implementation should be called validated merely because it parses or runs one step.
 
 ## 5. Development and evaluation
 
-Start from the main AugFM and ECSD pair. Same-view SD is the essential next matched mechanism control if a usable method emerges; it may be run alongside if resources permit. Save Student and EMA checkpoints at 10k/20k/30k and retain actual configuration, learning curves, teacher prediction error on nominal/perturbed paired train/validation states, SD/FM gradient ratios, update time and memory. Use a fixed representative closed-loop development subset at milestones; report full LIBERO and all official LIBERO-Plus entries at the prespecified final checkpoint. Do not infer success from FM/SD loss alone. Do not choose the best checkpoint on the final test set. Record training and evaluation seeds and pair evaluation noise/initial states where supported; replicate the supported comparison with independent training seeds before strong claims.
+Start from the main AugFM and AEFD pair. Same-view SD is the essential next matched mechanism control if a usable method emerges; it may be run alongside if resources permit. Save Student and EMA checkpoints at 10k/20k/30k and retain actual configuration, learning curves, teacher prediction error on nominal/perturbed paired train/validation states, SD/FM gradient ratios, update time and memory. Use a fixed representative closed-loop development subset at milestones; report full LIBERO and all official LIBERO-Plus entries at the prespecified final checkpoint. Do not infer success from FM/SD loss alone. Do not choose the best checkpoint on the final test set. Record training and evaluation seeds and pair evaluation noise/initial states where supported; replicate the supported comparison with independent training seeds before strong claims.
 
 The main primary endpoint is task success under the official Plus protocol, with nominal LIBERO competence as a co-reported outcome. Report per-track effects and paired uncertainty; distinguish observation/language changes from physical state changes. The historical strong FM 90.50% remains an important reference, not the new matched ablation. A larger SD–FM gap obtained only by weakening the new baseline is not sufficient for a competitive method claim.
 
 Interpretation:
 - If AugFM fails to learn, first check the shared training/data contract and action pipeline. The SD arm cannot establish a fair robust-learning result against a broken control.
-- If ECSD improves over functioning matched AugFM, validate the magnitude, retention of nominal competence, task distribution, and independent seed. Same-view SD tests whether the nominal-view signal adds value beyond temporal averaging.
-- If Same-view SD explains the gain, do not attribute it to nominal-observation knowledge transfer. If ECSD improves over Same-view SD but not over FM, that is mechanism evidence, not an improvement over the learning baseline.
-- If ECSD fails to improve on a strong FM control, inspect the recorded teacher reliability and optimization before revising the method. Do not reflexively add a new component or tune on benchmark failures.
+- If AEFD improves over functioning matched AugFM, validate the magnitude, retention of nominal competence, task distribution, and independent seed. Same-view SD tests whether the nominal-view signal adds value beyond temporal averaging.
+- If Same-view SD explains the gain, do not attribute it to nominal-observation knowledge transfer. If AEFD improves over Same-view SD but not over FM, that is mechanism evidence, not an improvement over the learning baseline.
+- If AEFD fails to improve on a strong FM control, inspect the recorded teacher reliability and optimization before revising the method. Do not reflexively add a new component or tune on benchmark failures.
 
 The E3 primary results do not support prioritizing additive cross-checkpoint Delta transfer (40/68 vs Absolute 43/68 and Own Clean 45/68). Keep the existing velocity-distillation mechanism for this development round. Preserve existing reserve and held-out perturbation studies; do not gate this new training setting on an unlimited diagnostic program. New training data must not contain official evaluation trajectories or failure states.
 

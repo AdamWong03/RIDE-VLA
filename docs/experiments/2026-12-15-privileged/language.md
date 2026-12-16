@@ -8,7 +8,7 @@
 
 - LIBERO-Plus 有 1,537 条语言变体。逐个检查发现，相应 BDDL 去掉指令后的内容和登记的物理初始状态与原任务相同。评测时始终用原来的目标判定。即使改写错了任务名，判分也不跟着改。
 - [检索词表](../../../data/paraphrases_libero_v1.json)是仓库已有的 40 个任务名和 155 条改写。逐词清理大小写及非字母数字字符后，语言变体与各自任务的这些写法没有完全相同的句子。任务、场景和语义仍有重合。
-- 只给[离线工具](../../../ecsd/eval/privileged/normalize.py)字符串。如果开头的连续单词已匹配任意一条完整任务名，就原样返回。否则在上述词表中检索。每个任务取它所有文本与输入的最高相似度。下游 VLA 仍然只接收一条指令。
+- 只给[离线工具](../../../aefd/eval/privileged/normalize.py)字符串。如果开头的连续单词已匹配任意一条完整任务名，就原样返回。否则在上述词表中检索。每个任务取它所有文本与输入的最高相似度。下游 VLA 仍然只接收一条指令。
 - `prefix_gte` 用冻结的 GTE-Qwen1.5-7B 选第一名。`prefix` 再把前两个不同的任务交给 Qwen2.5-7B-Instruct，在 A/B 和 B/A 顺序下各打一次分，换回同一方向取平均。`prefix_guarded` 在两次结果不严格一致时保留原输入。输入中没有候选的正确性信息。
 - 标准任务句作为额外对照，记作 `c`。它使用正确任务标签。其结果只能衡量替换成已知描述的影响。若两个处理产生相同的指令，在同一 ID、检查点和随机键下共用一次实际执行。所有候选在与标签连接前已打分。
 
@@ -43,7 +43,7 @@
 在仓库根目录按[复现说明](reproduce.md)指定本地模型目录 `GTE` 和 `JUDGE`，输入文件为 JSON 字符串数组。省略 `--judge` 时只输出直接检索方案。输出保留输入顺序和重复项，包含原句的 SHA-256 及候选指令。
 
 ```bash
-CUDA_VISIBLE_DEVICES=0 python -m ecsd.eval.privileged.normalize \
+CUDA_VISIBLE_DEVICES=0 python -m aefd.eval.privileged.normalize \
   --input prompts.json --output normalized.json --gte "$GTE" --judge "$JUDGE"
 ```
 

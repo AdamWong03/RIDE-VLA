@@ -23,7 +23,7 @@ import pytest
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
 
-from ecsd.data.index import (  # noqa: E402
+from aefd.data.index import (  # noqa: E402
     VERDICT_ALIGNED,
     VERDICT_AMBIGUOUS,
     VERDICT_CONTRADICTORY,
@@ -237,7 +237,7 @@ def test_rot180_flips_space_not_channels():
     moment it is applied to a stacked batch -- and a channels-flipped "rotation" still
     produces plausible-looking numbers.
     """
-    from ecsd.data.index import ORIENTATIONS
+    from aefd.data.index import ORIENTATIONS
 
     image = np.zeros((4, 32, 32, 3), dtype=np.uint8)
     image[:, :3, :, :] = 255          # marker along the H axis
@@ -333,7 +333,7 @@ def test_episodes_are_filtered_by_task_and_ordered(tmp_path):
 
 
 def test_pairing_accepts_equal_lengths_and_rejects_a_mismatch():
-    from ecsd.data.index import LeRobotEpisode
+    from aefd.data.index import LeRobotEpisode
 
     eps = [LeRobotEpisode(i, length, (TASK,)) for i, length in enumerate([10, 20, 30])]
     pairs, bad_demos, bad_eps = pair_demos_with_episodes({"demo_0": 10, "demo_1": 20, "demo_2": 30}, eps)
@@ -360,7 +360,7 @@ def test_same_length_demos_are_resolved_by_the_recorded_state():
     so `candidates.pop(0)` can hand a cache episode another rollout's state and actions while the
     metadata still names the right episode. The HDF5 proprio is that episode's identity.
     """
-    from ecsd.data.index import LeRobotEpisode
+    from aefd.data.index import LeRobotEpisode
 
     eps = [LeRobotEpisode(0, 10, (TASK,)), LeRobotEpisode(1, 10, (TASK,))]
     left = np.zeros((10, 8))
@@ -398,7 +398,7 @@ def test_length_pairing_survives_a_permutation_and_a_missing_demo():
     Index pairing reports four wrong pairs; length pairing keeps the ones that agree and
     hands the rest back instead of guessing.
     """
-    from ecsd.data.index import LeRobotEpisode
+    from aefd.data.index import LeRobotEpisode
 
     eps = [LeRobotEpisode(i, length, (TASK,)) for i, length in enumerate([92, 113, 103, 104, 95])]
     demos = {"demo_0": 103, "demo_1": 92, "demo_2": 104, "demo_3": 95}
@@ -473,7 +473,7 @@ def test_a_length_only_pair_is_rejected_when_the_actions_do_not_match():
     """
     import numpy as np
 
-    from ecsd.data.index import LeRobotEpisode, pair_demos_with_episodes
+    from aefd.data.index import LeRobotEpisode, pair_demos_with_episodes
 
     def episode(index: int, length: int) -> LeRobotEpisode:
         return LeRobotEpisode(episode_index=index, length=length, tasks=("task",))

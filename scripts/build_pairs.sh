@@ -58,14 +58,14 @@ export MUJOCO_GL=egl
 export PYOPENGL_PLATFORM=egl
 export PYTHONPATH="$REPO:$LIBERO_HOME:${PYTHONPATH:-}"
 export PYTHONUNBUFFERED=1
-# `ecsd.data.render_cache.resolve_bddl_file` resolves the scene the HDF5 records through
+# `aefd.data.render_cache.resolve_bddl_file` resolves the scene the HDF5 records through
 # LIBERO_HOME, and LIBERO is only importable when the checkout is on PYTHONPATH: both have to be
 # exported, not just assigned.
 export LIBERO_HOME
 
 # LIBERO prompts on stdin for a dataset location when $LIBERO_CONFIG_PATH/config.yaml is missing,
 # and a pod has no stdin to answer with: it dies in `input()` before the first render. Write the same
-# config the evaluator generates (`ecsd.eval.cluster.phase_env`) once, and point LIBERO at it.
+# config the evaluator generates (`aefd.eval.cluster.phase_env`) once, and point LIBERO at it.
 LIBERO_CONFIG_PATH=${LIBERO_CONFIG_PATH:-$PAIRS_OUT/_libero_config}
 export LIBERO_CONFIG_PATH
 if [ ! -f "$LIBERO_CONFIG_PATH/config.yaml" ]; then
