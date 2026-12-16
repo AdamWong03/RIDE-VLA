@@ -12,13 +12,13 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from ecsd.data.pairs import (
+from aefd.data.pairs import (
     DEFAULT_CONFIG,
     IMAGE_CATEGORIES,
     PairedPerturbationSampler,
     signed_magnitude,
 )
-from ecsd.data.render import RENDER_CATEGORIES
+from aefd.data.render import RENDER_CATEGORIES
 
 
 def frames(n: int = 0, size: int = 48) -> list[Image.Image]:

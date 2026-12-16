@@ -247,7 +247,7 @@ The loss is mathematically equivalent to output distillation with a shared froze
 
 - [2026-12-02 full experiment](2026-12-02-aefd-vs-paired-fm-8xa100.md)
 - [2026-12-02 diagnosis](2026-12-02-aefd-diagnosis-and-improvement-plan.md)
-- [Trainer](../../ecsd/train.py)
-- [Joint pass](../../ecsd/flow.py)
-- [Launch script](../../scripts/train.sh)
+- [Trainer](https://github.com/AdamWong03/RIDE-VLA/blob/efcc100a0f81ceddbeceaa40cb93850ea4348af3/ecsd/train.py)
+- [Joint pass](https://github.com/AdamWong03/RIDE-VLA/blob/efcc100a0f81ceddbeceaa40cb93850ea4348af3/ecsd/flow.py)
+- [Launch script](https://github.com/AdamWong03/RIDE-VLA/blob/efcc100a0f81ceddbeceaa40cb93850ea4348af3/scripts/train.sh)
 - [Checks](../../tests/)

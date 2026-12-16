@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Prove (or disprove) that LeRobot LIBERO frame t corresponds to HDF5 ``states[t]``.
 
-Every re-render path in docs/ECSD.md §2 starts from a restored MuJoCo state: camera,
+Every re-render path in docs/AEFD.md §2 starts from a restored MuJoCo state: camera,
 lighting and background re-rendering of a recorded frame. If the frame -> state mapping is
 off by one, an "observation-only" change silently carries one step of robot motion and every
 downstream sample is wrong in a way no loss curve shows.
@@ -59,7 +59,7 @@ import numpy as np
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 
-from ecsd.data.index import (  # noqa: E402
+from aefd.data.index import (  # noqa: E402
     VERDICT_ALIGNED,
     VERDICT_AMBIGUOUS,
     VERDICT_CONTRADICTORY,

@@ -3,9 +3,9 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "ecsd"
+name = "aefd"
 version = "0.1.0"
-description = "Direct-from-Base, perturbed-only cross-view self-distillation for pi0.5"
+description = "AEFD for pi0.5 from Base with a perturbed-only student and a nominal-view EMA teacher"
 readme = "README.md"
 requires-python = ">=3.11,<3.12"
 dependencies = [
@@ -51,7 +51,7 @@ openpi-client = { path = "third_party/openpi/packages/openpi-client", editable =
 lerobot = { git = "https://github.com/huggingface/lerobot", rev = "0cf864870cf29f4738d3ade893e6fd13fbd7cdb5" }
 
 [tool.hatch.build.targets.wheel]
-packages = ["ecsd"]
+packages = ["aefd"]
 
 [tool.ruff]
 line-length = 120

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Prepare a machine to run ECSD: the pinned openpi checkout, the root .venv, and a loadable
+# Prepare a machine to run AEFD: the pinned openpi checkout, the root .venv, and a loadable
 # base checkpoint. Everything machine-specific comes from .env or the environment.
 #
 #   cp .env.example .env      # OPENPI_DATA_HOME, BASE_CKPT, PI05_SRC, GITHUB_MIRROR, ...
@@ -35,7 +35,7 @@ fi
 
 # 3. the project's single root environment from pyproject.toml (pins OpenPI through its path
 #    dependency). OpenPI's Transformers replacements are loaded from the submodule by the
-#    ecsd.transformers_patch import hook; nothing is copied into site-packages.
+#    aefd.transformers_patch import hook; nothing is copied into site-packages.
 EXTRA_ARGS=()
 if [ "${WITH_LIBERO:-0}" = "1" ]; then
     EXTRA_ARGS=(--extra data --extra eval)
@@ -71,9 +71,9 @@ if [ -n "${MAGICK_HOME:-}" ]; then
     fi
 fi
 
-# 7. prove the stack imports (ecsd installs the Transformers replacement hook first)
+# 7. prove the stack imports (aefd installs the Transformers replacement hook first)
 "$ROOT/.venv/bin/python" - <<'PY'
-import ecsd  # noqa: F401
+import aefd  # noqa: F401
 import openpi  # noqa: F401
 import torch
 print(f"torch {torch.__version__}  cuda {torch.cuda.is_available()}")

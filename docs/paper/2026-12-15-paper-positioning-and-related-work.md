@@ -1,6 +1,6 @@
 # Paper development 01: positioning, related work, and evidence plan
 
-Date: 2026-12-15. Evidence cutoff: 84449eff81d6de8785f042f7033f4fb2d9e27636. Working name ECSD, not a final title. This document begins writing and organizes experiments; it is not a method lock or submission-ready claim. No new compute or code changes authorized here.
+Date: 2026-12-15. Evidence cutoff: 84449eff81d6de8785f042f7033f4fb2d9e27636. The direct-from-Base method is now named [AEFD](../AEFD.md). This document begins writing and organizes experiments; it is not a method lock or submission-ready claim. No new compute or code changes authorized here.
 
 ## Research judgment and narrative
 
@@ -68,7 +68,7 @@ Draft notes: the final method paragraph must reflect the actual teacher and obje
 1. Start from a concrete failure: a camera or appearance changes while the manipulation problem does not. A competent policy should still complete the task. Distinguish observation robustness from physical-state adaptation.
 2. Explain augmentation fairly: it exposes varied views to the same demonstrated action and can already make a strong policy; it does not explicitly use the teacher's nominal-conditioned prediction. This is a potential additional learning signal, not a claim of guaranteed information gain.
 3. Explain why action generation is the appropriate interface: both branches operate at matched flow coordinates, and supervision can be added at training time while leaving inference unchanged. Contrast bilateral consistency, feature alignment, and online privileged adaptation without dismissing them.
-4. Introduce the chosen ECSD method only after its teacher construction is locked. State why the actual objective and training regime address the question, not how many components it has.
+4. Introduce the chosen AEFD method only after its teacher construction is locked. State why the actual objective and training regime address the question, not how many components it has.
 5. Contributions should report only confirmed gains against matched training, scope of generalization, and mechanism evidence. Final abstract, title, contribution bullets and headline numbers wait for results. Possible descriptive working title: "Learning Robust Flow-Based Robot Policies from Paired Observations". This is not a final novelty claim.
 
 ## Claim–evidence map
@@ -86,13 +86,13 @@ Draft notes: the final method paragraph must reflect the actual teacher and obje
 
 ## Experiment organization linked to the narrative
 
-The primary capability is closed-loop task success, not flow error. Model initialization, student input distribution, task/action labels, noise, schedule, batch, evaluation and selection must match in the central FM-only versus ECSD comparison. Compare teacher compute explicitly. Keep independent training seeds and paired evaluation streams. Report task-cluster uncertainty and full official per-track rates. Do not select test perturbation amplitudes after seeing wins.
+The primary capability is closed-loop task success, not flow error. Model initialization, student input distribution, task/action labels, noise, schedule, batch, evaluation and selection must match in the central FM-only versus AEFD comparison. Compare teacher compute explicitly. Keep independent training seeds and paired evaluation streams. Report task-cluster uncertainty and full official per-track rates. Do not select test perturbation amplitudes after seeing wins.
 
 ### Main simulation tables
 
 - LIBERO: all four suites, standard protocol, nominal task competence; compare published protocol-compatible pi0.5, OpenVLA-OFT and relevant recent approaches. Include matched perturbed-only FM and proposed method.
 - LIBERO-Plus: all 10,030 official entries, all seven tracks and official aggregate. Include training exposure column; distinguish observations/language from layout and robot state. Strong historical AugFM and released pi0.5 are references, not the new primary causal comparison. Report Cross-View camera-only in a dedicated comparison with wrist camera and sampling protocol stated. RoVLA, PICA-WAM, Hermite and RobustVLA are candidates after original table and protocol audit; different backbones/data regimes should be labeled, not ranked as controlled ablations.
-- RoboTwin 2.0: retain as third simulation benchmark, separate policy trained from Base. Standard easy/hard evaluation and matching perturbed-only FM vs ECSD. Original clean-to-random reference uses clean demonstrations; our paired observation augmentation changes training exposure. Show separate protocol groups. First verify state restoration and synchronized nominal/perturbed rendering (not independently generated randomized trajectories); if full 50-task coverage is infeasible, fix a representative subset before evaluation and label it clearly. Do not assert feasibility or full-benchmark result before checking simulator integration.
+- RoboTwin 2.0: retain as third simulation benchmark, separate policy trained from Base. Standard easy/hard evaluation and matching perturbed-only FM vs AEFD. Original clean-to-random reference uses clean demonstrations; our paired observation augmentation changes training exposure. Show separate protocol groups. First verify state restoration and synchronized nominal/perturbed rendering (not independently generated randomized trajectories); if full 50-task coverage is infeasible, fix a representative subset before evaluation and label it clearly. Do not assert feasibility or full-benchmark result before checking simulator integration.
 
 ### Core ablations
 
@@ -100,7 +100,7 @@ The primary capability is closed-loop task success, not flow error. Model initia
 |---|---|---|---|---|
 | AugFM | Base | Perturbed only | none | Main fair ablation |
 | Same-view SD | Base | Perturbed only | identical perturbed view | Separates EMA temporal signal |
-| ECSD | Base | Perturbed only | same-state nominal view | Tests incremental nominal observation signal |
+| AEFD | Base | Perturbed only | same-state nominal view | Tests incremental nominal observation signal |
 
 Same instruction for clean/perturbed visual comparisons; if semantically equivalent language rewriting is enabled, record how it is coupled. A separate language-only analysis can distinguish it from image changes, but avoid a combinatorial training sweep. Match optimizer steps and student data; record actual teacher forward compute. Candidate nominal-only or pooled-input FM references are not replacements for the agreed perturbed-only control. For a claim about efficiency, compare at matched wall-clock/compute as well as steps. Optional nested data coverage and schedule sensitivity only if central results warrant and resource budget allows.
 

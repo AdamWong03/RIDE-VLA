@@ -4,7 +4,7 @@
 A LeRobot export ships its quantiles as tensors in
 ``policy_preprocessor_step_<n>_normalizer_processor.safetensors``: ``observation.state.q01`` (8),
 ``action.q01`` (7) and the matching ``q99``. openpi wants one JSON file keyed ``state`` and
-``actions`` with ``mean``/``std``/``q01``/``q99``, which is what ``ecsd.model.Inputs`` reads to
+``actions`` with ``mean``/``std``/``q01``/``q99``, which is what ``aefd.model.Inputs`` reads to
 normalise the state exactly as ``Normalize(use_quantiles=True)`` does.
 
     python tools/convert_norm_stats.py \

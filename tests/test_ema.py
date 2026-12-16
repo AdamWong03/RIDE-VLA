@@ -7,8 +7,8 @@ import safetensors.torch
 import torch
 from torch import nn
 
-from ecsd.checkpoint import state_dict_for_ema
-from ecsd.ema import ModelEMA
+from aefd.checkpoint import state_dict_for_ema
+from aefd.ema import ModelEMA
 
 
 def module(seed: int = 0) -> nn.Module:
@@ -119,7 +119,9 @@ def test_frozen_constant_parameters_keep_their_exact_initial_average():
         model.active.add_(2.0)
     for _ in range(100):
         ema.update(0.999)
-    assert torch.equal(ema.shadow[1], initial.to(torch.float32))
+    assert ema.keys == ["active"]
+    assert len(ema.shadow) == 1
+    assert torch.equal(state_dict_for_ema(ema, model)["frozen"], initial)
     reference = Mixed()
     ema.copy_into(reference)
     assert torch.equal(reference.frozen.detach(), initial)

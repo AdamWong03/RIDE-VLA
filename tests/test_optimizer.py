@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import json
 import os
-import socket
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -14,15 +14,9 @@ import torch.multiprocessing as mp
 from openpi.shared import normalize as _normalize
 from torch import nn
 
-from ecsd.checkpoint import ASSET_ID, save_ema
-from ecsd.ema import ModelEMA
-from ecsd.optim import MasterWeightAdamW, _partition_parameters, clip_grad_norm_fp32
-
-
-def _free_port() -> int:
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
-        sock.bind(("127.0.0.1", 0))
-        return int(sock.getsockname()[1])
+from aefd.checkpoint import ASSET_ID, save_ema
+from aefd.ema import ModelEMA
+from aefd.optim import MasterWeightAdamW, _partition_parameters, clip_grad_norm_fp32
 
 
 def test_master_weight_adamw_moves_bf16_weights_that_pure_bf16_adamw_freezes():
@@ -95,10 +89,9 @@ def test_partition_parameters_balances_deterministically():
     assert max(totals) - min(totals) <= 20
 
 
-def _distributed_worker(rank: int, world: int, port: int, out_dir: str) -> None:
-    os.environ["MASTER_ADDR"] = "127.0.0.1"
-    os.environ["MASTER_PORT"] = str(port)
-    dist.init_process_group(backend="gloo", rank=rank, world_size=world)
+def _distributed_worker(rank: int, world: int, out_dir: str) -> None:
+    store = (Path(out_dir) / "gloo_store").as_uri()
+    dist.init_process_group(backend="gloo", rank=rank, world_size=world, init_method=store)
     try:
         torch.manual_seed(0)
         model = nn.Sequential(nn.Linear(16, 12), nn.LayerNorm(12), nn.Linear(12, 8)).to(torch.bfloat16)
@@ -114,13 +107,13 @@ def _distributed_worker(rank: int, world: int, port: int, out_dir: str) -> None:
             opt.step()
             opt.zero_grad(set_to_none=True)
         torch.save([p.detach().cpu().clone() for p in model.parameters()], os.path.join(out_dir, f"rank_{rank}.pt"))
+        dist.barrier()
     finally:
         dist.destroy_process_group()
 
 
 def test_distributed_sharded_master_weight_adamw_matches_unsharded(tmp_path):
-    port = _free_port()
-    mp.spawn(_distributed_worker, args=(2, port, str(tmp_path)), nprocs=2, join=True)
+    mp.spawn(_distributed_worker, args=(2, str(tmp_path)), nprocs=2, join=True)
     results = {rank: torch.load(tmp_path / f"rank_{rank}.pt", weights_only=True) for rank in (0, 1)}
 
     # Unsharded reference with exact same init and gradients
@@ -153,6 +146,30 @@ def test_clip_grad_norm_fp32_clips_bf16_gradients():
     assert norm_before == pytest.approx(expected, rel=1e-2)
     norm_after = (p1.grad.float().pow(2).sum() + p2.grad.float().pow(2).sum()).sqrt().item()
     assert norm_after == pytest.approx(1.0, rel=2e-2)
+
+
+@pytest.mark.parametrize("device", ["cpu", "cuda"])
+@pytest.mark.parametrize("mixed", [False, True])
+def test_clip_grad_norm_casts_stacked_norms_without_changing_clipping(device, mixed):
+    if device == "cuda" and not torch.cuda.is_available():
+        pytest.skip("CUDA is unavailable")
+    rng = torch.Generator(device=device).manual_seed(157)
+    params = []
+    by_dtype = {}
+    for n in range(1, 38):
+        dtype = torch.float32 if mixed and n % 2 else torch.bfloat16
+        p = nn.Parameter(torch.empty(n, device=device, dtype=dtype))
+        p.grad = torch.randn(n, generator=rng, device=device, dtype=dtype)
+        params.append(p)
+        by_dtype.setdefault(dtype, []).append(p.grad)
+    # Use the previous reduction order and cast each individual scalar.
+    norms = [v.float() for grads in by_dtype.values() for v in torch._foreach_norm(grads, 2.)]
+    expected = float(torch.linalg.vector_norm(torch.stack(norms), dtype=torch.float32))
+    scaled = [p.grad.clone() for p in params]
+    torch._foreach_mul_(scaled, 1.0 / (expected + 1e-6))
+    assert clip_grad_norm_fp32(params, 1.0) == expected
+    for p, reference in zip(params, scaled, strict=True):
+        assert torch.equal(p.grad, reference)
 
 
 def test_save_ema_writes_evaluable_checkpoint_with_ema_weights(tmp_path):

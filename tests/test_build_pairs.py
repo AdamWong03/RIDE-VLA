@@ -80,7 +80,7 @@ def test_frames_by_task_counts_every_episode_that_carries_the_task():
 
 # ------------------------------------------------------------------------ the merge
 def _episode(index: int, length: int, tasks: tuple[str, ...]):
-    from ecsd.data.index import LeRobotEpisode
+    from aefd.data.index import LeRobotEpisode
 
     return LeRobotEpisode(episode_index=index, length=length, tasks=tasks)
 

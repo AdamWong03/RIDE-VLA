@@ -8,8 +8,8 @@ import pytest
 import yaml
 from click.testing import CliRunner
 
-from ecsd import launch
-from ecsd.train import parse_args
+from aefd import launch
+from aefd.train import parse_args
 
 
 def machine_file(tmp_path: Path, **overrides):
@@ -29,7 +29,7 @@ def machine_file(tmp_path: Path, **overrides):
     recorder.write_text(
         "#!/usr/bin/env bash\n"
         f"printf '%s\\0' \"$@\" > {str(capture)!r}.argv\n"
-        f"printf '%s' \"$ECSD_CACHE\" > {str(capture)!r}.cache\n"
+        f"printf '%s' \"$AEFD_CACHE\" > {str(capture)!r}.cache\n"
         "echo launched\n")
     recorder.chmod(0o700)
     config = {
@@ -61,34 +61,57 @@ def test_launcher_passes_the_contract_defaults_for_every_arm(tmp_path, monkeypat
         assert result.exit_code == 0, result.output
         argv = recorded_args(capture)
         assert argv[:3] == ["-m", "torch.distributed.run", "--rdzv-backend"]
-        train_start = argv.index("ecsd.train") + 1
+        train_start = argv.index("aefd.train") + 1
         args = parse_args(argv[train_start:])
         assert args.arm == arm
+        assert args.fused_ema
         assert (args.steps, args.batch, args.accum) == (30_000, 64, 4)
         assert (args.lr, args.min_lr, args.warmup) == (5e-5, 3e-5, 1_000)
         assert (args.sd_start, args.sd_ramp) == (2_000, 2_000)
         assert args.sd_lambda == pytest.approx(0.0 if arm == "augfm" else 0.07)
         assert (args.online_aug_prob, args.paraphrase_prob) == (0.6, 0.5)
-        assert args.train_max_token_len == 48
-        assert (args.save_every, args.grad_checkpoint) == (10_000, False)
+        assert (args.train_max_token_len, args.action_horizon, args.clip) == (48, 10, 1.0)
+        assert (args.log_every, args.save_every, args.seed, args.workers) == (20, 10_000, 42, 6)
+        assert args.compile
+        assert args.diagnostics
+        assert not args.grad_checkpoint
         assert Path(args.out) == tmp_path / "runs" / f"direct_base_{arm}"
         assert Path(f"{capture}.cache").read_text() == str(tmp_path / ".cache" / f"direct-base-{arm}")
-        assert argv[argv.index("--nproc-per-node") + 1] == "8"
+        ranks = int(argv[argv.index("--nproc-per-node") + 1])
+        assert (ranks, args.batch // ranks, args.batch * args.accum) == (8, 8, 256)
+
+
+def test_default_launch_is_aefd_and_ablation_names_are_explicit(tmp_path):
+    path, _ = machine_file(tmp_path)
+    runner = CliRunner()
+    option = ["--config", str(path), "--dry-run"]
+    default = runner.invoke(launch.main, option)
+    explicit = runner.invoke(launch.main, ["aefd", *option])
+    assert default.exit_code == 0, default.output
+    assert explicit.exit_code == 0, explicit.output
+    assert json.loads(default.output) == json.loads(explicit.output)
+    assert json.loads(default.output)["out"].endswith("/direct_base_aefd")
+    assert "--fused-ema" in json.loads(default.output)["command"]
+    separate = runner.invoke(launch.main, [*option, "--no-fused-ema"])
+    assert separate.exit_code == 0, separate.output
+    assert "--no-fused-ema" in json.loads(separate.output)["command"]
+    assert launch.ARMS == ("aefd", "augfm", "same_view")
+    assert runner.invoke(launch.main, ["ecsd", *option]).exit_code != 0
 
 
 def test_cli_overrides_need_no_environment_prefix(tmp_path, monkeypatch):
     path, capture = machine_file(tmp_path)
     use_fake_python(monkeypatch, path)
     result = CliRunner().invoke(
-        launch.main, ["ecsd", "--config", str(path), "--seed", "43", "--tag", "_s43",
+        launch.main, ["aefd", "--config", str(path), "--seed", "43", "--tag", "_s43",
                       "--steps", "100", "--sd-start", "10", "--batch", "8", "--accum", "1", "--gpus", "2",
                       "--grad-checkpoint"])
     assert result.exit_code == 0, result.output
     argv = recorded_args(capture)
-    args = parse_args(argv[argv.index("ecsd.train") + 1:])
+    args = parse_args(argv[argv.index("aefd.train") + 1:])
     assert (args.seed, args.steps, args.batch, args.accum) == (43, 100, 8, 1)
     assert args.grad_checkpoint is True
-    assert Path(args.out).name == "direct_base_ecsd_s43"
+    assert Path(args.out).name == "direct_base_aefd_s43"
     assert argv[argv.index("--nproc-per-node") + 1] == "2"
 
 
@@ -100,10 +123,10 @@ def test_dry_run_exposes_the_exact_command_without_starting(tmp_path, monkeypatc
     payload = json.loads(result.output)
     command = payload["command"]
     assert command[0] == str(tmp_path / "record argv")
-    assert command[command.index("ecsd.train") - 1] == "-m"
+    assert command[command.index("aefd.train") - 1] == "-m"
     assert "--compile" in command
     assert command[-1] == "--diagnostics"
-    assert payload["env"]["ECSD_CACHE"].endswith("direct-base-same_view")
+    assert payload["env"]["AEFD_CACHE"].endswith("direct-base-same_view")
     assert not Path(f"{capture}.argv").exists()
 
 
@@ -115,7 +138,7 @@ def test_invalid_config_stops_before_launch(tmp_path):
                          ({"unknown_key": 1}, "unknown keys")):
         invalid = tmp_path / "invalid.yaml"
         invalid.write_text(yaml.safe_dump(payload | bad))
-        result = CliRunner().invoke(launch.main, ["ecsd", "--config", str(invalid)])
+        result = CliRunner().invoke(launch.main, ["aefd", "--config", str(invalid)])
         assert result.exit_code != 0
         assert message in result.output
         assert not Path(f"{capture}.argv").exists()
@@ -126,7 +149,7 @@ def test_wrong_initialisation_is_refused(tmp_path):
     wrong.mkdir()
     (wrong / "model.safetensors").touch()
     path, capture = machine_file(tmp_path, init=str(wrong))
-    result = CliRunner().invoke(launch.main, ["ecsd", "--config", str(path)])
+    result = CliRunner().invoke(launch.main, ["aefd", "--config", str(path)])
     assert result.exit_code != 0
     assert "pi05_base_jax2pt" in result.output
     assert not Path(f"{capture}.argv").exists()
@@ -140,17 +163,17 @@ def test_launcher_uses_current_python_without_resolving_it(tmp_path, monkeypatch
     link.symlink_to(real)
     path, _ = machine_file(tmp_path)
     monkeypatch.setattr(launch.sys, "executable", str(link))
-    result = CliRunner().invoke(launch.main, ["ecsd", "--config", str(path), "--dry-run"])
+    result = CliRunner().invoke(launch.main, ["aefd", "--config", str(path), "--dry-run"])
     assert result.exit_code == 0, result.output
     assert json.loads(result.output)["command"][0] == str(link)
 
 
 def test_existing_run_is_preserved(tmp_path):
     path, capture = machine_file(tmp_path)
-    out = tmp_path / "runs" / "direct_base_ecsd"
+    out = tmp_path / "runs" / "direct_base_aefd"
     out.mkdir(parents=True)
     (out / "args.json").write_text("{}")
-    result = CliRunner().invoke(launch.main, ["ecsd", "--config", str(path)])
+    result = CliRunner().invoke(launch.main, ["aefd", "--config", str(path)])
     assert result.exit_code != 0
     assert "existing run" in result.output
     assert not Path(f"{capture}.argv").exists()
@@ -160,7 +183,7 @@ def test_shell_wrappers_are_thin_and_do_not_require_environment_prefixes():
     repo = Path(__file__).resolve().parents[1]
     for name in ("train.sh", "cluster_train.sh"):
         text = (repo / "scripts" / name).read_text()
-        assert "ecsd.launch" in text
+        assert "aefd.launch" in text
         assert "export " not in text
         assert len(text.splitlines()) <= 8
     example = yaml.safe_load((repo / "configs" / "machine.example.yaml").read_text())

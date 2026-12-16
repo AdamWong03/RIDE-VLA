@@ -34,9 +34,9 @@ from openpi.models.model import Observation
 from openpi.models_pytorch.pi0_pytorch import PI0Pytorch
 from torch import nn
 
-from ecsd.flow import flow_pass, set_attention
-from ecsd.model import CAMERA_SLOTS, PAD_SLOT, freeze_unused_parameters, model_config
-from ecsd.train import flow_terms, is_expert_param, sd_row_loss
+from aefd.flow import flow_pass, set_attention
+from aefd.model import CAMERA_SLOTS, PAD_SLOT, freeze_unused_parameters, model_config
+from aefd.train import flow_terms, is_expert_param, sd_row_loss
 
 pytestmark = pytest.mark.skipif(not torch.cuda.is_available(), reason="the arithmetic under test is the card's")
 
@@ -156,7 +156,7 @@ def deterministic_preprocessing(model: PI0Pytorch) -> Iterator[None]:
     ``PI0Pytorch.forward`` hardcodes ``train=True``, which crops, rotates and colour-jitters every
     non-wrist camera on every call. Comparing two calls would then measure two augmentation draws
     instead of two implementations of one pass. ``flow_pass`` already passes ``train=False``
-    (``ecsd.flow.preprocess``), so pinning the instance method leaves both sides on the clean branch
+    (``aefd.flow.preprocess``), so pinning the instance method leaves both sides on the clean branch
     of the same function, and the patch is removed on the way out: the model is shared.
     """
     original = model._preprocess_observation
@@ -182,6 +182,19 @@ def model() -> PI0Pytorch:
 def trainable_model() -> PI0Pytorch:
     """The gradient test's own build, which it freezes the expert of and enables checkpointing on."""
     return build()
+
+
+@torch.inference_mode()
+def test_capturable_prefix_matches_openpi_including_padding(model):
+    from aefd.eval.graphs import graph_prefix
+    from aefd.flow import preprocess
+
+    inputs = preprocess(model, observation(seed=8), trim_masked=True)[:4]
+    expected = model.embed_prefix(*inputs)
+    actual = graph_prefix(model, *inputs)
+    for a, b in zip(actual, expected, strict=True):
+        assert a.dtype == b.dtype
+        assert torch.equal(a, b)
 
 
 def test_flow_pass_is_openpis_training_forward_without_the_loss(model):
@@ -249,7 +262,7 @@ def test_freezing_the_expert_leaves_the_vlm_a_gradient(trainable_model):
     checkpointing is on, and the model is training -- so the backward has to recompute through
     frozen weights and still reach the VLM's last attention projections and the vision tower. The
     reference is a *different* observation decoded under ``inference_mode``: a target, exactly as
-    ``ecsd.train.direct_step`` produces it.
+    ``aefd.train.direct_step`` produces it.
     """
     model = trainable_model
     actions, noise, time = flow_batch(model)
@@ -292,7 +305,7 @@ def test_freezing_the_expert_leaves_the_vlm_a_gradient(trainable_model):
 def test_the_reference_forward_builds_no_graph(model):
     """If this failed, every step would hold a second activation set for the target.
 
-    ``ecsd.train.direct_step`` wraps the frozen reference in ``torch.inference_mode`` and passes its
+    ``aefd.train.direct_step`` wraps the frozen reference in ``torch.inference_mode`` and passes its
     output to ``sd_row_loss``, which detaches it: the target is read, never differentiated. A
     forward outside that context returns the same numbers and keeps the whole joint pass's graph
     alive until the backward: activation memory of a second decode, held for a tensor nothing in the

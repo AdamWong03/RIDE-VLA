@@ -15,7 +15,7 @@ import time
 
 import pytest
 
-from ecsd.eval import workqueue as q
+from aefd.eval import workqueue as q
 
 SUITE = "libero_goal"
 
@@ -124,7 +124,7 @@ def test_the_summary_pools_tracks_across_suites(tmp_path):
 
 def test_the_headline_is_the_track_mean_and_the_weighted_rate_sits_beside_it():
     """A reader compares against the paper's 85.7, which is the equal-weight mean."""
-    from ecsd.eval import workqueue as queue
+    from aefd.eval import workqueue as queue
 
     pooled = {"hard": {"total_count": 900, "success_count": 300},
               "easy": {"total_count": 100, "success_count": 90}}
@@ -144,7 +144,7 @@ def test_a_result_is_written_atomically(tmp_path):
 
 def test_per_track_cuts_one_unit_per_track_and_refuses_an_interleaved_one():
     """`--per-track` names a range, so the track has to actually be one."""
-    from ecsd.eval import workqueue as queue
+    from aefd.eval import workqueue as queue
 
     units = queue.units_by_track("goal", ["bg", "bg", "bg", "cam", "cam", "sensor"], size=2)
     assert [unit.name for unit in units] == ["goal_from1_2", "goal_from4_2", "goal_from6_1"]
@@ -162,7 +162,7 @@ def test_a_dead_owner_does_not_hold_a_claim_for_an_hour(tmp_path):
     import os
     import socket
 
-    from ecsd.eval import workqueue as queue
+    from aefd.eval import workqueue as queue
 
     unit = queue.Unit("goal", 1, 4)
     (tmp_path / "claims").mkdir()

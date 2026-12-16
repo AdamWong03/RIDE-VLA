@@ -4,9 +4,9 @@ The original server-side working directory is `runs/privileged_20261215/` under 
 
 ## Recompute the main comparisons without GPUs
 
-Run `python -m ecsd.eval.privileged.verify_tables` for the published tables, including the completed primary language comparisons and object interventions. This snapshot has no complete second evaluation seed or extended language rollouts. The stopped rows are archived separately. The language text audit covers the inventory, while policy evaluation uses 320 IDs.
+Run `python -m aefd.eval.privileged.verify_tables` for the published tables, including the completed primary language comparisons and object interventions. This snapshot has no complete second evaluation seed or extended language rollouts. The stopped rows are archived separately. The language text audit covers the inventory, while policy evaluation uses 320 IDs.
 
-From the repository root run `python -m ecsd.eval.privileged.verify_tables --core`. This reselects both sets of branches from E1 outcomes and durations, checks the corresponding E2 control durations and recomputes the primary paired, factorial and signal tables. For primary and reserve it also reconstructs the six E3 outcomes and durations from the command records, checks them against E2 and recomputes the paired estimates, task counts, clipping and movement distances. The script uses a temporary directory and compares the resulting bytes with the published CSVs. Use the pinned NumPy version and one BLAS thread for exact comparisons. This checks the aggregation and selection. Verifying the simulator histories and the policy itself requires the server assets.
+From the repository root run `python -m aefd.eval.privileged.verify_tables --core`. This reselects both sets of branches from E1 outcomes and durations, checks the corresponding E2 control durations and recomputes the primary paired, factorial and signal tables. For primary and reserve it also reconstructs the six E3 outcomes and durations from the command records, checks them against E2 and recomputes the paired estimates, task counts, clipping and movement distances. The script uses a temporary directory and compares the resulting bytes with the published CSVs. Use the pinned NumPy version and one BLAS thread for exact comparisons. This checks the aggregation and selection. Verifying the simulator histories and the policy itself requires the server assets.
 
 It also checks that the camera decomposition on both splits and the primary timing controls reuse the E1 outcomes and step counts. It rebuilds the camera tables and E1 subgroups, including task-matched angle comparisons. Both E1 and E2 paired and factorial estimates are checked separately on the primary, reserve and pooled data. E2 also includes overlaps and matched contrasts. Pooled comparisons require all involved arms in every included block.
 
@@ -49,12 +49,12 @@ mkdir -p "$R/logs"
 python - <<'PY'
 import os
 from types import SimpleNamespace
-from ecsd.eval.cluster import phase_env
+from aefd.eval.cluster import phase_env
 phase_env(SimpleNamespace(out=os.environ["R"], libero_plus=os.environ["PLUS"]), "libero_plus")
 PY
-python -m ecsd.eval.privileged.manifest "$PLUS" "$R/manifest.csv"
+python -m aefd.eval.privileged.manifest "$PLUS" "$R/manifest.csv"
 cmp "$R/manifest.csv" "$J/manifest.csv"
-python -m ecsd.eval.privileged.weights "$R/weights.json"
+python -m aefd.eval.privileged.weights "$R/weights.json"
 python - <<'PY'
 import os, json
 from pathlib import Path
@@ -64,10 +64,10 @@ def hashes(d):
 assert hashes('R') == hashes('J')
 PY
 cp "$J/weights.json" "$R/weights.json"
-python -m ecsd.eval.privileged.setup registry --root "$R" --manifest "$J/manifest.csv"
-python -m ecsd.eval.privileged.setup camera --root "$R" --manifest "$J/manifest.csv"
-python -m ecsd.eval.privileged.sensors
-python -m ecsd.eval.privileged.check --root "$R" --manifest "$J/manifest.csv"
+python -m aefd.eval.privileged.setup registry --root "$R" --manifest "$J/manifest.csv"
+python -m aefd.eval.privileged.setup camera --root "$R" --manifest "$J/manifest.csv"
+python -m aefd.eval.privileged.sensors
+python -m aefd.eval.privileged.check --root "$R" --manifest "$J/manifest.csv"
 ```
 
 The calibration and check commands also support `--rank i --parts n` across processes. The nominal simulator supplies only the fixed camera parameters and a validation image. During evaluation both images are taken in the *same* simulator's observation callback. At the end of the control step the camera's RGB is already 2 ms old. A fresh render then does not reproduce the original input. The callback restores the derived camera pose before the wrist sensor runs, checks live RGB after the swap, and checks physics, control and random streams. The sensor path applies the original perturbation to the raw image under an isolated key. The glass implementation preserves the benchmark's aliasing behavior.
@@ -78,16 +78,16 @@ The calibration and check commands also support `--rank i --parts n` across proc
 function evaluate_frozen() {
     local gpu="$1" model="$2"
     shift 2
-    python -m ecsd.eval.privileged.run --gpu "$gpu" --model "$model" --root "$R" --docs "$J" "$@"
+    python -m aefd.eval.privileged.run --gpu "$gpu" --model "$model" --root "$R" --docs "$J" "$@"
 }
 evaluate_frozen 0 fm30 --phase pilot_a
 evaluate_frozen 1 fm30 --phase pilot_b
 evaluate_frozen 1 fm30 --phase pilot_graph --graph
-python -m ecsd.eval.privileged.audit --root "$R" --docs "$J"
-python -m ecsd.eval.privileged.audit --root "$R" --docs "$J" --graph
+python -m aefd.eval.privileged.audit --root "$R" --docs "$J"
+python -m aefd.eval.privileged.audit --root "$R" --docs "$J" --graph
 evaluate_frozen 0 fm30 --views p c
 evaluate_frozen 1 fm20 --views p c
-python -m ecsd.eval.privileged.check --root "$R" --manifest "$J/manifest.csv" --timing
+python -m aefd.eval.privileged.check --root "$R" --manifest "$J/manifest.csv" --timing
 for name in sd20 sd30 fm10 sd10 released
 do
     evaluate_frozen 0 "$name" --views p c --workers 8 --graph
@@ -104,7 +104,7 @@ These commands are shown serially. Separate models may run concurrently on diffe
 The E1 `p` and `c` conditions preserve benchmark text. Only the optional `text` (original image) and `both` (nominal image) remove the exact generated suffix. The optional `--split reserve` and `--seed 20261216` select separate evaluation blocks. The command `--views redraw redraw_c` compares original and cleaned inputs with just the action stream moved to the next evaluation seed. It preserves the initial state and sensor keys.
 
 ```bash
-python -m ecsd.eval.privileged.branches --root "$R" --docs "$J" --out "$R/branches.csv"
+python -m aefd.eval.privileged.branches --root "$R" --docs "$J" --out "$R/branches.csv"
 for name in fm30 released sd30 fm20 sd20
 do
     views=(p c)
@@ -121,8 +121,8 @@ evaluate_frozen 0 fm30 --phase e2 --branches "$R/branches.csv" --views redraw_de
     --workers 8 --graph --query-rgb
 evaluate_frozen 1 fm30 --phase e2 --branches "$R/branches.csv" \
     --views redraw_flow_front redraw_flow_back redraw_flow_physical --workers 4 --graph --query-rgb
-python -m ecsd.eval.privileged.stages --root "$R" --docs "$J" --branches "$R/branches.csv"
-python -m ecsd.eval.privileged.stages --root "$R" --docs "$J" --branches "$R/branches.csv" --out "$R/stages.csv"
+python -m aefd.eval.privileged.stages --root "$R" --docs "$J" --branches "$R/branches.csv"
+python -m aefd.eval.privileged.stages --root "$R" --docs "$J" --branches "$R/branches.csv" --out "$R/stages.csv"
 ```
 
 Replay starts from reset with the original commands. Every prior query must reproduce the physical and controller fingerprints, state, RNG, hashes of both views, wrist, robot measurements and absolute clock. Each FM30 perturbed control additionally checks all subsequent actions, contacts, terminal state and completion. Branching never resets the horizon or the replan counter. In the `one` condition only the initial query of the continuation sees the nominal view, for all ten Euler updates. In `delayed` the intervention starts at the following replan. The two fresh-action versions use the same switches. Collection validates the initial actions and the subsequent physical and controller state at the changeover.
@@ -132,9 +132,9 @@ Replay starts from reset with the original commands. Every prior query must repr
 Use `collect` on the server to verify every recorded trace and export a complete block. Name the columns for every intended arm explicitly. The first example uses the original eight-arm matrix. For the extended export include the additional arms below.
 
 ```bash
-python -m ecsd.eval.privileged.collect --root "$R" --docs "$J" --out "$R/primary.csv" \
+python -m aefd.eval.privileged.collect --root "$R" --docs "$J" --out "$R/primary.csv" \
     --cameras "$R/cameras.csv" --arms fm10_p sd10_p fm20_p sd20_p fm30_p sd30_p fm20_c fm30_c
-python -m ecsd.eval.privileged.collect --root "$R" --docs "$J" --out "$R/e2.csv" \
+python -m aefd.eval.privileged.collect --root "$R" --docs "$J" --out "$R/e2.csv" \
     --branches "$R/branches.csv" --arms fm30_p fm30_c fm30_one fm30_redraw fm30_redraw_c released_p released_c \
     sd30_p sd30_c fm30_delayed fm30_redraw_one fm30_redraw_delayed fm20_p fm20_c sd20_p sd20_c \
     fm30_motion fm30_grip fm30_redraw_motion fm30_redraw_grip fm30_redraw_text fm30_redraw_both \
@@ -142,12 +142,12 @@ python -m ecsd.eval.privileged.collect --root "$R" --docs "$J" --out "$R/e2.csv"
     fm30_redraw_flow_front fm30_redraw_flow_back fm30_redraw_flow_physical
 for name in fm30 released sd30 fm20 sd20
 do
-    CUDA_VISIBLE_DEVICES=0 python -m ecsd.eval.privileged.fields --root "$R" --docs "$J" \
+    CUDA_VISIBLE_DEVICES=0 python -m aefd.eval.privileged.fields --root "$R" --docs "$J" \
         --model "$name" --branches "$R/branches.csv" --draws 32
 done
-python -m ecsd.eval.privileged.signals --root "$R" --results "$R/e2.csv" --models fm30 released sd30 fm20 sd20
-python -m ecsd.eval.privileged.utility --docs "$R"
-python -m ecsd.eval.privileged.factors --docs "$R" --study e2 --label e2 "$R/e2.csv"
+python -m aefd.eval.privileged.signals --root "$R" --results "$R/e2.csv" --models fm30 released sd30 fm20 sd20
+python -m aefd.eval.privileged.utility --docs "$R"
+python -m aefd.eval.privileged.factors --docs "$R" --study e2 --label e2 "$R/e2.csv"
 ```
 
 Process FM30 first. For each other model the field probe also reads FM30's archived perturbed Euler coordinates. At those common coordinates it evaluates both candidate fields. `shared_path` keeps the same-view and view-change contributions separate, while `field_steps` measures the candidate's own perturbed path. The 32 paired independent draws per state share Gaussian initializations across models, but do not reuse the conditioned branch key.
@@ -157,8 +157,8 @@ For [the first decision](e2_first.csv), `utility` joins the original FM30 branch
 The `stats` command works with exported outcomes and NumPy alone. It accepts multiple E1 blocks, checks for missing IDs or duplicate evaluations, and uses the intersection of arms. E1 weights every row by the number of population IDs divided by the number of observations in its suite × task × track cell. Each of 20,000 bootstrap resamples redraws tasks within suite and keeps their variants and repeats together. E2 uses unweighted, pooled task clusters on the selected outcomes separately. A missing conditioning denominator is left blank. Conditional intervals omit resamples with zero denominator. Few discordant tasks can make these intervals unstable or degenerate.
 
 ```bash
-python -m ecsd.eval.privileged.stats --docs "$J" --label e1 "$J/e1.csv"
-python -m ecsd.eval.privileged.stats --docs "$J" --label e2 --branches "$J/e2.csv"
+python -m aefd.eval.privileged.stats --docs "$J" --label e1 "$J/e1.csv"
+python -m aefd.eval.privileged.stats --docs "$J" --label e2 --branches "$J/e2.csv"
 ```
 
 For the extended comparison, use only the two disjoint sets of IDs under seed 20261215. All pooled estimates below use that seed.
@@ -172,17 +172,17 @@ done
 evaluate_frozen 0 fm30 --views late --workers 8 --graph --query-rgb --split reserve
 evaluate_frozen 0 fm30 --views text both --workers 8 --graph --query-rgb --split reserve
 evaluate_frozen 1 fm20 --views text both --workers 8 --graph --query-rgb --split reserve
-python -m ecsd.eval.privileged.collect --root "$R" --docs "$J" --out "$R/e1.csv" --cameras "$R/cameras.csv" \
+python -m aefd.eval.privileged.collect --root "$R" --docs "$J" --out "$R/e1.csv" --cameras "$R/cameras.csv" \
     --arms fm10_p sd10_p fm20_p sd20_p fm30_p sd30_p fm10_c sd10_c fm20_c sd20_c fm30_c sd30_c \
     released_p released_c fm30_text fm30_both fm30_late fm20_text fm20_both
-python -m ecsd.eval.privileged.collect --root "$R" --docs "$J" --out "$R/e1_reserve.csv" \
+python -m aefd.eval.privileged.collect --root "$R" --docs "$J" --out "$R/e1_reserve.csv" \
     --arms "${core[@]}" fm30_late fm30_text fm30_both fm20_text fm20_both --split reserve --cameras "$R/cameras_reserve.csv"
-python -m ecsd.eval.privileged.stats --docs "$R" --label e1 "$R/e1.csv"
-python -m ecsd.eval.privileged.stats --docs "$R" --label e1_reserve "$R/e1_reserve.csv"
-python -m ecsd.eval.privileged.stats --docs "$R" --label expanded "$R/e1.csv" "$R/e1_reserve.csv"
-python -m ecsd.eval.privileged.factors --docs "$R" --label e1 "$R/e1.csv"
-python -m ecsd.eval.privileged.factors --docs "$R" --label expanded "$R/e1.csv" "$R/e1_reserve.csv"
-python -m ecsd.eval.privileged.factors --docs "$R" --label e1_reserve "$R/e1_reserve.csv"
+python -m aefd.eval.privileged.stats --docs "$R" --label e1 "$R/e1.csv"
+python -m aefd.eval.privileged.stats --docs "$R" --label e1_reserve "$R/e1_reserve.csv"
+python -m aefd.eval.privileged.stats --docs "$R" --label expanded "$R/e1.csv" "$R/e1_reserve.csv"
+python -m aefd.eval.privileged.factors --docs "$R" --label e1 "$R/e1.csv"
+python -m aefd.eval.privileged.factors --docs "$R" --label expanded "$R/e1.csv" "$R/e1_reserve.csv"
+python -m aefd.eval.privileged.factors --docs "$R" --label e1_reserve "$R/e1_reserve.csv"
 ```
 
 For the original server's E1 reserve run add `--start-replay "$R/technical/SD30start" "$R/technical/FM30textstart" "$R/technical/SD20start"` to its collection command. Three starts on one ID had a different wrist hash from the FM30 native control. The original files were kept untouched. Repeat the affected conditions in separate output roots with the same seed. The collector keeps the first exact start per view and records all versions. The check allows changes in wrist pixels and the associated policy images only. It rejects a new front camera frame, altered physics, controller, clock or random stream. The original outcome has no role in selection. Omit the flag for a new run with all starts already identical.
@@ -198,7 +198,7 @@ replay_reserve_start() {
     done
     cp "$J/weights.json" "$W/docs/"
     awk -F, -v uid="$uid" 'NR == 1 || $5 ~ ("^(" uid ")$")' "$J/manifest.csv" > "$W/docs/manifest.csv"
-    python -m ecsd.eval.privileged.run --root "$W" --docs "$W/docs" --gpu "$gpu" --model "$model" \
+    python -m aefd.eval.privileged.run --root "$W" --docs "$W/docs" --gpu "$gpu" --model "$model" \
         --split reserve --seed 20261215 --views "$@" --workers 1 --graph
 }
 replay_reserve_start SD30start 1 sd30 libero_goal-0817 p c
@@ -215,7 +215,7 @@ The last four commands repeat late-switch prefixes. On this host add `--late-rep
 The goal intervention has its own manifest. The nominal simulator is created from each scene's BDDL, using that task's unmodified recorded state. The original task predicate is evaluated as usual and checked against the all-item monitor on every step.
 
 ```bash
-python -m ecsd.eval.privileged.objects --docs "$R" --root "$R" --plain ../LIBERO --plus "$PLUS"
+python -m aefd.eval.privileged.objects --docs "$R" --root "$R" --plain ../LIBERO --plus "$PLUS"
 cmp "$R/objects.csv" "$J/objects.csv"
 for name in fm30 sd30 released
 do
@@ -228,16 +228,16 @@ The additional physical comparisons use the original demonstrations under `$DATA
 
 ```bash
 export DATASET=/nfs/ofs-llm-ssd/user/shengrenren_i/data/libero/libero
-python -m ecsd.eval.privileged.support --root "$R" --docs "$R" --data "$DATASET"
-python -m ecsd.eval.privileged.language --root "$R" --docs "$R"
+python -m aefd.eval.privileged.support --root "$R" --docs "$R" --data "$DATASET"
+python -m aefd.eval.privileged.language --root "$R" --docs "$R"
 cmp "$R/layout.csv" "$J/layout.csv"
 cmp "$R/language.csv" "$J/language.csv"
 cmp "$R/object_regions.csv" "$J/object_regions.csv"
-python -m ecsd.eval.privileged.movement --root "$R" --docs "$J" --models fm30 sd30 released \
+python -m aefd.eval.privileged.movement --root "$R" --docs "$J" --models fm30 sd30 released \
     --seeds 20261215 --out "$R"
-python -m ecsd.eval.privileged.movement --root "$R" --docs "$J" --models fm30 \
+python -m aefd.eval.privileged.movement --root "$R" --docs "$J" --models fm30 \
     --seeds 20261215 --out "$R" --vacancy
-python -m ecsd.eval.privileged.goal_stats --docs "$R"
+python -m aefd.eval.privileged.goal_stats --docs "$R"
 ```
 
 For the position exchanges, archived arm joints go into a separate MuJoCo kinematic model. A forward position call there recovers the end-effector site at replan boundaries. This offline model has no role in policy observations or replay. Project the difference in the two requested reaches on the original object axis as specified in [the protocol](protocol.md).
@@ -251,20 +251,20 @@ export GTE=/nfs/ofs-llm-ssd/models/embedding/Alibaba-NLP/gte-Qwen1.5-7B-instruct
 export JUDGE=/nfs/ofs-llm-ssd/models/Qwen/Qwen2.5-7B-Instruct
 for probe in jaccard fm30 gte choice score
 do
-    CUDA_VISIBLE_DEVICES=1 python -m ecsd.eval.privileged.retrieval --root "$R" --docs "$R" \
+    CUDA_VISIBLE_DEVICES=1 python -m aefd.eval.privileged.retrieval --root "$R" --docs "$R" \
         --method "$probe" --gte "$GTE" --judge "$JUDGE"
 done
 cmp "$J/gte.json" "$R/gte.json"
 cmp "$J/judge.json" "$R/judge.json"
 cmp "$J/retrieval.csv" "$R/retrieval.csv"
-python -m ecsd.eval.privileged.history --plus "$PLUS" --docs "$R" --out "$R/history.csv"
+python -m aefd.eval.privileged.history --plus "$PLUS" --docs "$R" --out "$R/history.csv"
 cmp "$J/history.csv" "$R/history.csv"
 evaluate_frozen 0 fm30 --phase language --split primary --views p c retrieved choice --workers 8 --graph --query-rgb
 evaluate_frozen 1 sd30 --phase language --split primary --views p c choice --workers 8 --graph --query-rgb
-python -m ecsd.eval.privileged.collect --study language --split primary --docs "$J" --root "$R" \
+python -m aefd.eval.privileged.collect --study language --split primary --docs "$J" --root "$R" \
     --out "$R/language_outcomes.csv" --arms fm30_p fm30_c fm30_retrieved fm30_choice sd30_p sd30_c sd30_choice
-python -m ecsd.eval.privileged.stats --study language --docs "$R" --label language "$R/language_outcomes.csv"
-python -m ecsd.eval.privileged.factors --study language --docs "$R" --label language_outcomes "$R/language_outcomes.csv"
+python -m aefd.eval.privileged.stats --study language --docs "$R" --label language "$R/language_outcomes.csv"
+python -m aefd.eval.privileged.factors --study language --docs "$R" --label language_outcomes "$R/language_outcomes.csv"
 ```
 
 The two-way choice reads only the prompt and the top two distinct tasks from GTE. It compares A and B with Qwen2.5-7B-Instruct under both permutations, averages the signed logit margins after undoing the permutation and breaks exact ties in favor of the initial leader. Prompt templates, token checks and extraction are in `retrieval.py`. Each externally selected prompt is scored on the original task, even when the retrieved name differs. The last 586 language IDs were appended in a separate block, preserving the first 951 IDs, their order and all precomputed text predictions.
@@ -276,9 +276,9 @@ GTE uses a terminal EOS token, as specified in its local tokenizer configuration
 The camera audit reads scalar specifications and lengths from every file in the paired manifests. It includes camera changes within compound perturbations. Only the percentiles are weighted by the number of frames in each variant. These are offline metadata, which exclude the separate online appearance transforms. Run the camera check after the primary FM30 `p` episodes. It verifies both images and the physical history at reset and after an executed chunk, then checks the distance-only null intervention.
 
 ```bash
-python -m ecsd.eval.privileged.geometry --data "$DATASET" --out "$R/camera_support.csv"
+python -m aefd.eval.privileged.geometry --data "$DATASET" --out "$R/camera_support.csv"
 cmp "$J/camera_support.csv" "$R/camera_support.csv"
-python -m ecsd.eval.privileged.check --root "$R" --manifest "$J/manifest.csv" --geometry
+python -m aefd.eval.privileged.check --root "$R" --manifest "$J/manifest.csv" --geometry
 for split in primary reserve
 do
     evaluate_frozen 0 fm30 --split "$split" --views swing twist --workers 8 --graph --query-rgb
@@ -297,7 +297,7 @@ replay_camera_identity() {
     done
     cp "$J/weights.json" "$W/docs/"
     awk -F, -v ids="$ids" 'NR == 1 || $5 ~ ("^(" ids ")$")' "$J/manifest.csv" > "$W/docs/manifest.csv"
-    python -m ecsd.eval.privileged.run --root "$W" --docs "$W/docs" --gpu 0 --model fm30 \
+    python -m aefd.eval.privileged.run --root "$W" --docs "$W/docs" --gpu 0 --model fm30 \
         --split "$split" --seed 20261215 --views "$view" --workers 1 --graph
 }
 replay_camera_identity G0null primary twist 'libero_10-0738|libero_goal-0988'
@@ -318,14 +318,14 @@ do
         name=geometry_reserve
         replay=(--null-replay "$R/technical/G1null")
     fi
-    python -m ecsd.eval.privileged.collect --camera-only --docs "$J" --root "$R" \
+    python -m aefd.eval.privileged.collect --camera-only --docs "$J" --root "$R" \
         --split "$split" --out "$R/$name.csv" --arms fm30_p fm30_c fm30_swing fm30_twist "${replay[@]}"
-    python -m ecsd.eval.privileged.stats --camera-only --docs "$R" --label "geometry_$split" "$R/$name.csv"
-    python -m ecsd.eval.privileged.factors --study geometry --docs "$R" --label "geometry_$split" "$R/$name.csv"
+    python -m aefd.eval.privileged.stats --camera-only --docs "$R" --label "geometry_$split" "$R/$name.csv"
+    python -m aefd.eval.privileged.factors --study geometry --docs "$R" --label "geometry_$split" "$R/$name.csv"
 done
-python -m ecsd.eval.privileged.stats --camera-only --docs "$R" --label geometry \
+python -m aefd.eval.privileged.stats --camera-only --docs "$R" --label geometry \
     "$R/geometry.csv" "$R/geometry_reserve.csv"
-python -m ecsd.eval.privileged.factors --study geometry --docs "$R" --label geometry \
+python -m aefd.eval.privileged.factors --study geometry --docs "$R" --label geometry \
     "$R/geometry.csv" "$R/geometry_reserve.csv"
 ```
 
@@ -334,14 +334,14 @@ python -m ecsd.eval.privileged.factors --study geometry --docs "$R" --label geom
 The archive contains different clocks. The first numeric comparison uses the seven arm joints and both gripper joints without interpolation. Every usable paired demo contributes all transitions except the unavailable last next state. For the pixel audit take the first file listed per task and require a unique HDF5 match by all seven action coordinates. Compare the JPEG-decoded nominal pair branch with the HDF5 recording and, separately, with the action-matched LeRobot video. Use area resizing to 128², remove the training video's 180° rotation, and report mean absolute pixel error at each offset. The offset convention is `cache[t+k] − recording[t]`. Both full-interior and high-motion subsets exclude two frames at each end.
 
 ```bash
-python -m ecsd.eval.privileged.clocks --data "$DATASET" --out "$R"
-python -m ecsd.eval.privileged.transitions --data "$DATASET" --clock "$R/joint_clock.csv" \
+python -m aefd.eval.privileged.clocks --data "$DATASET" --out "$R"
+python -m aefd.eval.privileged.transitions --data "$DATASET" --clock "$R/joint_clock.csv" \
     --out "$R/transition_clock.csv"
-python -m ecsd.eval.privileged.occupancy --data "$DATASET" --root "$R" --docs "$J" \
+python -m aefd.eval.privileged.occupancy --data "$DATASET" --root "$R" --docs "$J" \
     --branches "$J/branches.csv" --out "$R"
-python -m ecsd.eval.privileged.occupancy --data "$DATASET" --root "$R" --docs "$J" \
+python -m aefd.eval.privileged.occupancy --data "$DATASET" --root "$R" --docs "$J" \
     --arm fm30_p --split primary --out "$R"
-python -m ecsd.eval.privileged.profiles --root "$R" --docs "$R" --split primary
+python -m aefd.eval.privileged.profiles --root "$R" --docs "$R" --split primary
 ```
 
 For each of the 40 action sequences choose the interior time with the largest minimum Euclidean difference in the six arm controls to its two neighbors. Exclude gripper switches. Initialize three separate controllers identically at the designated state and compare one step with the previous, current or following command to the stored next arm configuration and velocity. The histories of the original demonstration controllers were not recorded. Treat these residuals as an offset check only. Full E2 replay uses the complete action history.
@@ -355,7 +355,7 @@ In the four-condition tables the columns follow `00 10 01 11`. For example, with
 The independent gripper check reads every paired HDF5 episode. Select openings and closings with four previous commands of the old sign and at least five commands of the new sign, with an observed next state for each. Measure changes of separation in the new commanded direction on each physical interval. For example interval 0 runs from `states[t]` to `states[t+1]` and the sign first changes at `actions[t]`. These are event counts, with repeated contributions from tasks and demonstrations.
 
 ```bash
-python -m ecsd.eval.privileged.clocks --data "$DATASET" --events --out "$R"
+python -m aefd.eval.privileged.clocks --data "$DATASET" --events --out "$R"
 ```
 
 ## Reusing the earlier frozen outputs
@@ -363,8 +363,8 @@ python -m ecsd.eval.privileged.clocks --data "$DATASET" --events --out "$R"
 The previous study's [summary](../2026-12-15-distillation-diagnosis.md) describes the stored arrays. These commands only perform arithmetic on them. The first command requires the original local files, including the run's normalization statistics. For each pair it checks the earlier observation and draw identifiers. The second uses the new E2 fields. Beforehand, `signals` verifies every available predicted chunk and its unnormalized command against the corresponding closed-loop recording, including fields measured before the continuations.
 
 ```bash
-python -m ecsd.eval.privileged.transfer --previous "$VLA_RUNS/diagnosis_sd_20261215" --docs "$R"
-python -m ecsd.eval.privileged.transfer --root "$R" --docs "$R"
+python -m aefd.eval.privileged.transfer --previous "$VLA_RUNS/diagnosis_sd_20261215" --docs "$R"
+python -m aefd.eval.privileged.transfer --root "$R" --docs "$R"
 ```
 
 For outputs on matched observations and matched noise, call the first policy's perturbed and clean predictions P and C, and the second policy's Q and D. Define the two displacements A = Q − P and B = D − C. Their common and differential parts are M = (A+B)/2 and V = (A−B)/2. The `common` fraction is the ratio of mean squared M to mean squared M plus mean squared V. The reduction in view disagreement decomposes exactly into the inner products of (C−P)+(D−Q) with A and with −B. These amounts are signed and can exceed 100% of a net change.
@@ -377,9 +377,9 @@ Compute extrinsics from each registered camera string using the task's own BDDL 
 
 ```bash
 mkdir -p "$R/outer"
-python -m ecsd.eval.privileged.census --manifest "$J/manifest.csv" --cameras "$R/cameras.csv" \
+python -m aefd.eval.privileged.census --manifest "$J/manifest.csv" --cameras "$R/cameras.csv" \
     --out "$R/outer/census.csv" --extended-manifest "$R/outer/manifest.csv"
-python -m ecsd.eval.privileged.census --manifest "$J/manifest.csv" --out "$R/census.csv" \
+python -m aefd.eval.privileged.census --manifest "$J/manifest.csv" --out "$R/census.csv" \
     --cameras "$R/cameras.csv" "$R/cameras_reserve.csv"
 cmp "$R/outer/census.csv" "$R/census.csv"
 ```
@@ -391,7 +391,7 @@ In the first post-chunk check, one of 272 pairs disagreed on a wrist image at th
 We retained both initial runs under `$R/technical/wrist_original` and re-evaluated **both** members with all-step rendering and one worker in separate invocations. Both timed out again. The first-only continuation was identical throughout. The clean continuation diverged after the previously mismatching image. Use the matched pair for aggregation, keeping the [check records](wrist_check.csv) and both costs. All 272 post-chunk checks now pass. No baseline or label was changed to force agreement. In a separate [eight-repeat check](pixel_replay.csv), all 176 queried images agreed for both modes through the first new decision.
 
 ```bash
-python -m ecsd.eval.privileged.pixels --root "$R" --docs "$J" --uid libero_goal-0725 \
+python -m aefd.eval.privileged.pixels --root "$R" --docs "$J" --uid libero_goal-0725 \
     --branch 20 --repeats 8 --out "$R/pixel_replay.csv"
 ```
 
@@ -401,7 +401,7 @@ The four-arm timing comparison uses a separate table. The primary E1 table retai
 
 ```bash
 ids=(libero_spatial-0884 libero_goal-1788 libero_spatial-1698 libero_spatial-1627 libero_goal-1018)
-python -m ecsd.eval.privileged.pixels --root "$R" --docs "$J" --uid "${ids[@]}" \
+python -m aefd.eval.privileged.pixels --root "$R" --docs "$J" --uid "${ids[@]}" \
     --early --repeats 4 --out "$R/early_pixels.csv"
 export W="$R/technical/early_all"
 mkdir -p "$W/docs"
@@ -409,7 +409,7 @@ ln -s "$R/catalog.json" "$R/calibration" "$R/load.lock" "$W/"
 ln -s "$J/weights.json" "$W/docs/"
 awk -F, 'NR==1 || $5 ~ /^(libero_spatial-0884|libero_goal-1788|libero_spatial-1698|libero_spatial-1627|libero_goal-1018)$/' \
     "$J/manifest.csv" >"$W/docs/manifest.csv"
-python -m ecsd.eval.privileged.run --root "$W" --docs "$W/docs" --gpu 0 --model fm30 \
+python -m aefd.eval.privileged.run --root "$W" --docs "$W/docs" --gpu 0 --model fm30 \
     --views early c --workers 1 --graph
 # The remaining mismatch on this server required a second pair.
 W2="$R/technical/early_allB"
@@ -417,12 +417,12 @@ mkdir -p "$W2/docs"
 ln -s "$R/catalog.json" "$R/calibration" "$R/load.lock" "$W2/"
 ln -s "$J/weights.json" "$W2/docs/"
 awk -F, 'NR==1 || $5=="libero_goal-1788"' "$J/manifest.csv" >"$W2/docs/manifest.csv"
-python -m ecsd.eval.privileged.run --root "$W2" --docs "$W2/docs" --gpu 0 --model fm30 \
+python -m aefd.eval.privileged.run --root "$W2" --docs "$W2/docs" --gpu 0 --model fm30 \
     --views early c --workers 1 --graph
-python -m ecsd.eval.privileged.collect --root "$R" --docs "$J" --out "$R/timing.csv" \
+python -m aefd.eval.privileged.collect --root "$R" --docs "$J" --out "$R/timing.csv" \
     --arms fm30_p fm30_c fm30_early fm30_late --timing-replay "$W" "$W2"
-python -m ecsd.eval.privileged.stats --docs "$R" --label timing "$R/timing.csv"
-python -m ecsd.eval.privileged.factors --docs "$R" --label timing "$R/timing.csv"
+python -m aefd.eval.privileged.stats --docs "$R" --label timing "$R/timing.csv"
+python -m aefd.eval.privileged.factors --docs "$R" --label timing "$R/timing.csv"
 ```
 
 The affected IDs can vary on another machine. Repeat both arms only for the IDs with a verified wrist difference and no prior state or action discrepancy. See [the selection order](protocol.md#contact-timing-replay-audit) and [the records for all attempts](switch_replay.csv). The collector has no fallback for an unmatched switch. Its replay flag is restricted to the four-arm timing comparison. The E2 source episodes and branch selection always use the original FM30 perturbed runs.
@@ -432,9 +432,9 @@ The affected IDs can vary on another machine. Repeat both arms only for the IDs 
 Use raw, equal-weight counts within each subgroup. The separate primary/expanded success tables keep the original population weights. In the angle contrasts, for every base task represented on both sides of 45° compare the mean clean gain above and below the cutoff. Average these differences with equal task weights. Also restrict to orbits, excluding the distance-only and in-place rotations. Small groups can have degenerate empirical bootstrap distributions. These comparisons are exploratory. The task resampling interval for a complete inventory describes sensitivity to the task mix. It cannot describe randomness in unobserved policy draws.
 
 ```bash
-python -m ecsd.eval.privileged.groups --docs "$J" --study e1 --out "$R/e1_groups.csv" \
+python -m aefd.eval.privileged.groups --docs "$J" --study e1 --out "$R/e1_groups.csv" \
     "$R/e1.csv" "$R/e1_reserve.csv"
-python -m ecsd.eval.privileged.groups --docs "$J" --study geometry --out "$R/geometry_groups.csv" \
+python -m aefd.eval.privileged.groups --docs "$J" --study geometry --out "$R/geometry_groups.csv" \
     "$R/geometry.csv" "$R/geometry_reserve.csv"
 ```
 
@@ -444,7 +444,7 @@ For `e1_groups_angles.csv`, `view=c-p` measures the effect of the nominal front 
 ### Additional continuation sample
 
 ```bash
-python -m ecsd.eval.privileged.branches --root "$R" --docs "$J" --split reserve --out "$R/branches_reserve.csv"
+python -m aefd.eval.privileged.branches --root "$R" --docs "$J" --split reserve --out "$R/branches_reserve.csv"
 evaluate_frozen 1 fm30 --phase e2 --branches "$R/branches_reserve.csv" --split reserve --workers 8 --graph --query-rgb \
     --views p c one delayed redraw redraw_c redraw_one redraw_delayed redraw_text redraw_both redraw_motion redraw_grip
 for name in fm20 released
@@ -454,22 +454,22 @@ do
 done
 evaluate_frozen 0 fm30 --phase e2 --branches "$R/branches_reserve.csv" --split reserve \
     --workers 8 --graph --query-rgb --views redraw_delta redraw_absolute
-python -m ecsd.eval.privileged.collect --root "$R" --docs "$J" --out "$R/e2_reserve.csv" \
+python -m aefd.eval.privileged.collect --root "$R" --docs "$J" --out "$R/e2_reserve.csv" \
     --branches "$R/branches_reserve.csv" --split reserve --arms fm30_p fm30_c fm30_one fm30_delayed \
     fm30_redraw fm30_redraw_c fm30_redraw_one fm30_redraw_delayed \
     fm30_redraw_text fm30_redraw_both fm30_redraw_motion fm30_redraw_grip fm30_redraw_delta fm30_redraw_absolute \
     fm20_redraw fm20_redraw_c released_redraw released_redraw_c
-python -m ecsd.eval.privileged.stats --docs "$R" --label e2_reserve --branches "$R/e2_reserve.csv"
-python -m ecsd.eval.privileged.factors --docs "$R" --label e2_reserve --study e2 "$R/e2_reserve.csv"
-python -m ecsd.eval.privileged.stats --docs "$R" --label e2_expanded --branches "$R/e2.csv" "$R/e2_reserve.csv"
-python -m ecsd.eval.privileged.factors --docs "$R" --label e2_expanded --study e2 "$R/e2.csv" "$R/e2_reserve.csv"
+python -m aefd.eval.privileged.stats --docs "$R" --label e2_reserve --branches "$R/e2_reserve.csv"
+python -m aefd.eval.privileged.factors --docs "$R" --label e2_reserve --study e2 "$R/e2_reserve.csv"
+python -m aefd.eval.privileged.stats --docs "$R" --label e2_expanded --branches "$R/e2.csv" "$R/e2_reserve.csv"
+python -m aefd.eval.privileged.factors --docs "$R" --label e2_expanded --study e2 "$R/e2.csv" "$R/e2_reserve.csv"
 ```
 
 ### Comparing sampled commands at matched physical times
 
 ```bash
 CUDA_VISIBLE_DEVICES=1 MUJOCO_EGL_DEVICE_ID=1 EGL_DEVICE_ID=1 \
-    python -m ecsd.eval.privileged.progression --root "$R" --docs "$J" --out "$R/progression.csv"
+    python -m aefd.eval.privileged.progression --root "$R" --docs "$J" --out "$R/progression.csv"
 ```
 
 The images live only in memory during the probe. The server retains predictions in normalized and controller coordinates. Each pair uses the same eight noise keys across both policies, both histories, both images and every landmark. The actual draw that produced the original trajectory is used only for checking the query. The column `at` is space separated. A record can represent more than one landmark. The labels `matched1` and `matched2` always refer to the timestamps of the successful member of the pair. The `own` labels use the episode's own duration. The fields ending in `mse` excluding `command_mse` and both additive variance components use the normalized continuous commands in the first five actions. `flip` uses the sign of the actual gripper command.
@@ -488,7 +488,7 @@ do
     then
         late=(--late-replay "$R"/technical/Late{1,2,3,4})
     fi
-    CUDA_VISIBLE_DEVICES=0 python -m ecsd.eval.privileged.touch --root "$R" --docs "$J" --split "$split" "${late[@]}"
+    CUDA_VISIBLE_DEVICES=0 python -m aefd.eval.privileged.touch --root "$R" --docs "$J" --split "$split" "${late[@]}"
 done
 ```
 
@@ -497,8 +497,8 @@ The interrupted SD20 continuation job stopped on a wrist-image mismatch on the s
 ## Cost of wrong choices in the language intervention
 
 ```bash
-python -m ecsd.eval.privileged.prefix --plus "$PLUS" --docs "$J"
-python -m ecsd.eval.privileged.routing --docs "$J" "$J/language_outcomes.csv"
+python -m aefd.eval.privileged.prefix --plus "$PLUS" --docs "$J"
+python -m aefd.eval.privileged.routing --docs "$J" "$J/language_outcomes.csv"
 ```
 
 `language_decisions.csv` reports raw counts by exact label match and strict agreement of the two candidate orders. The wins and losses compare unconditional choice against using the original wording. `language_routing.csv` evaluates the prompt rule including all IDs, first on separate samples and then on the census. The `guarded` option uses the two-way choice only when the two orderings prefer the same task, otherwise the original prompt. No task label goes into this rule. If a check is wanted before completing all three blocks, supply only the finished file(s).
@@ -508,7 +508,7 @@ The [known-command check](prefix_coverage.json) computes the prefix decision on 
 Compare which item moved and what was achieved on each side of the intervention. Every `*_stages.csv` is assembled during collection from the step-level traces in Object and Spatial. The definition of a new alternative placement requires a false-to-true transition for that individual item. A correct ending has priority over all intermediate events.
 
 ```bash
-python -m ecsd.eval.privileged.items --docs "$J" --study language "$J/language_outcomes.csv"
+python -m aefd.eval.privileged.items --docs "$J" --study language "$J/language_outcomes.csv"
 ```
 
 ## Matched continuation checks
@@ -523,7 +523,7 @@ The continuation checks enforce matching of both policy input hashes, raw wrist 
 # E2 requires the field probes. The remaining calls need the corresponding touch probes.
 for study in e2 primary reserve
 do
-    python -m ecsd.eval.privileged.directions --root "$R" --docs "$J" --study "$study"
+    python -m aefd.eval.privileged.directions --root "$R" --docs "$J" --study "$study"
 done
 ```
 
@@ -537,15 +537,15 @@ The movement transfer arm uses a separate process loading the pinned FM30 and FM
 
 The transfer pilot saved three of four outcomes before the process exited with status 143. The cause is unknown. The interrupted log and separate `.exit` status are retained. All three saved command sequences matched their controls. The full run resumes missing units, including the unfinished absolute substitution at `libero_goal-0756` decision 20. As with the interrupted SD20 job, these three completed units contribute a lower bound on queries and no wall time.
 
-The [direction summary](e2_directions.csv) uses the actual [branch inner products](e2_inner_products.csv). In a checkout with Matplotlib 3.10.3 and Droid Sans Fallback installed, `python -m ecsd.eval.privileged.figures --docs "$J"` draws the figures directly from the CSVs. Vertical jitter in the direction panel only separates overlapping points.
+The [direction summary](e2_directions.csv) uses the actual [branch inner products](e2_inner_products.csv). In a checkout with Matplotlib 3.10.3 and Droid Sans Fallback installed, `python -m aefd.eval.privileged.figures --docs "$J"` draws the figures directly from the CSVs. Vertical jitter in the direction panel only separates overlapping points.
 
 ### E3 motion, paired outcomes and clipping
 
 Use the validated E2 tables above, including both native FM20 fresh draws and both transfer arms. The same six physical traces are read once more for the controller audit. To rebuild the summaries alone, omit `--root` and point `--docs` to the published directory. The archived `channel_replay.csv` adds a sensitivity calculation for the first wrist mismatch on the original machine. Omit this archive for an unrelated replication.
 
 ```bash
-python -m ecsd.eval.privileged.e3 --root "$R" --docs "$R" --outcomes "$R/e2.csv"
-python -m ecsd.eval.privileged.e3 --root "$R" --docs "$R" --split reserve --outcomes "$R/e2_reserve.csv"
+python -m aefd.eval.privileged.e3 --root "$R" --docs "$R" --outcomes "$R/e2.csv"
+python -m aefd.eval.privileged.e3 --root "$R" --docs "$R" --split reserve --outcomes "$R/e2_reserve.csv"
 ```
 
 In the reserve the first check of Absolute against FM20 C found two wrist mismatches during the common physical trajectory of `libero_10-1876`. See [all attempts](e3_reserve_replay.csv). Both interventions were repeated in separate output folders keyed by the same two rows of `branches_reserve.csv`. The only execution changes were a single simulator client and rendering at every step. Preserve the reference E1 history, the calibration and the catalog in the new root. Use the same `--phase e2 --split reserve` invocation with the two-row branch CSV, `--workers 1 --graph`, omitting `--query-rgb`, once with `--model fm30 --views redraw_absolute` and once with `--model fm20 --views redraw_c`. The mismatch IDs can change across machines.
@@ -569,7 +569,7 @@ for spec in "1876 45" "1856 72"
 do
     set -- $spec
     CUDA_VISIBLE_DEVICES=0 MUJOCO_EGL_DEVICE_ID=0 EGL_DEVICE_ID=0 \
-        python -m ecsd.eval.privileged.pixels --root "$R" --docs "$J" --uid "libero_10-$1" \
+        python -m aefd.eval.privileged.pixels --root "$R" --docs "$J" --uid "libero_10-$1" \
         --sensor-at "$2" --repeats 256 --out "$R/wrist_$1.csv"
 done
 { cat "$R/wrist_1876.csv"; tail -n +2 "$R/wrist_1856.csv"; } >"$R/wrist_support.csv"
@@ -580,7 +580,7 @@ done
 The additional `*_suffix_change.csv` tables compare the checkpoints' text × image interactions. In the four-cell order used above, compute the interaction at 30k minus that at 20k before resampling whole tasks. All eight outcomes are paired by ID. Also repeat the measurement on the reserve, retaining its own table.
 
 ```bash
-CUDA_VISIBLE_DEVICES=0 python -m ecsd.eval.privileged.descriptor --root "$R" --docs "$J"
+CUDA_VISIBLE_DEVICES=0 python -m aefd.eval.privileged.descriptor --root "$R" --docs "$J"
 ```
 
 For the action check, take the [descriptor substitutions](descriptor_pairs.csv) drawn by ID. Reuse the first eight independent noises of the E2 probe at each branch and require exact agreement of both original inputs' 10 × 7 normalized outputs for every noise. The [energy table](descriptor_energy.csv) uses the front five normalized six-channel motions. Average the squared coordinates of changes X and Y and their difference over draws and states. The ratio is mean square Y / mean square X. The [direction table](descriptor_directions.csv) compares mean changes using the cross-draw formulas above. In that table positive reduction measures agreement with X and does not use a task label.
@@ -602,10 +602,10 @@ These probes require the stored FM30 and SD30 paths and original branch controls
 ```bash
 for model in fm30 sd30
 do
-    CUDA_VISIBLE_DEVICES=0 python -m ecsd.eval.privileged.coupling --root "$R" --docs "$J" --model "$model"
+    CUDA_VISIBLE_DEVICES=0 python -m aefd.eval.privileged.coupling --root "$R" --docs "$J" --model "$model"
 done
-python -m ecsd.eval.privileged.coupling --root "$R" --docs "$R" --collect
-python -m ecsd.eval.privileged.coupling --docs "$J"
+python -m aefd.eval.privileged.coupling --root "$R" --docs "$R" --collect
+python -m aefd.eval.privileged.coupling --docs "$J"
 ```
 
 The last command rebuilds the aggregate from the compact [per-state records](coupling.csv). Each mask name identifies the coordinates taking their velocities from the clean field. The word `physical` indicates both five-action groups and excludes padding. The [summary](coupling_summary.csv) gives raw sums of per-state mean squared distances from each control on the executed horizon. `motion` uses normalized coordinates, `command` and `grip` use controller units. For `sign` use counts of differing gripper signs across the first five commands and all draws instead. Ratios use the summed distance between the two unmodified endpoints as the denominator. The interval applies to distance from the clean endpoint, as a percentage of this denominator. Values over 100 are possible. `closer_than_p` counts states where the mask has smaller mean distance to clean than the unmodified perturbed prediction. This is a diagnostic on selected states without a population estimate or task labels for the mixed predictions.
@@ -619,7 +619,7 @@ The separate FM30 E2 follow-up uses fresh continuation keys. At each step of the
 The job records require the full instrumented logs, including the final `served` and `complete` lines. The following command is for the original run directory, whose job and check logs carry these names. A reproduction can log the same stages separately and supply its own completed labels.
 
 ```bash
-python -m ecsd.eval.privileged.cost --root "$R" --docs "$J" --probes --verified e1 timing e2 e1_reserve e2_reserve geometry geometry_reserve language_outcomes
+python -m aefd.eval.privileged.cost --root "$R" --docs "$J" --probes --verified e1 timing e2 e1_reserve e2_reserve geometry geometry_reserve language_outcomes
 ```
 
 `cost.csv` counts simulated episode invocations and logical policy queries, including pilot jobs and the retained rerenders. A continuation's replay steps count toward simulator work without new queries. Two-way channel interventions cost two queries per new decision, and transfer costs three. Counts in `checks.json` refer to the validated blocks, which can share rollouts and include identically worded inputs reused after label-blind retrieval. Do not add those counts to the job counts.
@@ -636,10 +636,10 @@ python - <<'PY'
 from pathlib import Path
 import json, os
 import numpy as np
-from ecsd.eval.privileged.audit import validate
-from ecsd.eval.privileged.manifest import read, write_csv
-from ecsd.eval.privileged.rollout import raw_file, result_file
-from ecsd.eval.privileged.run import directory
+from aefd.eval.privileged.audit import validate
+from aefd.eval.privileged.manifest import read, write_csv
+from aefd.eval.privileged.rollout import raw_file, result_file
+from aefd.eval.privileged.run import directory
 
 root, docs = (Path(os.environ[k]) for k in ("R", "J"))
 rows = []
@@ -675,10 +675,10 @@ The primary language comparison uses FM30 GTE retrieval and both models’ two-w
 The optional offline normalizer has a closed 40-command vocabulary. Its input is a JSON array of raw strings. It emits one record per input, in order. `prefix_gte` is the direct retrieval command. With `--judge`, the record also contains `prefix` and `prefix_guarded`. On a known prefix they all return the input verbatim. An out-of-vocabulary task can be forced to the wrong command, so these options are for analyzing this fixed inventory. The default VLA policy and official evaluator are untouched.
 
 ```bash
-python -m ecsd.eval.privileged.prefix --docs "$J" --plus "$PLUS" --prompts "$R/unlabeled.json"
-CUDA_VISIBLE_DEVICES=1 python -m ecsd.eval.privileged.normalize \
+python -m aefd.eval.privileged.prefix --docs "$J" --plus "$PLUS" --prompts "$R/unlabeled.json"
+CUDA_VISIBLE_DEVICES=1 python -m aefd.eval.privileged.normalize \
     --input "$R/unlabeled.json" --output "$R/normalized.json" --gte "$GTE" --judge "$JUDGE"
-python -m ecsd.eval.privileged.prefix --docs "$J" --plus "$PLUS" --replay "$R/normalized.json"
+python -m aefd.eval.privileged.prefix --docs "$J" --plus "$PLUS" --replay "$R/normalized.json"
 ```
 
 Only the first and last commands read benchmark metadata. The middle command deduplicates the active strings, scores in batches using the pinned local text models, and restores order and duplicates. This changes the mix of inputs per batch from the original language-only scoring run. Exact changes in final strings are checked against the original commands for every ID, without smoothing ties or changing predictions to match.
@@ -688,8 +688,8 @@ Only the first and last commands read benchmark metadata. The middle command ded
 Run the two profile commands for each split after the corresponding branches have been selected. The commands below use the verified CSVs. The second command also regenerates the primary tables.
 
 ```bash
-python -m ecsd.eval.privileged.recovery --docs "$J"
-python -m ecsd.eval.privileged.recovery --docs "$J" --reserve
+python -m aefd.eval.privileged.recovery --docs "$J"
+python -m aefd.eval.privileged.recovery --docs "$J" --reserve
 ```
 
 The `*_ranks.csv` comparison reuses the very same controls with measurements for hand and absolute geometry at both contact landmarks, averaged within failure. Ties receive half credit. The two metrics share aperture and hand position. The absolute metric adds the physical coordinates of the requested placement objects and requires the match to be simultaneous. Differences in ranks are paired before resampling whole tasks. They describe separation of preselected outcomes.
@@ -710,8 +710,8 @@ This CPU-only check reconstructs the relevant arguments directly against the leg
 CUDA_VISIBLE_DEVICES="" python - <<'PY'
 import contextlib, io
 import torch
-from ecsd.model import online_augmentation
-from ecsd.train import distillation_enabled, parse_args, weight_for_grad_share
+from aefd.model import online_augmentation
+from aefd.train import distillation_enabled, parse_args, weight_for_grad_share
 
 base = ("--init pi05_base_jax2pt --data dummy --norm-stats dummy --out dummy "
         "--steps 30000 --teacher ema --teacher-ema-every 1 --no-freeze-expert "

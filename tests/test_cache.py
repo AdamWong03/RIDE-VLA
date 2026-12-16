@@ -1,7 +1,7 @@
 """Tests for the offline episode cache: the training process must not need a simulator.
 
 Everything here runs on CPU with synthetic arrays and no EGL — which is the point of the
-cache. The generator that fills it is exercised by `ecsd.data.render_cache`, whose output
+cache. The generator that fills it is exercised by `aefd.data.render_cache`, whose output
 is validated here by a round trip through `write_episode`/`read_episode`.
 """
 from __future__ import annotations
@@ -11,7 +11,7 @@ from dataclasses import dataclass
 import numpy as np
 import pytest
 
-from ecsd.data.cache import (
+from aefd.data.cache import (
     EpisodeCache,
     read_episode,
     write_episode,
@@ -108,6 +108,40 @@ def test_cache_keeps_only_the_resident_window(tmp_path):
     for path in cache.paths:
         cache.get(path)
     assert cache.summary()["resident"] == 2
+
+
+@pytest.mark.parametrize("compressed", [False, True])
+def test_cached_jpeg_views_survive_eviction_and_match_full_read(tmp_path, compressed):
+    path = write_episode(tmp_path, make_demo(size=48), 0)
+    if compressed:
+        with np.load(path, allow_pickle=False) as handle:
+            payload = dict(handle)
+        np.savez_compressed(path, **payload)
+    other = write_episode(tmp_path, make_demo(seed=2), 1)
+    cache = EpisodeCache(tmp_path, max_resident=1)
+    actual = cache.get(path)
+    expected = read_episode(path)
+    cache.get(other)
+    assert path not in cache.resident
+    assert actual.nbytes == expected.nbytes
+    for view, ref in zip([actual.images, *(v["images"] for v in actual.variants)],
+                         [expected.images, *(v["images"] for v in expected.variants)], strict=True):
+        for key in CAMS:
+            if not compressed:
+                assert not view[key].blob.flags.writeable
+            np.testing.assert_array_equal(view[key].blob, ref[key].blob)
+            for i in (0, 4, actual.length - 1):
+                np.testing.assert_array_equal(np.asarray(view[key].frame(i)), np.asarray(ref[key].frame(i)))
+
+
+def test_cached_jpeg_rejects_truncated_offsets(tmp_path):
+    path = write_episode(tmp_path, make_demo(), 0)
+    with np.load(path, allow_pickle=False) as handle:
+        payload = dict(handle)
+    payload[f"img_{CAMS[0]}offsets"][-1] -= 1
+    np.savez(path, **payload)
+    with pytest.raises(ValueError, match="invalid JPEG stream"):
+        EpisodeCache(tmp_path).get(path)
 
 
 def test_only_accepted_episodes_are_in_the_cache(tmp_path):

@@ -7,12 +7,12 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from ecsd.data.cache import write_episode
-from ecsd.data.pairs import PairedPerturbationSampler
-from ecsd.data.pairset import PairedDataset
-from ecsd.data.render import DEFAULT_CONFIG, ScenePerturbation, sample_perturbation
-from ecsd.data.render_cache import ALL_SHARES, draw_perturbations, render_episode
-from ecsd.data.space import DatasetSpace
+from aefd.data.cache import write_episode
+from aefd.data.pairs import PairedPerturbationSampler
+from aefd.data.pairset import PairedDataset
+from aefd.data.render import DEFAULT_CONFIG, ScenePerturbation, sample_perturbation
+from aefd.data.render_cache import ALL_SHARES, draw_perturbations, render_episode
+from aefd.data.space import DatasetSpace
 
 STATS = {
     "franka": {

@@ -11,8 +11,8 @@ from __future__ import annotations
 import pytest
 import torch
 
-import ecsd.model as model
-from ecsd.model import augment_perturbed_images, online_augmentation
+import aefd.model as model
+from aefd.model import augment_perturbed_images, online_augmentation
 
 B, CAMERAS, H, W = 4, 2, 3, 5
 

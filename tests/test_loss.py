@@ -6,7 +6,7 @@ import itertools
 import pytest
 import torch
 
-from ecsd.train import demo_row_loss, flow_terms, sd_row_loss, sd_weight, total_row_loss
+from aefd.train import demo_row_loss, flow_terms, sd_row_loss, sd_weight, total_row_loss
 
 B, H, A = 3, 10, 32
 

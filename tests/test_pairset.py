@@ -12,9 +12,9 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from ecsd.data.cache import write_episode
-from ecsd.data.pairset import CAMERAS, FRAME_SIDE, PairedDataset, collate, preprocess_frame
-from ecsd.data.space import DatasetSpace
+from aefd.data.cache import write_episode
+from aefd.data.pairset import CAMERAS, FRAME_SIDE, PairedDataset, collate, preprocess_frame
+from aefd.data.space import DatasetSpace
 
 STATS = {
     "franka": {

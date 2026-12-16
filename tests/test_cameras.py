@@ -4,7 +4,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from ecsd.data.cameras import (
+from aefd.data.cameras import (
     CameraRanges,
     look_at_point,
     orbit,

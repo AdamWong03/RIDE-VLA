@@ -14,7 +14,7 @@ import io
 import os
 import pathlib
 
-from ecsd.eval.libero_plus import read_tasks, suite_object
+from aefd.eval.libero_plus import read_tasks, suite_object
 
 ROOT = pathlib.Path(os.environ.get("LIBERO_PLUS", "LIBERO-plus"))
 
