@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import dataclasses
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 
 import torch
 
@@ -34,7 +34,7 @@ def demo_row_loss(velocity_out: torch.Tensor, target: torch.Tensor) -> torch.Ten
 
 
 def sd_row_loss(velocity_out: torch.Tensor, reference: torch.Tensor) -> torch.Tensor:
-    """Per-row self-distillation loss on LIBERO's seven real action channels; target detached."""
+    """Per-row self-distillation loss on the seven real action channels; target detached."""
     if velocity_out.shape != reference.shape or velocity_out.ndim != 3 or velocity_out.shape[-1] < ACTION_DIM_REAL:
         raise ValueError("SD requires matching [B, H, A] tensors with at least seven channels")
     return (velocity_out[..., :ACTION_DIM_REAL] - reference.detach()[..., :ACTION_DIM_REAL]).pow(2).mean(dim=(1, 2))
@@ -69,7 +69,8 @@ def reference_observation(inputs: Inputs, batch: Mapping, student_obs, device, *
 
 def direct_step(net, reference_net, model, inputs: Inputs, batch: Mapping, device, *,
                 arm: str, weight: float, online_aug_prob: float,
-                flow: tuple[torch.Tensor, torch.Tensor] | None = None, mark=None):
+                flow: tuple[torch.Tensor, torch.Tensor] | None = None, mark=None,
+                augment_slots: Sequence[bool] | torch.Tensor | None = None):
     """One microbatch forward: student FM plus (when active) the EMA reference forward."""
     actions = inputs.actions(batch, device)
     rows = actions.shape[0]
@@ -77,7 +78,7 @@ def direct_step(net, reference_net, model, inputs: Inputs, batch: Mapping, devic
         model.sample_noise(actions.shape, device), model.sample_time(rows, device))
     x_t, u_t = flow_terms(actions, noise, time)
     clean = torch.zeros(rows, dtype=torch.bool, device=device)
-    augment = online_augmentation(clean, batch["prompt"], online_aug_prob, device)
+    augment = online_augmentation(clean, batch["prompt"], online_aug_prob, device, slot_mask=augment_slots)
     student_obs = student_observation(inputs, batch, device, augment)
     if mark is not None:
         mark("student_input")

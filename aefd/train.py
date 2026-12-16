@@ -51,6 +51,17 @@ from aefd.objective import (  # noqa: F401  (re-exported for tests and tools)
     total_row_loss,
 )
 from aefd.optim import MasterWeightAdamW, clip_grad_norm_fp32
+from aefd.real_robot_contract import (
+    REAL_ACTION_DIM,
+    REAL_ROBOT_AUGMENT_SLOTS,
+    REAL_STATE_DIM,
+    RealRobotPairedDataset,
+    load_real_robot_norm_stats,
+    validate_formal_real_robot_dataset,
+    STATE_LAYOUT,
+    ACTION_LAYOUT,
+)
+from aefd.real_robot_inputs import RealRobotInputs
 
 LOG = logging.getLogger("aefd.train")
 
@@ -78,10 +89,15 @@ def parse_args(argv: Sequence[str] | None = None):
                                 allow_abbrev=False)
     p.add_argument("--arm", choices=ARMS, default=MAIN_ARM,
                    help="aefd (default), augfm without distillation, or same_view with a matched teacher input")
+    p.add_argument("--dataset-kind", choices=("libero", "real_robot"), default="libero",
+                   help="libero: original pairs_v2 cache + DatasetSpace; real_robot: formal real-robot converter output with the 7-D state/action contract")
     p.add_argument("--init", required=True, type=Path, help="released pi05_base_jax2pt checkpoint directory")
-    p.add_argument("--norm-stats", required=True, type=Path, help="LIBERO norm_stats.json")
-    p.add_argument("--data", required=True, type=Path, help="corrected pairs_v2 cache")
-    p.add_argument("--paraphrase-file", required=True, type=Path, help="verified paraphrase bank")
+    p.add_argument("--norm-stats", type=Path, default=None,
+                   help="norm_stats.json (required for libero; for real_robot defaults to <data>/norm_stats.json)")
+    p.add_argument("--data", required=True, type=Path,
+                   help="libero pairs_v2 cache directory, or real_robot formal converter output directory")
+    p.add_argument("--paraphrase-file", type=Path, default=None,
+                   help="verified LIBERO paraphrase bank (required for libero; unused for real_robot)")
     p.add_argument("--out", required=True, type=Path)
     p.add_argument("--steps", type=int, default=30_000)
     p.add_argument("--batch", type=int, default=64, help="global microbatch (8 rows/rank at world 8)")
@@ -113,6 +129,19 @@ def parse_args(argv: Sequence[str] | None = None):
 
     if Path(args.init).resolve().name != "pi05_base_jax2pt":
         p.error(f"direct-from-Base must start from pi05_base_jax2pt, got {args.init}")
+    if args.dataset_kind == "libero":
+        if args.norm_stats is None:
+            p.error("--norm-stats is required for --dataset-kind libero")
+        if args.paraphrase_file is None:
+            p.error("--paraphrase-file is required for --dataset-kind libero")
+    else:
+        # Real-robot data has its own 7-D quantile statistics shipped with the converter output;
+        # the LIBERO paraphrase bank is never used (student and teacher keep one shared prompt).
+        if args.norm_stats is None:
+            args.norm_stats = args.data / "norm_stats.json"
+        if args.paraphrase_file is not None:
+            p.error("--paraphrase-file is not used for --dataset-kind real_robot; remove it")
+        args.paraphrase_prob = 0.0
     if not 0 <= args.seed < 2**32:
         p.error("--seed must be a nonnegative 32-bit integer")
     if args.steps <= 0:
@@ -352,15 +381,39 @@ def main(argv: Sequence[str] | None = None) -> int:
     np.random.seed((args.seed + rank) % 2**32)
     random.seed(args.seed + rank)
 
+    real_robot = args.dataset_kind == "real_robot"
     config = model_config(action_horizon=args.action_horizon)
     if config.discrete_state_input:
         raise SystemExit("direct-from-Base pins pi05_libero: discrete state input must be off")
-    norm_stats = load_norm_stats(args.norm_stats)
-    inputs = Inputs(norm_stats=norm_stats, action_dim=config.action_dim,
-                    max_token_len=args.train_max_token_len, discrete_state=False, reject_truncation=True)
-    space = DatasetSpace.from_norm_stats(norm_stats)
+    if real_robot:
+        # Formal contract is checked before loading the 3.6B model: refuses test_only, mock,
+        # dry-run, rejected/unqualified episodes and malformed camera/view/norm contracts.
+        dataset_contract = validate_formal_real_robot_dataset(args.data)
+        if int(dataset_contract["action_horizon"]) != int(args.action_horizon):
+            raise SystemExit(
+                f"--action-horizon {args.action_horizon} does not match converter dataset horizon "
+                f"{dataset_contract['action_horizon']}; re-convert with the matching horizon"
+            )
+        dataset_norm_stats = (Path(args.data) / "norm_stats.json").resolve()
+        if Path(args.norm_stats).resolve() != dataset_norm_stats:
+            raise SystemExit(
+                f"real-robot training must use the converter's norm_stats.json at {dataset_norm_stats}, got {args.norm_stats}"
+            )
+        norm_stats = load_real_robot_norm_stats(dataset_norm_stats, expected_test_only=False)
+        inputs = RealRobotInputs(norm_stats=norm_stats, action_dim=config.action_dim,
+                                 max_token_len=args.train_max_token_len, discrete_state=False, reject_truncation=True)
+        space = None
+        paraphrases = None
+        augment_slots = REAL_ROBOT_AUGMENT_SLOTS
+    else:
+        dataset_contract = None
+        norm_stats = load_norm_stats(args.norm_stats)
+        inputs = Inputs(norm_stats=norm_stats, action_dim=config.action_dim,
+                        max_token_len=args.train_max_token_len, discrete_state=False, reject_truncation=True)
+        space = DatasetSpace.from_norm_stats(norm_stats)
+        paraphrases = load_paraphrases(args.paraphrase_file)
+        augment_slots = None
     init_identity = checkpoint_identity(args.init)
-    paraphrases = load_paraphrases(args.paraphrase_file)
 
     out = Path(args.out)
     if is_main:
@@ -370,10 +423,15 @@ def main(argv: Sequence[str] | None = None) -> int:
                 json.dump(vars(args), stream, indent=1, default=str)
         except FileExistsError as exc:
             raise SystemExit(f"existing run at {out}; choose a fresh --out or --tag") from exc
-    dataset = PairedDataset(
-        args.data, space=space, horizon=args.action_horizon, seed=args.seed * 1000 + rank,
-        max_resident=128, max_bytes=1 * 2**30, paraphrases=paraphrases,
-        paraphrase_prob=args.paraphrase_prob, include_clean=args.arm == MAIN_ARM)
+    if real_robot:
+        dataset = RealRobotPairedDataset(
+            args.data, horizon=args.action_horizon, seed=args.seed * 1000 + rank,
+            split="train", include_clean=args.arm == MAIN_ARM, contract=dataset_contract)
+    else:
+        dataset = PairedDataset(
+            args.data, space=space, horizon=args.action_horizon, seed=args.seed * 1000 + rank,
+            max_resident=128, max_bytes=1 * 2**30, paraphrases=paraphrases,
+            paraphrase_prob=args.paraphrase_prob, include_clean=args.arm == MAIN_ARM)
     if args.batch % world:
         raise SystemExit(f"--batch {args.batch} is not divisible by world size {world}")
     micro_batch = args.batch // world
@@ -381,10 +439,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     diagnostic_batches = None
     diagnostic_steps: set[int] = set()
     if args.diagnostics and args.arm != "augfm":
-        diagnostic_dataset = PairedDataset(
-            args.data, space=space, horizon=args.action_horizon,
-            seed=args.seed * 104729 + 7919 + rank, max_resident=32, max_bytes=1 * 2**30,
-            paraphrases=paraphrases, paraphrase_prob=args.paraphrase_prob, include_clean=args.arm == MAIN_ARM)
+        if real_robot:
+            diagnostic_dataset = RealRobotPairedDataset(
+                args.data, horizon=args.action_horizon, seed=args.seed * 104729 + 7919 + rank,
+                split="train", include_clean=args.arm == MAIN_ARM, contract=dataset_contract)
+        else:
+            diagnostic_dataset = PairedDataset(
+                args.data, space=space, horizon=args.action_horizon,
+                seed=args.seed * 104729 + 7919 + rank, max_resident=32, max_bytes=1 * 2**30,
+                paraphrases=paraphrases, paraphrase_prob=args.paraphrase_prob, include_clean=args.arm == MAIN_ARM)
         diagnostic_batches = paired_loader(diagnostic_dataset, micro_batch, workers=0,
                                            seed=args.seed * 104729 + rank + 1)
         diagnostic_steps = {update for update in (args.sd_start + 1, args.sd_start + args.sd_ramp)
@@ -433,7 +496,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         "init": init_identity,
         "norm_stats": str(Path(args.norm_stats).resolve()),
         "data": str(Path(args.data).resolve()),
-        "paraphrase_file": str(Path(args.paraphrase_file).resolve()),
+        "paraphrase_file": None if args.paraphrase_file is None else str(Path(args.paraphrase_file).resolve()),
+        "dataset_kind": args.dataset_kind,
         "seed": args.seed,
         "train_max_token_len": args.train_max_token_len,
         "ema_decay": EMA_DECAY,
@@ -449,8 +513,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         "optimizer_precision": "fp32_master",
         "input_contract": {
             "discrete_state": False,
-            "state": "raw_simulator",
+            "state": "real_robot_joint_gripper_raw" if real_robot else "raw_simulator",
             "state_normalization": "inputs_quantile_once",
+            "state_dim": REAL_STATE_DIM if real_robot else None,
             "action_horizon": config.action_horizon,
             "action_dim": config.action_dim,
             "real_action_dim": ACTION_DIM_REAL,
@@ -458,6 +523,41 @@ def main(argv: Sequence[str] | None = None) -> int:
         },
         "args": vars(args),
     }
+    if real_robot:
+        assert dataset_contract is not None
+        meta["real_robot_contract"] = {
+            "schema_version": "aefd-real-robot-training/1",
+            "real_state_dim": REAL_STATE_DIM,
+            "real_action_dim": REAL_ACTION_DIM,
+            "model_action_dim": config.action_dim,
+            "state_layout": list(STATE_LAYOUT),
+            "action_layout": list(ACTION_LAYOUT),
+            "normalization": "quantile_q01_q99_no_clip",
+            "padding": "zero_after_normalize_to_32",
+            "fm_channels": config.action_dim,
+            "sd_channels": ACTION_DIM_REAL,
+            "student_cameras": ["external_b", "wrist"],
+            "teacher_cameras": ["external_a", "wrist"],
+            "shared_wrist_augmented": False,
+            "augment_slots": [bool(v) for v in REAL_ROBOT_AUGMENT_SLOTS],
+            "same_view_teacher": "reuse_student_observation_verbatim",
+            "image_rotation_deg": 0,
+            "image_preprocess": "RGB, aspect-preserving bilinear resize + centered black pad to 224, no rotation",
+            "paraphrase_bank": None,
+            "formal_dataset_only": True,
+            "dataset": {
+                "mode": dataset_contract["mode"],
+                "formal": dataset_contract["formal"],
+                "test_only": dataset_contract["test_only"],
+                "action_horizon": dataset_contract["action_horizon"],
+                "samples_train": dataset_contract["samples_train"],
+                "samples_val": dataset_contract["samples_val"],
+                "episodes_accepted": dataset_contract["episodes_accepted"],
+                "norm_stats_digest": dataset_contract["norm_stats_digest"],
+                "task_id": dataset_contract["task_id"],
+                "instruction": dataset_contract["instruction"],
+            },
+        }
 
     metrics_file = (out / "metrics.jsonl").open("a", buffering=1) if is_main else None
     started = time.time()
@@ -502,7 +602,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                 with no_sync(None if micro == args.accum - 1 else ddp_net):
                     terms = direct_step(
                         net, reference_net, student, inputs, batch, device, arm=args.arm,
-                        weight=weight if active else 0.0, online_aug_prob=args.online_aug_prob, mark=mark)
+                        weight=weight if active else 0.0, online_aug_prob=args.online_aug_prob, mark=mark,
+                        augment_slots=augment_slots)
                     micro_loss = terms.demo_row.mean() / args.accum
                     if terms.reference_forward:
                         micro_loss = micro_loss + weight * terms.sd_row.mean() / args.accum
@@ -527,7 +628,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                     student=student, student_net=student_net, reference_net=reference_net,
                     model=student, inputs=inputs, batches=diagnostic_batches, device=device,
                     world=world, accum=args.accum, arm=args.arm, weight=weight,
-                    online_aug_prob=args.online_aug_prob)
+                    online_aug_prob=args.online_aug_prob, augment_slots=augment_slots)
                 if mark is not None:
                     mark("diagnostic")
             window_fm += fm_sum

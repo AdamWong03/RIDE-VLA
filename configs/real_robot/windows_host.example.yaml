@@ -6,6 +6,8 @@
 #   python -m real_robot windows-app --config configs/real_robot/windows_host.example.yaml \
 #       --jetson-host 192.168.124.36 --jetson-port 8766
 # The Windows host does NOT create a RobotInterface and has NO robot motion endpoints.
+# Recording default is JPEG quality 95 (save_format: jpg, jpeg_quality: 95);
+# set save_format: png (and recorder.default_save_format: png) for lossless PNG option.
 schema_version: "nosd-real-robot-config/1"
 
 robot:
@@ -52,7 +54,7 @@ cameras:
     fps: 15.0
     pixel_format: MJPG
     fourcc: MJPG
-    save_format: png
+    save_format: jpg
     jpeg_quality: 95
     queue_size: 128
     color_order: BGR
@@ -72,7 +74,7 @@ cameras:
     fps: 15.0
     pixel_format: MJPG
     fourcc: MJPG
-    save_format: png
+    save_format: jpg
     jpeg_quality: 95
     queue_size: 128
     color_order: BGR
@@ -98,7 +100,7 @@ recorder:
   episodes_dir: runs/real_robot/windows/episodes
   queue_size: 128
   flush_interval_s: 0.5
-  default_save_format: png
+  default_save_format: jpg
   operator: ""
   notes: ""
 

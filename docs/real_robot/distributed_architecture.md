@@ -25,8 +25,10 @@
 | `configs/real_robot/jetson_wrist.yaml` | Jetson 服务配置（仅 `wrist` 相机，真实 config 禁止写入/未验证 safety） |
 | `configs/real_robot/windows_host.example.yaml` | Windows 示例配置（相机身份字段为 null 占位；本地分配写入 `runs/.../camera_assignments.local.json`，gitignore 忽略 `*.local.json`） |
 | `configs/real_robot/converter_pick_place.yaml` | `pick_place_red_block` 正式转换配置 |
-| `scripts/real_robot/jetson_start.sh` | Jetson 一键启动 `jetson-service` |
-| `scripts/real_robot/windows_start.bat` | Windows 一键启动 `windows-app`（默认 Jetson `192.168.124.36:8766`、本地 UI `127.0.0.1:8765`；可通过环境变量覆盖） |
+| `scripts/real_robot/jetson_start.sh` / `jetson_stop.sh` | Jetson 一键前台启动（写 PID 文件）/ 优雅停止 `jetson-service`（仅 TERM，不 SIGKILL） |
+| `scripts/real_robot/start_all.bat` / `stop_all.bat` / `status_all.bat` | Windows 一键启动/关闭/状态：自动经本机已授权 OpenSSH 启动或停止 Jetson 服务，并后台启动本地 `windows-app`、打开浏览器；不保存任何 SSH 密码 |
+| `scripts/real_robot/system_ctl.py` | 上述一键脚本的控制逻辑（`start`/`stop`/`status`；可用环境变量覆盖 SSH 目标、Jetson 仓库路径、端口） |
+| `scripts/real_robot/windows_start.bat` | Windows 前台直接启动 `windows-app`（默认 Jetson `192.168.124.36:8766`、本地 UI `127.0.0.1:8765`；可通过环境变量覆盖） |
 
 ## 3. 时间同步（应用层四时间戳）
 
@@ -89,9 +91,16 @@ python -m venv .venv
 
 # 1) 枚举实际连接的相机（只读诊断，不会开运动；把输出保存发给工程人员）
 .venv\Scripts\python -m real_robot camera-probe > camera_probe.json
-# 2) 启动统一程序（默认连 192.168.124.36:8766；本地浏览器打开 http://127.0.0.1:8765/）
-scripts\real_robot\windows_start.bat
+# 2) 一键启动 Jetson 服务（经本机已授权 SSH）+ 本地 Windows 统一程序并打开浏览器
+scripts\real_robot\start_all.bat
+# 一键关闭本地 Windows 程序并优雅停止 Jetson 服务
+scripts\real_robot\stop_all.bat
+# 查看本地 UI 健康与 Jetson 端口状态
+scripts\real_robot\status_all.bat
+# 也可前台直接启动本地程序：scripts\real_robot\windows_start.bat
 ```
+
+说明：采集默认使用 **JPEG quality 95**（`save_format: jpg`, `jpeg_quality: 95`；`recorder.default_save_format: jpg`），配置中改回 `save_format: png` / `default_save_format: png` 即可使用无损 PNG 选项。`start_all.bat` 的 SSH 目标/仓库路径可用环境变量 `NOSD_JETSON_SSH`（默认 `jetson@192.168.124.36`）、`NOSD_JETSON_REPO`（默认 `/home/jetson/RIDE-VLA`）覆盖。
 
 ```bash
 # Jetson 仓库根目录：

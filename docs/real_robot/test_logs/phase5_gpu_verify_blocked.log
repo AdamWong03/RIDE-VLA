@@ -1,0 +1,1 @@
+{"status": "blocked", "reason": "CUDA GPU unavailable; real pi0.5 GPU verification requires a real GPU and pi05_base_jax2pt weights. Refusing CPU/substitute-network fallback."}

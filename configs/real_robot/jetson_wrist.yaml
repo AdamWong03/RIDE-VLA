@@ -1,6 +1,8 @@
 # Jetson distributed service configuration (three-camera architecture: wrist only).
 # The wrist camera is the existing Jetson UVC camera; external_a/external_b live on Windows.
 # Robot hardware writes remain disabled; safety profile remains unverified until on-site sign-off.
+# Recording default is JPEG quality 95 (save_format: jpg, jpeg_quality: 95);
+# set save_format: png (and recorder.default_save_format: png) for lossless PNG option.
 schema_version: nosd-real-robot-config/1
 robot:
   backend: pymycobot
@@ -38,7 +40,7 @@ cameras:
   fps: 15.0
   pixel_format: YUYV
   fourcc: YUYV
-  save_format: png
+  save_format: jpg
   jpeg_quality: 95
   queue_size: 64
   color_order: BGR
@@ -96,7 +98,7 @@ recorder:
   episodes_dir: runs/real_robot/jetson/episodes
   queue_size: 64
   flush_interval_s: 0.5
-  default_save_format: png
+  default_save_format: jpg
   operator: ''
   notes: ''
 validator:

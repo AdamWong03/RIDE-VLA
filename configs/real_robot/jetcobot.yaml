@@ -43,7 +43,7 @@ cameras:
     fps: 15.0
     pixel_format: YUYV
     fourcc: YUYV
-    save_format: png
+    save_format: jpg
     jpeg_quality: 95
     queue_size: 64
     color_order: BGR
@@ -93,7 +93,7 @@ recorder:
   episodes_dir: data/real_robot/episodes
   queue_size: 64
   flush_interval_s: 0.5
-  default_save_format: png
+  default_save_format: jpg
   operator: ""
   notes: ""
 

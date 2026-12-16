@@ -50,7 +50,8 @@ def preserved_rng():
 
 
 def prepare_effective_batch(batches, *, accum: int, model, inputs, device, arm: str,
-                            online_aug_prob: float) -> list[PreparedBatch]:
+                            online_aug_prob: float,
+                            augment_slots=None) -> list[PreparedBatch]:
     prepared = []
     for _ in range(accum):
         batch = next(batches)
@@ -60,7 +61,7 @@ def prepare_effective_batch(batches, *, accum: int, model, inputs, device, arm: 
         time = model.sample_time(rows, device)
         x_t, u_t = flow_terms(actions, noise, time)
         clean = torch.zeros(rows, dtype=torch.bool, device=device)
-        augment = online_augmentation(clean, batch["prompt"], online_aug_prob, device)
+        augment = online_augmentation(clean, batch["prompt"], online_aug_prob, device, slot_mask=augment_slots)
         student_obs = student_observation(inputs, batch, device, augment)
         reference_obs = reference_observation(inputs, batch, student_obs, device, arm=arm)
         prepared.append(PreparedBatch(x_t=x_t, u_t=u_t, time=time,
@@ -180,12 +181,14 @@ def gradient_geometry(student, student_net, reference_net, prepared: list[Prepar
 
 
 def run_diagnostics(*, student, student_net, reference_net, model, inputs, batches, device, world,
-                    accum: int, arm: str, weight: float, online_aug_prob: float) -> dict:
+                    accum: int, arm: str, weight: float, online_aug_prob: float,
+                    augment_slots=None) -> dict:
     """Measure teacher view errors and SD/FM gradient geometry without touching the training RNG."""
     with preserved_rng():
         try:
             prepared = prepare_effective_batch(batches, accum=accum, model=model, inputs=inputs,
-                                               device=device, arm=arm, online_aug_prob=online_aug_prob)
+                                               device=device, arm=arm, online_aug_prob=online_aug_prob,
+                                               augment_slots=augment_slots)
             teacher = teacher_view_errors(student_net, reference_net, prepared, arm=arm, device=device,
                                           world=world)
             geometry = gradient_geometry(student, student_net, reference_net, prepared,

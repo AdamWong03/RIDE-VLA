@@ -231,7 +231,8 @@ def _uniform(shape: tuple[int, ...], bounds: tuple[float, float], *, device: tor
 
 def augment_perturbed_images(pixels: torch.Tensor, *, apply_mask: torch.Tensor,
                              color_protected: torch.Tensor,
-                             generator: torch.Generator | None = None) -> torch.Tensor:
+                             generator: torch.Generator | None = None,
+                             slot_mask: torch.Tensor | None = None) -> torch.Tensor:
     """Photometric/sensor augmentation of ``(B, 2, 3, H, W)`` pixels in ``[-1, 1]``.
 
     Every row gets its own parameters, but only rows whose ``apply_mask`` is True are
@@ -263,7 +264,17 @@ def augment_perturbed_images(pixels: torch.Tensor, *, apply_mask: torch.Tensor,
     noise = torch.randn(x.shape, device=device, dtype=x.dtype, generator=generator) * sigma
     camera = (torch.arange(x.shape[1], device=device) == NOISE_CAMERA).to(x.dtype).view(1, -1, 1, 1, 1)
     x = (x + noise * camera).clamp(-1.0, 1.0)
-    return torch.where(apply_mask.view(shape), x, pixels)
+    apply = apply_mask.view(shape)
+    if slot_mask is not None:
+        # Optional per-camera-slot gate.  Real-robot training uses this to leave the shared wrist
+        # slot (CAMERA_SLOTS[1]) bit-for-bit unchanged while augmenting only the external scene.
+        if not isinstance(slot_mask, torch.Tensor):
+            slot_mask = torch.as_tensor(slot_mask, device=device, dtype=torch.bool)
+        slot_mask = slot_mask.to(device=device, dtype=torch.bool)
+        if slot_mask.ndim != 1 or slot_mask.shape[0] != pixels.shape[1]:
+            raise ValueError(f"slot_mask must have shape ({pixels.shape[1]},), got {tuple(slot_mask.shape)}")
+        apply = apply & slot_mask.view(1, -1, 1, 1, 1)
+    return torch.where(apply, x, pixels)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -273,6 +284,7 @@ class Augmentation:
     rows: torch.Tensor
     color_protected: torch.Tensor
     replay_seed: int | None = None
+    slot_mask: torch.Tensor | None = None
 
     def __call__(self, pixels: torch.Tensor) -> torch.Tensor:
         generator = None
@@ -281,17 +293,29 @@ class Augmentation:
             # advance its state between the two gradient measurements.
             generator = torch.Generator(device=pixels.device).manual_seed(self.replay_seed)
         return augment_perturbed_images(pixels, apply_mask=self.rows, color_protected=self.color_protected,
-                                        generator=generator)
+                                        generator=generator, slot_mask=self.slot_mask)
 
 
 def online_augmentation(clean: torch.Tensor, prompts: Sequence[str], prob: float,
-                        device, *, replay: bool = False) -> Augmentation | None:
-    """The batch's online row draw, or ``None`` when it is off; True in ``clean`` suppresses rows."""
+                        device, *, replay: bool = False,
+                        slot_mask: torch.Tensor | None = None) -> Augmentation | None:
+    """The batch's online row draw, or ``None`` when it is off; True in ``clean`` suppresses rows.
+
+    ``slot_mask`` optionally restricts which camera slots may be transformed.  ``None`` keeps the
+    original simulation behaviour (both slots eligible); real-robot training passes ``(True, False)``
+    so the shared wrist slot is never augmented.
+    """
     if prob <= 0.0:
         return None
+    if slot_mask is not None:
+        slot_mask = slot_mask.to(device=device, dtype=torch.bool) if isinstance(slot_mask, torch.Tensor) else torch.as_tensor(
+            list(slot_mask), device=device, dtype=torch.bool)
+        if slot_mask.ndim != 1:
+            raise ValueError(f"slot_mask must be one-dimensional, got shape {tuple(slot_mask.shape)}")
     return Augmentation(rows=(~clean) & (torch.rand(clean.shape, device=device) < prob),
                         color_protected=color_protected(prompts, device),
-                        replay_seed=int(torch.randint(2**63 - 1, (), device="cpu")) if replay else None)
+                        replay_seed=int(torch.randint(2**63 - 1, (), device="cpu")) if replay else None,
+                        slot_mask=slot_mask)
 
 
 @dataclasses.dataclass(frozen=True)

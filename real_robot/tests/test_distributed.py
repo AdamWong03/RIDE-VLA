@@ -359,7 +359,7 @@ def test_merge_missing_calibration_and_missing_frame_file_never_valid(tmp_path):
         w2, j2 = tmp_path / "w_missing_frame", tmp_path / "j_missing_frame"
         shutil.copytree(win_raw, w2, ignore=shutil.ignore_patterns("jetson_raw", "episode_*"))
         shutil.copytree(j_raw, j2)
-        frames = sorted((w2 / "camera_external_a" / "frames").glob("*.png"))
+        frames = sorted(p for p in (w2 / "camera_external_a" / "frames").iterdir() if p.is_file())
         assert frames
         frames[len(frames) // 2].unlink()
         rep_frame = merge_distributed_episode(w2, j2, tmp_path / "m_missing_frame", calibration=s.get("timesync_calibration"), run_validator=True)

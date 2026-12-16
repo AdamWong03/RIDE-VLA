@@ -82,7 +82,7 @@ class CameraConfig:
     fps: float = 10.0
     pixel_format: str = "YUYV"
     fourcc: str = "YUYV"
-    save_format: str = "png"  # "png" (lossless) or "jpg"
+    save_format: str = "jpg"  # default "jpg" (JPEG q95); set "png" to keep lossless PNG option
     jpeg_quality: int = 95
     queue_size: int = 64
     color_order: str = "BGR"
@@ -234,7 +234,7 @@ class RecorderConfig:
     episodes_dir: str = "data/real_robot/episodes"
     queue_size: int = 64
     flush_interval_s: float = 0.5
-    default_save_format: str = "png"
+    default_save_format: str = "jpg"  # default JPEG q95; "png" remains supported
     operator: str = ""
     notes: str = ""
 
