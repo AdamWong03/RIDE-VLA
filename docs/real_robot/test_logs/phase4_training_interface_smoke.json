@@ -1,0 +1,167 @@
+{
+  "schema_version": "nosd-real-robot-training-smoke/1",
+  "status": "passed",
+  "test_only": true,
+  "formal_training_performed": false,
+  "note": "Interface smoke only: test_only converter data, tiny torch stand-in network, CPU; no pretrained pi0.5 weights/GPU training or formal results.",
+  "openpi_runtime": "stub",
+  "dataset": "/sessions/nifty-cool-wrightf192c7/mnt/outputs/test_logs/phase4_training_smoke_test_only/dataset_test_only",
+  "training_code": {
+    "ecsd_objective": "ecsd.objective.direct_step / flow_terms / demo_row_loss / sd_row_loss",
+    "ecsd_model": "ecsd.model.Inputs / student_observation / reference_observation / CAMERA_SLOTS",
+    "ecsd_ema_checkpoint": "ecsd.ema.ModelEMA / ecsd.checkpoint.save_student, save_ema",
+    "tiny_velocity_network": "drop-in nn.Module for tensor-shape and autograd checks; not a policy model"
+  },
+  "dataset_contract": {
+    "mode": "test_only",
+    "test_only_marker": "TEST_ONLY_DO_NOT_TRAIN",
+    "task_id": "pick_place_red_block",
+    "instruction": "Pick up the red block and place it in the tray.",
+    "samples_train": 12,
+    "samples_val": 6,
+    "real_state_dim": 7,
+    "real_action_dim": 7,
+    "openpi_action_dim": 32,
+    "batch_B": 2,
+    "action_horizon": 3,
+    "action_padding_channels": [
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ],
+    "padded_tail_sample": {
+      "sample_id": "ep_train_01:000004",
+      "valid_mask": [
+        true,
+        true,
+        false
+      ],
+      "pad_length": 1,
+      "indices": [
+        4,
+        5,
+        5
+      ]
+    }
+  },
+  "checks": {
+    "camera_slots": [
+      "base_0_rgb",
+      "left_wrist_0_rgb"
+    ],
+    "pad_slot": "right_wrist_0_rgb",
+    "image_masks": {
+      "base_0_rgb": [
+        true,
+        true
+      ],
+      "left_wrist_0_rgb": [
+        true,
+        true
+      ],
+      "right_wrist_0_rgb": [
+        false,
+        false
+      ]
+    },
+    "pad_slot_zero": true,
+    "student_scene_view": "converter.views.student[0] (external_b perturbed)",
+    "teacher_scene_view": "converter.views.teacher_nominal[0] (external_a nominal)",
+    "shared_wrist_slot": "left_wrist_0_rgb",
+    "shared_wrist_pixels_identical_before_augmentation": true,
+    "state_normalization_matches_converter_openpi_state_norm32": true,
+    "state_padding_7_to_32": true,
+    "actions_normalization_padding_matches_converter_openpi_actions_norm32": true,
+    "language_condition_shared": true,
+    "language_tokens_identical_teacher_student": true,
+    "same_view_reference_is_student_observation": true,
+    "ecsd_reference_replaces_scene_only": true,
+    "online_augmentation_prob_1_shared_wrist_exact": false,
+    "no_libero_180deg_rotation_applied": true,
+    "image_preprocess": "RGB BGR->RGB, aspect-preserving resize + centered black pad to 224, no rotation"
+  },
+  "arms": {
+    "augfm": {
+      "fm_loss": 0.7855574488639832,
+      "sd_loss": 0.0,
+      "reference_forward": false,
+      "grad_norm": 1.1719575598835945,
+      "ema_updates": 1,
+      "student_param_changed": true
+    },
+    "ecsd": {
+      "fm_loss": 0.7855574488639832,
+      "sd_loss": 8.028482739730336e-11,
+      "reference_forward": true,
+      "grad_norm": 1.1719564450904727,
+      "ema_updates": 1,
+      "student_param_changed": true
+    },
+    "same_view": {
+      "fm_loss": 0.7855574488639832,
+      "sd_loss": 0.0,
+      "reference_forward": true,
+      "grad_norm": 1.1719575598835945,
+      "ema_updates": 1,
+      "student_param_changed": true
+    }
+  },
+  "checkpoint": {
+    "student_dir": "/sessions/nifty-cool-wrightf192c7/mnt/outputs/test_logs/phase4_training_interface_smoke_checkpoints/final",
+    "ema_dir": "/sessions/nifty-cool-wrightf192c7/mnt/outputs/test_logs/phase4_training_interface_smoke_checkpoints/final_ema",
+    "student_weights_sha256": "ac49582beeb0155d894ba6e50688260f38ef54fdbc23ea318cf32668d7bce469",
+    "ema_weights_sha256": "b800f8000f5843e23b6d68789557a7b165d25a397a81278c1585ae8b60bc5caf",
+    "reload_ok": true,
+    "norm_stats_asset_present": true
+  },
+  "inference_smoke": {
+    "method": "4-step Euler flow loop on tiny stand-in network (32-ch), decode first 7 real channels",
+    "output_shape": [
+      2,
+      3,
+      32
+    ],
+    "finite": true,
+    "decoded_real_shape": [
+      2,
+      3,
+      7
+    ],
+    "decoded_real_finite": true
+  },
+  "integration_findings": [
+    "ecsd.data.space.DatasetSpace is LIBERO-specific (validates 8-D state against STATE_LAYOUT); real-robot 7-D norm_stats work with ecsd.model.Inputs and OpenPI NormStats deserialization, but the LIBERO PairedDataset/DatasetSpace loaders must not be used for real-robot data.",
+    "ecsd.objective/reference_observation replaces both camera slots from batch['images_clean']; real-robot adapter must set images_clean[1] to the same wrist pixels as the student wrist (as this smoke does) to keep the shared wrist identical. With online_aug_prob>0 existing ecsd student augmentation also colour-augments the wrist slot while the reference uses raw images_clean, so the wrist pixels are not identical unless online_aug_prob=0 or training-side reference reuses the augmented student wrist.",
+    "Existing ecsd demo_row_loss/sd_row_loss do not take action_valid_mask; converter padded tail chunks are repeated last labels and must be masked or avoided in real-robot training (smoke verified mask metadata/padding coherence; it does not change ecsd loss code).",
+    "PairedDataset.preprocess_frame applies LIBERO rot180; the real-robot adapter in this smoke intentionally uses RGB resize-pad without rotation."
+  ]
+}

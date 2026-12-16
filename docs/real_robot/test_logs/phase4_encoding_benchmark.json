@@ -1,0 +1,142 @@
+{
+  "frames_sampled": 30,
+  "width": 640,
+  "height": 480,
+  "configs": [
+    {
+      "codec": "PNG_compression_0",
+      "ext": ".png",
+      "params": [
+        16,
+        0
+      ],
+      "median_encode_ms": 14.842178,
+      "p95_encode_ms": 15.639502,
+      "max_encode_ms": 15.760724,
+      "mean_bytes": 923627,
+      "mean_KB": 901.9794921875,
+      "total_10min_15fps_MB": 8312.643,
+      "total_10min_15fps_GB": 8.312643
+    },
+    {
+      "codec": "PNG_compression_1",
+      "ext": ".png",
+      "params": [
+        16,
+        1
+      ],
+      "median_encode_ms": 31.559785,
+      "p95_encode_ms": 31.838489,
+      "max_encode_ms": 32.021859,
+      "mean_bytes": 475068.73333333334,
+      "mean_KB": 463.93430989583334,
+      "total_10min_15fps_MB": 4275.6186,
+      "total_10min_15fps_GB": 4.2756186
+    },
+    {
+      "codec": "PNG_compression_3",
+      "ext": ".png",
+      "params": [
+        16,
+        3
+      ],
+      "median_encode_ms": 53.880735,
+      "p95_encode_ms": 54.185004,
+      "max_encode_ms": 54.191533,
+      "mean_bytes": 460765.3333333333,
+      "mean_KB": 449.9661458333333,
+      "total_10min_15fps_MB": 4146.888,
+      "total_10min_15fps_GB": 4.146888
+    },
+    {
+      "codec": "PNG_compression_6",
+      "ext": ".png",
+      "params": [
+        16,
+        6
+      ],
+      "median_encode_ms": 169.090661,
+      "p95_encode_ms": 170.735661,
+      "max_encode_ms": 170.76719,
+      "mean_bytes": 442468.4,
+      "mean_KB": 432.098046875,
+      "total_10min_15fps_MB": 3982.2156,
+      "total_10min_15fps_GB": 3.9822156
+    },
+    {
+      "codec": "PNG_compression_9",
+      "ext": ".png",
+      "params": [
+        16,
+        9
+      ],
+      "median_encode_ms": 286.504721,
+      "p95_encode_ms": 295.920209,
+      "max_encode_ms": 299.106737,
+      "mean_bytes": 440632.76666666666,
+      "mean_KB": 430.30543619791666,
+      "total_10min_15fps_MB": 3965.6949,
+      "total_10min_15fps_GB": 3.9656949
+    },
+    {
+      "codec": "JPEG_quality_98",
+      "ext": ".jpg",
+      "params": [
+        1,
+        98
+      ],
+      "median_encode_ms": 2.802582,
+      "p95_encode_ms": 2.837687,
+      "max_encode_ms": 34.961223,
+      "mean_bytes": 133252.66666666666,
+      "mean_KB": 130.12955729166666,
+      "total_10min_15fps_MB": 1199.274,
+      "total_10min_15fps_GB": 1.199274
+    },
+    {
+      "codec": "JPEG_quality_95",
+      "ext": ".jpg",
+      "params": [
+        1,
+        95
+      ],
+      "median_encode_ms": 2.422689,
+      "p95_encode_ms": 2.451267,
+      "max_encode_ms": 2.463876,
+      "mean_bytes": 76380.26666666666,
+      "mean_KB": 74.59010416666666,
+      "total_10min_15fps_MB": 687.4224,
+      "total_10min_15fps_GB": 0.6874224
+    },
+    {
+      "codec": "JPEG_quality_90",
+      "ext": ".jpg",
+      "params": [
+        1,
+        90
+      ],
+      "median_encode_ms": 2.222359,
+      "p95_encode_ms": 2.250008,
+      "max_encode_ms": 2.284698,
+      "mean_bytes": 46764.7,
+      "mean_KB": 45.66865234375,
+      "total_10min_15fps_MB": 420.8823,
+      "total_10min_15fps_GB": 0.4208823
+    },
+    {
+      "codec": "JPEG_quality_85",
+      "ext": ".jpg",
+      "params": [
+        1,
+        85
+      ],
+      "median_encode_ms": 2.145778,
+      "p95_encode_ms": 2.167859,
+      "max_encode_ms": 2.179988,
+      "mean_bytes": 34028.23333333333,
+      "mean_KB": 33.23069661458333,
+      "total_10min_15fps_MB": 306.25409999999994,
+      "total_10min_15fps_GB": 0.3062540999999999
+    }
+  ]
+}

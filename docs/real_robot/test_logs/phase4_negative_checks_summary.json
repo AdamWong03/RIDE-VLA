@@ -1,0 +1,316 @@
+{
+  "schema_version": "nosd-phase4-negative-checks/1",
+  "base_session_id": "sess_20261216_215717_33d45069",
+  "base_episode_id": "ep_20261216_215717_pick_place_red_block_6ad5b4",
+  "cases": {
+    "disconnect": {
+      "description": "Windows session aborted by LinkError disconnect; Jetson local recording completed but sides disagree",
+      "merge_status": "error",
+      "merge_success": null,
+      "merge_manual_abort": true,
+      "merge_abnormal_reasons": [
+        "windows_session_error_free:LinkError: connection lost during recording",
+        "aborted_sides_consistent:windows_aborted=True jetson_aborted=False",
+        "jetson_aborted_status:status=completed manual_abort=False"
+      ],
+      "failed_checks": [
+        {
+          "name": "windows_session_error_free",
+          "ok": false,
+          "detail": "LinkError: connection lost during recording"
+        },
+        {
+          "name": "aborted_sides_consistent",
+          "ok": false,
+          "detail": "windows_aborted=True jetson_aborted=False"
+        },
+        {
+          "name": "jetson_aborted_status",
+          "ok": false,
+          "detail": "status=completed manual_abort=False"
+        }
+      ],
+      "validator_valid_demonstration": false,
+      "validator_errors": [
+        "episode_not_completed",
+        "robot_error_code_nonzero",
+        "dropped_frames_detected",
+        "dropped_frames_detected"
+      ],
+      "validator_warnings": [
+        "episode_id_dir_mismatch",
+        "success_not_true",
+        "dry_run_episode"
+      ],
+      "expect": {
+        "merge_status": "error",
+        "merge_success": null,
+        "valid_demonstration": false
+      },
+      "formal_convert": {
+        "formal_mode_refused": true,
+        "formal_refusal_gate_reasons_by_episode": {
+          "ep_20261216_215717_pick_place_red_block_6ad5b4": [
+            "formal_gate:episode_not_completed:error",
+            "formal_gate:manual_abort",
+            "formal_gate:success_not_marked_true",
+            "formal_gate:dry_run_episode",
+            "formal_gate:write_not_enabled",
+            "formal_gate:validator_not_valid_demonstration",
+            "formal_gate:config_snapshot_hardware_writes_not_enabled",
+            "formal_gate:config_snapshot_safety_not_verified",
+            "formal_gate:synthetic_camera_in_meta",
+            "formal_gate:unexecuted_or_unaccepted_actions:36"
+          ]
+        },
+        "episodes_accepted": 0,
+        "formal_training_allowed": false
+      }
+    },
+    "incomplete_recording": {
+      "description": "Jetson raw episode lacks COMPLETE marker (incomplete recording)",
+      "merge_status": "error",
+      "merge_success": null,
+      "merge_manual_abort": true,
+      "merge_abnormal_reasons": [
+        "jetson_complete_marker_present:COMPLETE"
+      ],
+      "failed_checks": [
+        {
+          "name": "jetson_complete_marker_present",
+          "ok": false,
+          "detail": "COMPLETE"
+        }
+      ],
+      "validator_valid_demonstration": false,
+      "validator_errors": [
+        "episode_not_completed",
+        "robot_error_code_nonzero",
+        "dropped_frames_detected",
+        "dropped_frames_detected"
+      ],
+      "validator_warnings": [
+        "episode_id_dir_mismatch",
+        "success_not_true",
+        "dry_run_episode"
+      ],
+      "expect": {
+        "merge_status": "error",
+        "merge_success": null,
+        "valid_demonstration": false
+      },
+      "formal_convert": {
+        "formal_mode_refused": true,
+        "formal_refusal_gate_reasons_by_episode": {
+          "ep_20261216_215717_pick_place_red_block_6ad5b4": [
+            "formal_gate:episode_not_completed:error",
+            "formal_gate:manual_abort",
+            "formal_gate:success_not_marked_true",
+            "formal_gate:dry_run_episode",
+            "formal_gate:write_not_enabled",
+            "formal_gate:validator_not_valid_demonstration",
+            "formal_gate:config_snapshot_hardware_writes_not_enabled",
+            "formal_gate:config_snapshot_safety_not_verified",
+            "formal_gate:synthetic_camera_in_meta",
+            "formal_gate:unexecuted_or_unaccepted_actions:36"
+          ]
+        },
+        "episodes_accepted": 0,
+        "formal_training_allowed": false
+      }
+    },
+    "missing_camera_frame": {
+      "description": "One external_a frame file listed in frames.jsonl is missing from raw recording",
+      "merge_status": "completed",
+      "merge_success": true,
+      "merge_manual_abort": false,
+      "merge_abnormal_reasons": [],
+      "failed_checks": [],
+      "validator_valid_demonstration": false,
+      "validator_errors": [
+        "robot_error_code_nonzero",
+        "camera_frame_file_missing",
+        "invalid_camera_frame",
+        "dropped_frames_detected",
+        "dropped_frames_detected"
+      ],
+      "validator_warnings": [
+        "episode_id_dir_mismatch",
+        "dry_run_episode"
+      ],
+      "expect": {
+        "victim_frame": "000081_57832894562376.png",
+        "merge_status": "completed_but_valid_false",
+        "valid_demonstration": false
+      },
+      "formal_convert": {
+        "formal_mode_refused": true,
+        "formal_refusal_gate_reasons_by_episode": {
+          "ep_20261216_215717_pick_place_red_block_6ad5b4": [
+            "formal_gate:dry_run_episode",
+            "formal_gate:write_not_enabled",
+            "formal_gate:validator_not_valid_demonstration",
+            "formal_gate:config_snapshot_hardware_writes_not_enabled",
+            "formal_gate:config_snapshot_safety_not_verified",
+            "formal_gate:synthetic_camera_in_meta",
+            "formal_gate:unexecuted_or_unaccepted_actions:36"
+          ]
+        },
+        "episodes_accepted": 0,
+        "formal_training_allowed": false
+      }
+    },
+    "missing_camera_stream": {
+      "description": "Entire camera_external_b stream missing from Windows raw session",
+      "merge_status": "error",
+      "merge_success": null,
+      "merge_manual_abort": true,
+      "merge_abnormal_reasons": [
+        "required_camera_external_b:external_b"
+      ],
+      "failed_checks": [
+        {
+          "name": "required_camera_external_b",
+          "ok": false,
+          "detail": "external_b"
+        }
+      ],
+      "validator_valid_demonstration": false,
+      "validator_errors": [
+        "episode_not_completed",
+        "robot_error_code_nonzero",
+        "dropped_frames_detected"
+      ],
+      "validator_warnings": [
+        "episode_id_dir_mismatch",
+        "success_not_true",
+        "dry_run_episode"
+      ],
+      "expect": {
+        "removed": "camera_external_b",
+        "merge_status": "error",
+        "valid_demonstration": false
+      },
+      "formal_convert": {
+        "formal_mode_refused": true,
+        "formal_refusal_gate_reasons_by_episode": {
+          "ep_20261216_215717_pick_place_red_block_6ad5b4": [
+            "formal_gate:episode_not_completed:error",
+            "formal_gate:manual_abort",
+            "formal_gate:success_not_marked_true",
+            "formal_gate:dry_run_episode",
+            "formal_gate:write_not_enabled",
+            "formal_gate:validator_not_valid_demonstration",
+            "formal_gate:config_snapshot_hardware_writes_not_enabled",
+            "formal_gate:config_snapshot_safety_not_verified",
+            "formal_gate:synthetic_camera_in_meta",
+            "formal_gate:unexecuted_or_unaccepted_actions:36",
+            "formal_gate:missing_camera_external_b"
+          ]
+        },
+        "episodes_accepted": 0,
+        "formal_training_allowed": false
+      }
+    },
+    "timesync_missing_calibration": {
+      "description": "Windows session has no TimeSync calibration; Jetson->Windows mapping unavailable",
+      "merge_status": "error",
+      "merge_success": null,
+      "merge_manual_abort": true,
+      "merge_abnormal_reasons": [
+        "timesync_calibration_present:required for Jetson->Windows timestamp mapping",
+        "camera_wrist_mapped:missing calibration"
+      ],
+      "failed_checks": [
+        {
+          "name": "timesync_calibration_present",
+          "ok": false,
+          "detail": "required for Jetson->Windows timestamp mapping"
+        },
+        {
+          "name": "camera_wrist_mapped",
+          "ok": false,
+          "detail": "missing calibration"
+        }
+      ],
+      "validator_valid_demonstration": false,
+      "validator_errors": [
+        "episode_not_completed",
+        "robot_error_code_nonzero",
+        "dropped_frames_detected",
+        "dropped_frames_detected",
+        "camera_skew_exceeds",
+        "camera_skew_exceeds"
+      ],
+      "validator_warnings": [
+        "episode_id_dir_mismatch",
+        "success_not_true",
+        "dry_run_episode"
+      ],
+      "expect": {
+        "merge_status": "error",
+        "valid_demonstration": false
+      },
+      "formal_convert": {
+        "formal_mode_refused": true,
+        "formal_refusal_gate_reasons_by_episode": {
+          "ep_20261216_215717_pick_place_red_block_6ad5b4": [
+            "formal_gate:episode_not_completed:error",
+            "formal_gate:manual_abort",
+            "formal_gate:success_not_marked_true",
+            "formal_gate:dry_run_episode",
+            "formal_gate:write_not_enabled",
+            "formal_gate:validator_not_valid_demonstration",
+            "formal_gate:config_snapshot_hardware_writes_not_enabled",
+            "formal_gate:config_snapshot_safety_not_verified",
+            "formal_gate:synthetic_camera_in_meta",
+            "formal_gate:unexecuted_or_unaccepted_actions:36"
+          ]
+        },
+        "episodes_accepted": 0,
+        "formal_training_allowed": false
+      }
+    },
+    "timesync_quality_anomaly": {
+      "description": "Calibration present but half-RTT 125 ms > 10 ms and drift 151 ppm > 100 ppm",
+      "merge_status": "completed",
+      "merge_success": true,
+      "merge_manual_abort": false,
+      "merge_abnormal_reasons": [],
+      "failed_checks": [],
+      "validator_valid_demonstration": false,
+      "validator_errors": [
+        "robot_error_code_nonzero",
+        "dropped_frames_detected",
+        "dropped_frames_detected"
+      ],
+      "validator_warnings": [
+        "episode_id_dir_mismatch",
+        "dry_run_episode"
+      ],
+      "expect": {
+        "injected_rtt_median_ms": 250.0,
+        "injected_drift_ppm": 151.0,
+        "valid_demonstration": false
+      },
+      "formal_convert": {
+        "formal_mode_refused": true,
+        "formal_refusal_gate_reasons_by_episode": {
+          "ep_20261216_215717_pick_place_red_block_6ad5b4": [
+            "formal_gate:dry_run_episode",
+            "formal_gate:write_not_enabled",
+            "formal_gate:validator_not_valid_demonstration",
+            "formal_gate:config_snapshot_hardware_writes_not_enabled",
+            "formal_gate:config_snapshot_safety_not_verified",
+            "formal_gate:synthetic_camera_in_meta",
+            "formal_gate:clock_sync_quality_exceeds:uncertainty=125.00ms,drift=151.00ppm",
+            "formal_gate:unexecuted_or_unaccepted_actions:36"
+          ]
+        },
+        "episodes_accepted": 0,
+        "formal_training_allowed": false
+      }
+    }
+  },
+  "code_fix_during_negative_check": "Missing TimeSync calibration previously triggered AssertionError in _map_camera_frame_record; fixed to preserve raw host timestamps with clock_mapped=false/clock_domain=jetson_host_raw_unmapped and merge status=error. Unit test added."
+}

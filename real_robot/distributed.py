@@ -936,17 +936,28 @@ def _map_camera_frame_record(rec: dict[str, Any], cal: Optional[ClockCalibration
     r["source_host"] = source_host
     r["clock_domain"] = "windows_reference"
     if source_host == "jetson":
-        assert cal is not None
         mapping = (
             ("t_capture_mono_ns", "t_capture_host_mono_ns"),
             ("t_receive_mono_ns", "t_receive_host_mono_ns"),
             ("t_write_mono_ns", "t_write_host_mono_ns"),
         )
-        for src_field, host_field in mapping:
-            v = r.get(src_field)
-            if isinstance(v, int) and not isinstance(v, bool):
-                r[host_field] = v
-                r[src_field] = cal.server_to_client_int(v)
+        if cal is None:
+            # Missing calibration: never invent unified Windows-clock times.  Preserve the raw
+            # Jetson host values in *_host_mono_ns, leave the unified fields explicitly unmapped
+            # (merge marks the episode abnormal/error because timesync_calibration_present failed).
+            for src_field, host_field in mapping:
+                v = r.get(src_field)
+                if isinstance(v, int) and not isinstance(v, bool):
+                    r[host_field] = v
+            r["clock_domain"] = "jetson_host_raw_unmapped"
+            r["clock_mapped"] = False
+        else:
+            for src_field, host_field in mapping:
+                v = r.get(src_field)
+                if isinstance(v, int) and not isinstance(v, bool):
+                    r[host_field] = v
+                    r[src_field] = cal.server_to_client_int(v)
+            r["clock_mapped"] = True
     else:
         # Windows frames are already on the Windows reference monotonic clock; preserve raw host field.
         for src_field, host_field in (
@@ -957,6 +968,7 @@ def _map_camera_frame_record(rec: dict[str, Any], cal: Optional[ClockCalibration
             v = r.get(src_field)
             if isinstance(v, int) and not isinstance(v, bool):
                 r[host_field] = v
+        r["clock_mapped"] = True
     return r
 
 

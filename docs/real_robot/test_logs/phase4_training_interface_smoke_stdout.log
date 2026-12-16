@@ -1,0 +1,53 @@
+{
+  "status": "passed",
+  "openpi_runtime": "stub",
+  "arms": {
+    "augfm": {
+      "fm_loss": 0.7855574488639832,
+      "sd_loss": 0.0,
+      "reference_forward": false,
+      "grad_norm": 1.1719575598835945,
+      "ema_updates": 1,
+      "student_param_changed": true
+    },
+    "ecsd": {
+      "fm_loss": 0.7855574488639832,
+      "sd_loss": 8.028482739730336e-11,
+      "reference_forward": true,
+      "grad_norm": 1.1719564450904727,
+      "ema_updates": 1,
+      "student_param_changed": true
+    },
+    "same_view": {
+      "fm_loss": 0.7855574488639832,
+      "sd_loss": 0.0,
+      "reference_forward": true,
+      "grad_norm": 1.1719575598835945,
+      "ema_updates": 1,
+      "student_param_changed": true
+    }
+  },
+  "checkpoint": {
+    "student_dir": "/sessions/nifty-cool-wrightf192c7/mnt/outputs/test_logs/phase4_training_interface_smoke_checkpoints/final",
+    "ema_dir": "/sessions/nifty-cool-wrightf192c7/mnt/outputs/test_logs/phase4_training_interface_smoke_checkpoints/final_ema",
+    "student_weights_sha256": "ac49582beeb0155d894ba6e50688260f38ef54fdbc23ea318cf32668d7bce469",
+    "ema_weights_sha256": "b800f8000f5843e23b6d68789557a7b165d25a397a81278c1585ae8b60bc5caf",
+    "reload_ok": true,
+    "norm_stats_asset_present": true
+  },
+  "inference_smoke": {
+    "method": "4-step Euler flow loop on tiny stand-in network (32-ch), decode first 7 real channels",
+    "output_shape": [
+      2,
+      3,
+      32
+    ],
+    "finite": true,
+    "decoded_real_shape": [
+      2,
+      3,
+      7
+    ],
+    "decoded_real_finite": true
+  }
+}

@@ -1,0 +1,14 @@
+........................................................................ [ 91%]
+.......                                                                  [100%]
+============================= slowest 10 durations =============================
+3.70s call     real_robot/tests/test_windows_ui.py::test_ui_session_lifecycle_success_failure_abort_and_merge
+2.97s call     real_robot/tests/test_ui_cli.py::test_cli_mock_robot_state_camera_preview_collect_diagnose_joystick_teleop
+2.66s call     real_robot/tests/test_distributed.py::test_merge_abnormal_session_mismatch_missing_complete_and_aborted
+1.98s call     real_robot/tests/test_distributed.py::test_loopback_three_camera_distributed_recording_merge_and_raw_preservation
+1.94s call     real_robot/tests/test_ui_cli.py::test_cli_ui_starts_and_stops_read_only
+1.87s call     real_robot/tests/test_recorder_validator.py::test_two_camera_mock_episode_and_skew_metric
+1.77s call     real_robot/tests/test_ui_cli.py::test_cli_validate_reports_valid_and_invalid_episode
+1.69s call     real_robot/tests/test_distributed.py::test_merge_missing_calibration_and_missing_frame_file_never_valid
+1.66s call     real_robot/tests/test_distributed.py::test_merge_maps_nonzero_clock_offset_and_preserves_raw_host_times
+1.65s call     real_robot/tests/test_recorder_validator.py::test_valid_mock_episode_end_to_end_and_metadata
+79 passed in 36.74s

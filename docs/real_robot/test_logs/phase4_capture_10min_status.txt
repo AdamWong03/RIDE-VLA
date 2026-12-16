@@ -1,0 +1,7 @@
+started_iso=2026-12-16T21:40:55+08:00
+pid=729671
+rc=0
+ended_iso=2026-12-16T21:50:58+08:00
+du_bytes=3895655191
+file_count=9002
+done

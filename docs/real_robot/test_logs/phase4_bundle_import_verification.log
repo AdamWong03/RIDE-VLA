@@ -1,0 +1,18 @@
+Phase 4 bundle import verification (Phase 3 bundle, commit 59bb5fec78461b6f652cd68de78f25f8a9c83752)
+date: 2026-12-16T22:43:07+08:00
+bundle: RIDE-VLA-real-robot-jetcobot-nosd.bundle (86117e4e15062763261fcd8e2484fc5f09e7d4f8fb592aea0fe719a9c1869ede, 4563370 bytes)
+$ git bundle verify <bundle>
+/sessions/nifty-cool-wrightf192c7/mnt/outputs/RIDE-VLA-real-robot-jetcobot-nosd.bundle is okay
+The bundle contains this ref:
+59bb5fec78461b6f652cd68de78f25f8a9c83752 refs/heads/real-robot/jetcobot-nosd
+The bundle records a complete history.
+$ git bundle list-heads <bundle>
+59bb5fec78461b6f652cd68de78f25f8a9c83752 refs/heads/real-robot/jetcobot-nosd
+$ git rev-parse real-robot/jetcobot-nosd and ^{tree} (working repo)
+59bb5fec78461b6f652cd68de78f25f8a9c83752
+c4d48d147c772dd1bb3faec03cfae7681b306706
+$ fresh clone from bundle at /tmp/phase4_bundle_import/RIDE-VLA
+59bb5fec78461b6f652cd68de78f25f8a9c83752
+c4d48d147c772dd1bb3faec03cfae7681b306706
+imported tree matches 59bb5fe tree: yes
+Jetson deployment: /home/jetson/RIDE-VLA checked out after bundle import at 59bb5fec78461b6f652cd68de78f25f8a9c83752; real_robot files=24; docs/real_robot files=12; launch scripts executable; remote subset tests 25 passed (test_timesync, test_windows_camera, test_converter).

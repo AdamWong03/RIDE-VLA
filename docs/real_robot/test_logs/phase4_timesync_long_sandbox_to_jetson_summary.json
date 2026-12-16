@@ -1,0 +1,101 @@
+{
+  "rounds": 98,
+  "last_calibration": {
+    "client_id": "sandbox-host",
+    "server_id": "jetson-jetcobot-p4",
+    "ref_client_mono_ns": 57355698304580,
+    "offset_ns": 56527073866350.664,
+    "drift_ratio": 0.0,
+    "drift_ppm": 0.0,
+    "rtt_min_ns": 35125791,
+    "rtt_median_ns": 37750579.0,
+    "rtt_p95_ns": 55875100.0,
+    "offset_bound_min_ns": 56527053787563.0,
+    "offset_bound_max_ns": 56527093850790.0,
+    "residual_rms_ns": 1783148.0345604294,
+    "residual_max_ns": 2515892.1640625,
+    "samples_total": 8,
+    "samples_used": 3,
+    "samples_rejected": 5,
+    "rejected_reasons": [
+      "sample[1]:high_rtt=135983348ns>52688686ns",
+      "sample[2]:high_rtt=60197140ns>52688686ns",
+      "sample[3]:high_rtt=419759666ns>52688686ns",
+      "sample[4]:high_rtt=98914987ns>52688686ns",
+      "sample[5]:high_rtt=72464295ns>52688686ns"
+    ],
+    "method": "low_rtt_midpoint_offset_only",
+    "drift_estimated": false,
+    "drift_span_ns": 955448136.0,
+    "type": "calibration"
+  },
+  "log": "docs/real_robot/test_logs/phase4_timesync_long_sandbox_to_jetson.jsonl",
+  "anomalies": [
+    {
+      "type": "anomaly",
+      "kind": "rtt_spike",
+      "previous_median_ns": 8577355.0,
+      "current_median_ns": 64923639.0
+    },
+    {
+      "type": "anomaly",
+      "kind": "exchange_failed",
+      "seq": 113,
+      "error": "LinkError: link request failed: TimeoutError: timed out"
+    },
+    {
+      "type": "anomaly",
+      "kind": "exchange_failed",
+      "seq": 114,
+      "error": "LinkError: cannot connect to 192.168.124.36:8767: TimeoutError: timed out"
+    },
+    {
+      "type": "anomaly",
+      "kind": "exchange_failed",
+      "seq": 115,
+      "error": "LinkError: cannot connect to 192.168.124.36:8767: TimeoutError: timed out"
+    },
+    {
+      "type": "anomaly",
+      "kind": "rtt_spike",
+      "previous_median_ns": 7828914.5,
+      "current_median_ns": 84341569.0
+    },
+    {
+      "type": "anomaly",
+      "kind": "rtt_spike",
+      "previous_median_ns": 10146338.0,
+      "current_median_ns": 90486258.0
+    },
+    {
+      "type": "anomaly",
+      "kind": "rtt_spike",
+      "previous_median_ns": 11355222.0,
+      "current_median_ns": 117849706.0
+    },
+    {
+      "type": "anomaly",
+      "kind": "rtt_spike",
+      "previous_median_ns": 5030244.0,
+      "current_median_ns": 84989422.0
+    },
+    {
+      "type": "anomaly",
+      "kind": "rtt_spike",
+      "previous_median_ns": 9877685.0,
+      "current_median_ns": 99236855.5
+    },
+    {
+      "type": "anomaly",
+      "kind": "rtt_spike",
+      "previous_median_ns": 4333657.0,
+      "current_median_ns": 72199580.0
+    }
+  ],
+  "summary": {
+    "offset_ms": 56527073.866350666,
+    "rtt_median_ms": 37.750579,
+    "drift_ppm": 0.0,
+    "uncertainty_half_rtt_ms": 18.8752895
+  }
+}

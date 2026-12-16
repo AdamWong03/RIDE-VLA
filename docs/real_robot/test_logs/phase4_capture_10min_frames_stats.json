@@ -1,0 +1,53 @@
+{
+  "frames": 9000,
+  "first_t": 113327960229390,
+  "last_t": 113927903613883,
+  "stream_span_s": 599.943384493,
+  "stream_fps": 14.999748697295615,
+  "interval_ms": {
+    "min": 33.656837,
+    "p50": 67.922521,
+    "p95": 68.278618,
+    "max": 100.233129,
+    "mean": 66.66778358628737
+  },
+  "non_monotonic": 0,
+  "dropped_since_prev_sum": 1,
+  "write_duration_ms": {
+    "p50": 33.820629,
+    "p95": 39.093205,
+    "max": 91.840905,
+    "mean": 33.87299685233333
+  },
+  "queue_depth": {
+    "max": 1,
+    "p95": 0,
+    "mean": 0.0006666666666666666,
+    "nonzero_samples": 6
+  },
+  "timestamp_source_values": [
+    "user_space_receive"
+  ],
+  "orientation_values": [
+    "none"
+  ],
+  "t_device_nonnull": 0,
+  "t_driver_nonnull": 0,
+  "t_receive_equals_capture_all": true,
+  "wall_minus_mono_drift_ms": 0.03076171875,
+  "avg_file_bytes": 432183.64722222224,
+  "first_record": {
+    "camera_name": "wrist",
+    "frame_index": 0,
+    "t_capture_mono_ns": 113327960229390,
+    "t_capture_wall_ns": 1797428457297365027,
+    "t_receive_mono_ns": 113327960229390,
+    "timestamp_source": "user_space_receive",
+    "orientation_applied": "none",
+    "filename": "frames/000000_113327960229390.png",
+    "width": 640,
+    "height": 480,
+    "write_duration_ms": 29.337791,
+    "queue_depth": 0
+  }
+}

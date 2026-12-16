@@ -197,6 +197,8 @@ PYTHONPATH=.:/tmp/pydeps python3 -m pytest real_robot/tests -v
   - 三相机原始 → 双槽配对观测 I/O 契约与 OpenPI 32-D 适配：[`io_contract.md`](io_contract.md)
   - `pick_place_red_block` 5 条真实专家示教试点手册：[`pilot_pick_place_manual.md`](pilot_pick_place_manual.md)
   - 下一阶段现场最小操作清单：[`phase3_onsite_checklist.md`](phase3_onsite_checklist.md)
+  - **第四阶段（本地部署与现场验收）**测试报告：[`phase4_test_report.md`](phase4_test_report.md)
+  - 第四阶段现场最小剩余操作清单：[`phase4_onsite_checklist.md`](phase4_onsite_checklist.md)
 
 ## 9. 第三阶段增量摘要（2026-12-16）
 
@@ -208,3 +210,8 @@ PYTHONPATH=.:/tmp/pydeps python3 -m pytest real_robot/tests -v
 
 - **约束仍生效**：真实机械臂写入禁用、`safety.verified=false`；`error_code=2` 未解决；未进行真实 Windows 物理相机探测/双相机 10 min/真实三相机光学同步测试，也不将合成 external 数据称为真实配对数据。真实运动仍须按现场清单取得厂商/负责人确认与授权。
 
+
+## 10. 第四阶段增量摘要（本地部署与现场验收，2026-12-16）
+
+- **已实测**：从离线 bundle 干净导入并核对 tree/commit；Jetson 部署 `/home/jetson/RIDE-VLA` 并验证启动；真实腕部 UVC 640×480 YUYV 连续采集 601.94 s（9,000 帧、15.0 fps、0 队列丢帧、1 次捕获丢帧、3.90 GB PNG、CPU 区间 p50 66.47%/p95 70.83%、磁盘吞吐 p50 6.50 MB/s）；PNG 多压缩级别 vs JPEG 微基准及 32 s 真实 JPEG q95 采集（451 帧、0 丢帧、34.36 MB），建议用现有 `save_format: jpg`/`jpeg_quality: 95` 配置项降低存储/编码开销；跨主机 TimeSync 390.5 s 长测（784 次 exchange、781 成功、3 超时、10 异常、RTT median 67.35 ms/p95 369.30 ms，逐轮半 RTT 中位 11.07 ms 且 51/98 轮超 10 ms，聚合拟合 +151.02 ppm 但受网络非对称混杂，不可直接当硬件漂移）；真实 Jetson service + 真实腕部 + 真实只读机械臂的非运动分布式 episode（外部相机在沙箱集成为 64×48 合成源，仅协议演练）完成握手/60 文件 SHA-256 拉取/合并/validator，`valid_demonstration=false`（error_code=2、dry_run、外部合成掉帧），`actions_dispatched=0`、`actions_rejected=36`；6 项负例（断连/不完整/缺帧文件/缺相机流/缺校准/时钟质量异常）均不会被标为 formal 有效，并修复了缺校准合并崩溃缺陷；`real_robot/training_smoke.py` 在明确 `test_only` 数据上通过 π0.5 ECSD FM/NOSD/Same-view 接口 CPU smoke（真实 `ecsd` objective/EMA/checkpoint 源码 + 极小替身网络，声明 stub runtime、无正式训练结果），并记录共享腕部在线增强、LIBERO 专用 DatasetSpace、action_valid_mask 未进 loss 等接口注意点；全套 `real_robot/tests` 79 passed。
+- **沙箱无法执行/仍待现场**：Windows 本机真实双外置 USB 相机枚举、身份绑定、方向检查、双外置 ≥10 min 连续采集与真实三相机统一界面浏览器截图（工具环境无 Windows shell/USB 相机）；三路共同视觉变化标记的光学同步验证（需现场）；GitHub 远端推送（沙箱无可用凭据，需在有凭据环境推送 `real-robot/jetcobot-nosd`）；真实机械臂错误码 2 未解决，真实写入继续禁用，不发送运动、不全量清除错误。详见 [`phase4_test_report.md`](phase4_test_report.md) 与 [`phase4_onsite_checklist.md`](phase4_onsite_checklist.md)。

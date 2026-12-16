@@ -1,0 +1,19 @@
+{
+  "schema_version": "nosd-camera-collection/1",
+  "started_mono_ns": 113326053247303,
+  "started_wall_ns": 1797428455390380892,
+  "started_iso": "2026-12-16T21:40:55.390+08:00",
+  "ended_mono_ns": 113927989054966,
+  "ended_wall_ns": 1797429057326187915,
+  "duration_s": 601.935807663,
+  "writers": {
+    "wrist": {
+      "camera_name": "wrist",
+      "frames_written": 9000,
+      "frames_queue_dropped": 0,
+      "capture_dropped_sum": 1,
+      "bytes_written": 3889652825,
+      "write_errors": []
+    }
+  }
+}

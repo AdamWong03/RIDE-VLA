@@ -322,3 +322,50 @@ def test_load_calibration_from_jsonl(tmp_path):
     cal = load_calibration_from_jsonl(log)
     assert cal.server_id == "jetson-test" and cal.client_id == "windows-test"
     assert cal.samples_used >= 3
+
+
+def test_merge_missing_calibration_and_missing_frame_file_never_valid(tmp_path):
+    """Phase 4 negative checks: missing clock calibration must not crash or pretend mapped times;
+    a missing declared camera frame file must make the validator reject the episode."""
+    cfg_j, cfg_w, service, client, host = _setup(tmp_path)
+    try:
+        host.start_session("pick_place_red_block", "Pick up the red block and place it in the tray.")
+        time.sleep(0.8)
+        host.mark_success(True)
+        res = host.stop_session()
+        assert res["remote_error"] is None
+        s = host.recorder.session()
+        win_raw = tmp_path / "windows" / "sessions" / s["session_id"] / s["episode_id"]
+        j_raw = win_raw / "jetson_raw"
+
+        # 1) missing timesync calibration: merge must finish with status=error, not assert/crash.
+        w1, j1 = tmp_path / "w_nocal", tmp_path / "j_nocal"
+        shutil.copytree(win_raw, w1, ignore=shutil.ignore_patterns("jetson_raw", "episode_*"))
+        shutil.copytree(j_raw, j1)
+        ws = json.loads((w1 / "session.json").read_text())
+        ws["timesync_calibration"] = None
+        ws.pop("timesync_exchanges", None)
+        (w1 / "session.json").write_text(json.dumps(ws))
+        rep_nocal = merge_distributed_episode(w1, j1, tmp_path / "m_nocal", calibration=None, run_validator=False)
+        assert rep_nocal["status"] == "error"
+        assert rep_nocal["success"] is None and rep_nocal["valid_demonstration"] is None
+        assert any("timesync_calibration_present" in r for r in rep_nocal["abnormal_reasons"])
+        assert any("camera_wrist_mapped" in r for r in rep_nocal["abnormal_reasons"])
+        wrist = [json.loads(x) for x in (tmp_path / "m_nocal" / "camera_wrist" / "frames.jsonl").read_text().splitlines() if x.strip()]
+        assert wrist and all(f["clock_mapped"] is False and f["clock_domain"] == "jetson_host_raw_unmapped" for f in wrist)
+        assert all(f["t_capture_host_mono_ns"] == f["t_capture_mono_ns"] for f in wrist)
+
+        # 2) one declared external camera frame file missing from raw -> validator invalid.
+        w2, j2 = tmp_path / "w_missing_frame", tmp_path / "j_missing_frame"
+        shutil.copytree(win_raw, w2, ignore=shutil.ignore_patterns("jetson_raw", "episode_*"))
+        shutil.copytree(j_raw, j2)
+        frames = sorted((w2 / "camera_external_a" / "frames").glob("*.png"))
+        assert frames
+        frames[len(frames) // 2].unlink()
+        rep_frame = merge_distributed_episode(w2, j2, tmp_path / "m_missing_frame", calibration=s.get("timesync_calibration"), run_validator=True)
+        assert rep_frame["valid_demonstration"] is False
+        codes = {e["code"] for e in rep_frame["validation"]["errors"]}
+        assert "camera_frame_file_missing" in codes and "invalid_camera_frame" in codes
+    finally:
+        host.stop()
+        service.stop()

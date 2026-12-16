@@ -1,0 +1,151 @@
+{
+  "schema_version": "nosd-phase4-timesync-long-analysis/1",
+  "log_file": "docs/real_robot/test_logs/phase4_timesync_long_sandbox_to_jetson.jsonl",
+  "server_id": "jetson-jetcobot-p4",
+  "client_id": "sandbox-host",
+  "exchanges_total": 784,
+  "exchanges_ok": 781,
+  "exchanges_failed": 3,
+  "failed_exchange_seqs": [
+    113,
+    114,
+    115
+  ],
+  "span_seconds_from_exchange_t4": 390.495819085,
+  "rtt_ms": {
+    "n": 781,
+    "min": 3.022567,
+    "median": 67.349459,
+    "p95": 369.295816,
+    "max": 1003.591746
+  },
+  "per_sample_uncertainty_half_rtt_ms": {
+    "n": 781,
+    "min": 0.75564175,
+    "median": 16.83736475,
+    "p95": 92.323954,
+    "max": 250.8979365
+  },
+  "rounds": 98,
+  "rounds_with_calibration": 98,
+  "round_rtt_median_ms": {
+    "n": 98,
+    "min": 3.339993,
+    "median": 22.14091725,
+    "p95": 91.42760024999995,
+    "max": 117.849706
+  },
+  "round_uncertainty_half_rtt_ms": {
+    "n": 98,
+    "min": 1.6699965,
+    "median": 11.070458625,
+    "p95": 45.71380012499998,
+    "max": 58.924853
+  },
+  "round_uncertainty_exceeds_10ms_count": 51,
+  "round_uncertainty_exceeds_10ms_fraction": 0.5204081632653061,
+  "round_drift_estimated_true_count": 1,
+  "round_method_counts": {
+    "low_rtt_midpoint_linear_fit": 1,
+    "low_rtt_midpoint_offset_only": 97
+  },
+  "round_residual_rms_ms": {
+    "n": 98,
+    "min": 0.14360048569961967,
+    "median": 4.105975332551333,
+    "p95": 22.57898904581282,
+    "max": 30.434086676449297
+  },
+  "aggregate_fit_all_ok_exchanges": {
+    "client_id": "sandbox-host",
+    "server_id": "jetson-jetcobot-p4",
+    "ref_client_mono_ns": 57212806138549,
+    "offset_ns": 56527050724850.87,
+    "drift_ratio": 0.00015102395112849155,
+    "drift_ppm": 151.02395112849155,
+    "rtt_min_ns": 3022567,
+    "rtt_median_ns": 3598697.0,
+    "rtt_p95_ns": 4474219.0,
+    "offset_bound_min_ns": 56527053929418.5,
+    "offset_bound_max_ns": 56527057260894.0,
+    "residual_rms_ns": 694080.8216980684,
+    "residual_max_ns": 1636038.671875,
+    "samples_total": 781,
+    "samples_used": 26,
+    "samples_rejected": 755,
+    "method": "low_rtt_midpoint_linear_fit",
+    "drift_estimated": true,
+    "drift_span_ns": 369398476226.0,
+    "type": "calibration",
+    "rejected_reasons_count": 755
+  },
+  "anomalies": [
+    {
+      "type": "anomaly",
+      "kind": "rtt_spike",
+      "previous_median_ns": 8577355.0,
+      "current_median_ns": 64923639.0
+    },
+    {
+      "type": "anomaly",
+      "kind": "exchange_failed",
+      "seq": 113,
+      "error": "LinkError: link request failed: TimeoutError: timed out"
+    },
+    {
+      "type": "anomaly",
+      "kind": "exchange_failed",
+      "seq": 114,
+      "error": "LinkError: cannot connect to 192.168.124.36:8767: TimeoutError: timed out"
+    },
+    {
+      "type": "anomaly",
+      "kind": "exchange_failed",
+      "seq": 115,
+      "error": "LinkError: cannot connect to 192.168.124.36:8767: TimeoutError: timed out"
+    },
+    {
+      "type": "anomaly",
+      "kind": "rtt_spike",
+      "previous_median_ns": 7828914.5,
+      "current_median_ns": 84341569.0
+    },
+    {
+      "type": "anomaly",
+      "kind": "rtt_spike",
+      "previous_median_ns": 10146338.0,
+      "current_median_ns": 90486258.0
+    },
+    {
+      "type": "anomaly",
+      "kind": "rtt_spike",
+      "previous_median_ns": 11355222.0,
+      "current_median_ns": 117849706.0
+    },
+    {
+      "type": "anomaly",
+      "kind": "rtt_spike",
+      "previous_median_ns": 5030244.0,
+      "current_median_ns": 84989422.0
+    },
+    {
+      "type": "anomaly",
+      "kind": "rtt_spike",
+      "previous_median_ns": 9877685.0,
+      "current_median_ns": 99236855.5
+    },
+    {
+      "type": "anomaly",
+      "kind": "rtt_spike",
+      "previous_median_ns": 4333657.0,
+      "current_median_ns": 72199580.0
+    }
+  ],
+  "notes": [
+    "Each exchange has four timestamps from TimeSyncClient/Server over TCP; RTT includes host scheduling and network latency.",
+    "Per-round calibrations almost all did not estimate drift because the per-round sample span was below the min_drift_span_ns gate (1 round did); the aggregate fit spans the full log.",
+    "Aggregate drift (+151.02 ppm at offset 56527050.7249 ms) is confounded by variable network queuing/asymmetry (RTT min 3.02 ms, median 67.35 ms, p95 369.30 ms, max 1003.59 ms; 3 failed exchanges); do not treat this slope as stable hardware clock drift without a quiet link or longer calibration.",
+    "Per-round half-RTT uncertainty median 11.07 ms, p95 45.71 ms, max 58.92 ms; 51/98 rounds exceed the converter default 10 ms half-RTT limit.",
+    "No host receive timestamp is claimed to be a camera hardware exposure timestamp."
+  ]
+}
