@@ -1,0 +1,21 @@
+timestamp_local=2026-12-17T01:27:26+08:00
+timestamp_utc=2026-12-16T17:27:26+00:00
+--- device
+lrwxrwxrwx 1 root root         7 Dec 16 16:53 /dev/mycobot -> ttyUSB1
+crwxrwxrwx 1 root dialout 188, 1 Dec 17 01:18 /dev/ttyUSB1
+ID_VENDOR_ID=1a86
+ID_MODEL_ID=7523
+ID_SERIAL=1a86_USB_Serial
+ID_PATH=platform-3610000.usb-usb-0:2.1:1.0
+--- process check
+3946235       1 Wed Dec 16 15:28:21 2026    09:59:04 jetson   static_transfor /opt/ros/humble/lib/tf2_ros/static_transform_publisher --frame-id world --child-frame-id base_link --ros-args -r __node:=static_transform_publisher0
+3952147       1 Wed Dec 16 15:30:26 2026    09:56:59 jetson   static_transfor /opt/ros/humble/lib/tf2_ros/static_transform_publisher --frame-id world --child-frame-id base_link --ros-args -r __node:=static_transform_publisher0
+3954442       1 Wed Dec 16 15:31:13 2026    09:56:12 jetson   static_transfor /opt/ros/humble/lib/tf2_ros/static_transform_publisher --frame-id world --child-frame-id base_link --ros-args -r __node:=static_transform_publisher0
+3964534       1 Wed Dec 16 15:34:54 2026    09:52:31 jetson   static_transfor /opt/ros/humble/lib/tf2_ros/static_transform_publisher --frame-id world --child-frame-id base_link --ros-args -r __node:=static_transform_publisher0
+3989682       1 Wed Dec 16 15:44:14 2026    09:43:11 jetson   static_transfor /opt/ros/humble/lib/tf2_ros/static_transform_publisher --frame-id world --child-frame-id base_link --ros-args -r __node:=static_transform_publisher0
+--- processes matching control names
+none
+--- listening port 8766
+none
+--- serial holders via /proc fd scan
+none

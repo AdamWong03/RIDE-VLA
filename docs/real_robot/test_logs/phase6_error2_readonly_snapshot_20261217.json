@@ -1,0 +1,1673 @@
+{
+  "schema": "jetcobot-error2-readonly-snapshot/1",
+  "purpose": "Read-only diagnosis of JetCobot error code 2; no motion or clear command sent",
+  "started_at": "2026-12-17T01:18:05.106+08:00",
+  "host": "yahboom",
+  "platform": "Linux-5.15.148-tegra-aarch64-with-glibc2.35",
+  "python": "3.10.12",
+  "pymycobot_module_version": "3.4.6",
+  "pymycobot_module_file": "/usr/local/lib/python3.10/dist-packages/pymycobot-3.4.6-py3.10.egg/pymycobot/__init__.py",
+  "serial_module_version": "3.5",
+  "port": "/dev/mycobot",
+  "port_resolved": "/dev/ttyUSB1",
+  "serial_holders_before": [],
+  "allowed_query_methods": {
+    "get_robot_version": "ROBOT_VERSION(0x01)",
+    "get_system_version": "SOFTWARE_VERSION(0x02)",
+    "get_basic_version": "GET_BASIC_VERSION",
+    "get_robot_id": "GET_ROBOT_ID",
+    "is_power_on": "IS_POWER_ON(0x12)",
+    "is_controller_connected": "IS_CONTROLLER_CONNECTED(0x14)",
+    "is_paused": "IS_PAUSED(0x27)",
+    "is_moving": "IS_MOVING(0x2B)",
+    "get_fresh_mode": "GET_FRESH_MODE(0x17)",
+    "get_error_information": "GET_ERROR_INFO(0x07)",
+    "read_next_error": "READ_NEXT_ERROR(0x15)",
+    "get_angles": "GET_ANGLES(0x20)",
+    "get_angles_coords": "GET_ANGLES_COORDS(0xD5)",
+    "get_coords": "GET_COORDS(0x23)",
+    "get_encoders": "GET_ENCODERS(0x3D)",
+    "get_encoder": "GET_ENCODER(0x3B)",
+    "get_joint_min_angle": "GET_JOINT_MIN_ANGLE(0x4A)",
+    "get_joint_max_angle": "GET_JOINT_MAX_ANGLE(0x4B)",
+    "is_servo_enable": "IS_SERVO_ENABLE(0x50)",
+    "is_all_servo_enable": "IS_ALL_SERVO_ENABLE(0x51)",
+    "get_servo_status": "GET_SERVO_STATUS(0xE4)",
+    "get_servo_temps": "GET_SERVO_TEMPS(0xE5)",
+    "get_servo_currents": "GET_SERVO_CURRENTS(0xE2)",
+    "get_servo_voltages": "GET_SERVO_VOLTAGES(0xE3)",
+    "get_gripper_value": "GET_GRIPPER_VALUE"
+  },
+  "protocol_constants": {
+    "GET_ERROR_INFO": 7,
+    "CLEAR_ERROR_INFO": 8,
+    "IS_SERVO_ENABLE": 80,
+    "GET_JOINT_MIN_ANGLE": 74,
+    "GET_JOINT_MAX_ANGLE": 75,
+    "GET_ENCODERS": 61,
+    "GET_ANGLES": 32
+  },
+  "setup_queries": {
+    "get_robot_version": {
+      "timestamp": "2026-12-17T01:18:05.114+08:00",
+      "epoch": 1797441485.114966,
+      "method": "get_robot_version",
+      "args": [],
+      "ok": true,
+      "value": 101,
+      "sent_frames_hex": [
+        [
+          "fe",
+          "fe",
+          "02",
+          "01",
+          "fa"
+        ]
+      ],
+      "sent_cmd_bytes": [
+        1
+      ]
+    },
+    "get_system_version": {
+      "timestamp": "2026-12-17T01:18:05.139+08:00",
+      "epoch": 1797441485.139737,
+      "method": "get_system_version",
+      "args": [],
+      "ok": true,
+      "value": 6.5,
+      "sent_frames_hex": [
+        [
+          "fe",
+          "fe",
+          "02",
+          "02",
+          "fa"
+        ]
+      ],
+      "sent_cmd_bytes": [
+        2
+      ]
+    },
+    "get_basic_version": {
+      "timestamp": "2026-12-17T01:18:05.169+08:00",
+      "epoch": 1797441485.1695106,
+      "method": "get_basic_version",
+      "args": [],
+      "ok": true,
+      "value": null,
+      "sent_frames_hex": [
+        [
+          "fe",
+          "fe",
+          "02",
+          "c1",
+          "fa"
+        ]
+      ],
+      "sent_cmd_bytes": [
+        193
+      ]
+    },
+    "get_robot_id": {
+      "timestamp": "2026-12-17T01:18:05.670+08:00",
+      "epoch": 1797441485.6705763,
+      "method": "get_robot_id",
+      "args": [],
+      "ok": true,
+      "value": 0,
+      "sent_frames_hex": [
+        [
+          "fe",
+          "fe",
+          "02",
+          "03",
+          "fa"
+        ]
+      ],
+      "sent_cmd_bytes": [
+        3
+      ]
+    },
+    "is_power_on": {
+      "timestamp": "2026-12-17T01:18:05.699+08:00",
+      "epoch": 1797441485.6995218,
+      "method": "is_power_on",
+      "args": [],
+      "ok": true,
+      "value": 1,
+      "sent_frames_hex": [
+        [
+          "fe",
+          "fe",
+          "02",
+          "12",
+          "fa"
+        ]
+      ],
+      "sent_cmd_bytes": [
+        18
+      ]
+    },
+    "is_controller_connected": {
+      "timestamp": "2026-12-17T01:18:05.729+08:00",
+      "epoch": 1797441485.729486,
+      "method": "is_controller_connected",
+      "args": [],
+      "ok": true,
+      "value": 1,
+      "sent_frames_hex": [
+        [
+          "fe",
+          "fe",
+          "02",
+          "14",
+          "fa"
+        ]
+      ],
+      "sent_cmd_bytes": [
+        20
+      ]
+    },
+    "is_paused": {
+      "timestamp": "2026-12-17T01:18:05.759+08:00",
+      "epoch": 1797441485.7594075,
+      "method": "is_paused",
+      "args": [],
+      "ok": true,
+      "value": 0,
+      "sent_frames_hex": [
+        [
+          "fe",
+          "fe",
+          "02",
+          "27",
+          "fa"
+        ]
+      ],
+      "sent_cmd_bytes": [
+        39
+      ]
+    },
+    "is_moving": {
+      "timestamp": "2026-12-17T01:18:05.789+08:00",
+      "epoch": 1797441485.789428,
+      "method": "is_moving",
+      "args": [],
+      "ok": true,
+      "value": 0,
+      "sent_frames_hex": [
+        [
+          "fe",
+          "fe",
+          "02",
+          "2b",
+          "fa"
+        ]
+      ],
+      "sent_cmd_bytes": [
+        43
+      ]
+    },
+    "get_fresh_mode": {
+      "timestamp": "2026-12-17T01:18:05.825+08:00",
+      "epoch": 1797441485.8252676,
+      "method": "get_fresh_mode",
+      "args": [],
+      "ok": true,
+      "value": 1,
+      "sent_frames_hex": [
+        [
+          "fe",
+          "fe",
+          "02",
+          "17",
+          "fa"
+        ]
+      ],
+      "sent_cmd_bytes": [
+        23
+      ]
+    },
+    "get_error_information": {
+      "timestamp": "2026-12-17T01:18:05.855+08:00",
+      "epoch": 1797441485.8557806,
+      "method": "get_error_information",
+      "args": [],
+      "ok": true,
+      "value": 2,
+      "sent_frames_hex": [
+        [
+          "fe",
+          "fe",
+          "02",
+          "07",
+          "fa"
+        ]
+      ],
+      "sent_cmd_bytes": [
+        7
+      ]
+    },
+    "read_next_error": {
+      "timestamp": "2026-12-17T01:18:05.885+08:00",
+      "epoch": 1797441485.8858416,
+      "method": "read_next_error",
+      "args": [],
+      "ok": true,
+      "value": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "sent_frames_hex": [
+        [
+          "fe",
+          "fe",
+          "02",
+          "15",
+          "fa"
+        ]
+      ],
+      "sent_cmd_bytes": [
+        21
+      ]
+    },
+    "get_gripper_value": {
+      "timestamp": "2026-12-17T01:18:05.922+08:00",
+      "epoch": 1797441485.9223258,
+      "method": "get_gripper_value",
+      "args": [],
+      "ok": true,
+      "value": 98,
+      "sent_frames_hex": [
+        [
+          "fe",
+          "fe",
+          "02",
+          "65",
+          "fa"
+        ]
+      ],
+      "sent_cmd_bytes": [
+        101
+      ]
+    },
+    "joint_limits": {
+      "1": {
+        "get_joint_min_angle": {
+          "timestamp": "2026-12-17T01:18:05.958+08:00",
+          "epoch": 1797441485.9587228,
+          "method": "get_joint_min_angle",
+          "args": [
+            1
+          ],
+          "ok": true,
+          "value": -168.0,
+          "sent_frames_hex": [
+            [
+              "fe",
+              "fe",
+              "03",
+              "4a",
+              "01",
+              "fa"
+            ]
+          ],
+          "sent_cmd_bytes": [
+            74
+          ]
+        },
+        "get_joint_max_angle": {
+          "timestamp": "2026-12-17T01:18:06.018+08:00",
+          "epoch": 1797441486.0187836,
+          "method": "get_joint_max_angle",
+          "args": [
+            1
+          ],
+          "ok": true,
+          "value": 168.0,
+          "sent_frames_hex": [
+            [
+              "fe",
+              "fe",
+              "03",
+              "4b",
+              "01",
+              "fa"
+            ]
+          ],
+          "sent_cmd_bytes": [
+            75
+          ]
+        }
+      },
+      "2": {
+        "get_joint_min_angle": {
+          "timestamp": "2026-12-17T01:18:06.049+08:00",
+          "epoch": 1797441486.0497532,
+          "method": "get_joint_min_angle",
+          "args": [
+            2
+          ],
+          "ok": true,
+          "value": -135.0,
+          "sent_frames_hex": [
+            [
+              "fe",
+              "fe",
+              "03",
+              "4a",
+              "02",
+              "fa"
+            ]
+          ],
+          "sent_cmd_bytes": [
+            74
+          ]
+        },
+        "get_joint_max_angle": {
+          "timestamp": "2026-12-17T01:18:06.080+08:00",
+          "epoch": 1797441486.080651,
+          "method": "get_joint_max_angle",
+          "args": [
+            2
+          ],
+          "ok": true,
+          "value": 135.0,
+          "sent_frames_hex": [
+            [
+              "fe",
+              "fe",
+              "03",
+              "4b",
+              "02",
+              "fa"
+            ]
+          ],
+          "sent_cmd_bytes": [
+            75
+          ]
+        }
+      },
+      "3": {
+        "get_joint_min_angle": {
+          "timestamp": "2026-12-17T01:18:06.111+08:00",
+          "epoch": 1797441486.1117322,
+          "method": "get_joint_min_angle",
+          "args": [
+            3
+          ],
+          "ok": true,
+          "value": -150.0,
+          "sent_frames_hex": [
+            [
+              "fe",
+              "fe",
+              "03",
+              "4a",
+              "03",
+              "fa"
+            ]
+          ],
+          "sent_cmd_bytes": [
+            74
+          ]
+        },
+        "get_joint_max_angle": {
+          "timestamp": "2026-12-17T01:18:06.142+08:00",
+          "epoch": 1797441486.1427994,
+          "method": "get_joint_max_angle",
+          "args": [
+            3
+          ],
+          "ok": true,
+          "value": 150.0,
+          "sent_frames_hex": [
+            [
+              "fe",
+              "fe",
+              "03",
+              "4b",
+              "03",
+              "fa"
+            ]
+          ],
+          "sent_cmd_bytes": [
+            75
+          ]
+        }
+      },
+      "4": {
+        "get_joint_min_angle": {
+          "timestamp": "2026-12-17T01:18:06.173+08:00",
+          "epoch": 1797441486.1740344,
+          "method": "get_joint_min_angle",
+          "args": [
+            4
+          ],
+          "ok": true,
+          "value": -145.0,
+          "sent_frames_hex": [
+            [
+              "fe",
+              "fe",
+              "03",
+              "4a",
+              "04",
+              "fa"
+            ]
+          ],
+          "sent_cmd_bytes": [
+            74
+          ]
+        },
+        "get_joint_max_angle": {
+          "timestamp": "2026-12-17T01:18:06.204+08:00",
+          "epoch": 1797441486.2050257,
+          "method": "get_joint_max_angle",
+          "args": [
+            4
+          ],
+          "ok": true,
+          "value": 145.0,
+          "sent_frames_hex": [
+            [
+              "fe",
+              "fe",
+              "03",
+              "4b",
+              "04",
+              "fa"
+            ]
+          ],
+          "sent_cmd_bytes": [
+            75
+          ]
+        }
+      },
+      "5": {
+        "get_joint_min_angle": {
+          "timestamp": "2026-12-17T01:18:06.235+08:00",
+          "epoch": 1797441486.235959,
+          "method": "get_joint_min_angle",
+          "args": [
+            5
+          ],
+          "ok": true,
+          "value": -165.0,
+          "sent_frames_hex": [
+            [
+              "fe",
+              "fe",
+              "03",
+              "4a",
+              "05",
+              "fa"
+            ]
+          ],
+          "sent_cmd_bytes": [
+            74
+          ]
+        },
+        "get_joint_max_angle": {
+          "timestamp": "2026-12-17T01:18:06.266+08:00",
+          "epoch": 1797441486.2666101,
+          "method": "get_joint_max_angle",
+          "args": [
+            5
+          ],
+          "ok": true,
+          "value": 165.0,
+          "sent_frames_hex": [
+            [
+              "fe",
+              "fe",
+              "03",
+              "4b",
+              "05",
+              "fa"
+            ]
+          ],
+          "sent_cmd_bytes": [
+            75
+          ]
+        }
+      },
+      "6": {
+        "get_joint_min_angle": {
+          "timestamp": "2026-12-17T01:18:06.297+08:00",
+          "epoch": 1797441486.2977152,
+          "method": "get_joint_min_angle",
+          "args": [
+            6
+          ],
+          "ok": true,
+          "value": -180.0,
+          "sent_frames_hex": [
+            [
+              "fe",
+              "fe",
+              "03",
+              "4a",
+              "06",
+              "fa"
+            ]
+          ],
+          "sent_cmd_bytes": [
+            74
+          ]
+        },
+        "get_joint_max_angle": {
+          "timestamp": "2026-12-17T01:18:06.328+08:00",
+          "epoch": 1797441486.3287323,
+          "method": "get_joint_max_angle",
+          "args": [
+            6
+          ],
+          "ok": true,
+          "value": 180.0,
+          "sent_frames_hex": [
+            [
+              "fe",
+              "fe",
+              "03",
+              "4b",
+              "06",
+              "fa"
+            ]
+          ],
+          "sent_cmd_bytes": [
+            75
+          ]
+        }
+      }
+    },
+    "servo": {
+      "per_joint_enable": {
+        "1": {
+          "timestamp": "2026-12-17T01:18:06.396+08:00",
+          "epoch": 1797441486.3961728,
+          "method": "is_servo_enable",
+          "args": [
+            1
+          ],
+          "ok": true,
+          "value": 1,
+          "sent_frames_hex": [
+            [
+              "fe",
+              "fe",
+              "03",
+              "50",
+              "01",
+              "fa"
+            ]
+          ],
+          "sent_cmd_bytes": [
+            80
+          ]
+        },
+        "2": {
+          "timestamp": "2026-12-17T01:18:06.432+08:00",
+          "epoch": 1797441486.43214,
+          "method": "is_servo_enable",
+          "args": [
+            2
+          ],
+          "ok": true,
+          "value": 1,
+          "sent_frames_hex": [
+            [
+              "fe",
+              "fe",
+              "03",
+              "50",
+              "02",
+              "fa"
+            ]
+          ],
+          "sent_cmd_bytes": [
+            80
+          ]
+        },
+        "3": {
+          "timestamp": "2026-12-17T01:18:06.468+08:00",
+          "epoch": 1797441486.4680884,
+          "method": "is_servo_enable",
+          "args": [
+            3
+          ],
+          "ok": true,
+          "value": 1,
+          "sent_frames_hex": [
+            [
+              "fe",
+              "fe",
+              "03",
+              "50",
+              "03",
+              "fa"
+            ]
+          ],
+          "sent_cmd_bytes": [
+            80
+          ]
+        },
+        "4": {
+          "timestamp": "2026-12-17T01:18:06.504+08:00",
+          "epoch": 1797441486.504135,
+          "method": "is_servo_enable",
+          "args": [
+            4
+          ],
+          "ok": true,
+          "value": 1,
+          "sent_frames_hex": [
+            [
+              "fe",
+              "fe",
+              "03",
+              "50",
+              "04",
+              "fa"
+            ]
+          ],
+          "sent_cmd_bytes": [
+            80
+          ]
+        },
+        "5": {
+          "timestamp": "2026-12-17T01:18:06.540+08:00",
+          "epoch": 1797441486.5401688,
+          "method": "is_servo_enable",
+          "args": [
+            5
+          ],
+          "ok": true,
+          "value": 1,
+          "sent_frames_hex": [
+            [
+              "fe",
+              "fe",
+              "03",
+              "50",
+              "05",
+              "fa"
+            ]
+          ],
+          "sent_cmd_bytes": [
+            80
+          ]
+        },
+        "6": {
+          "timestamp": "2026-12-17T01:18:06.575+08:00",
+          "epoch": 1797441486.5760462,
+          "method": "is_servo_enable",
+          "args": [
+            6
+          ],
+          "ok": true,
+          "value": 1,
+          "sent_frames_hex": [
+            [
+              "fe",
+              "fe",
+              "03",
+              "50",
+              "06",
+              "fa"
+            ]
+          ],
+          "sent_cmd_bytes": [
+            80
+          ]
+        }
+      },
+      "all_servo_enable": {
+        "timestamp": "2026-12-17T01:18:06.359+08:00",
+        "epoch": 1797441486.3597217,
+        "method": "is_all_servo_enable",
+        "args": [],
+        "ok": true,
+        "value": 1,
+        "sent_frames_hex": [
+          [
+            "fe",
+            "fe",
+            "02",
+            "51",
+            "fa"
+          ]
+        ],
+        "sent_cmd_bytes": [
+          81
+        ]
+      },
+      "get_servo_status": {
+        "timestamp": "2026-12-17T01:18:06.611+08:00",
+        "epoch": 1797441486.6119854,
+        "method": "get_servo_status",
+        "args": [],
+        "ok": true,
+        "value": [
+          0,
+          0,
+          0
+        ],
+        "sent_frames_hex": [
+          [
+            "fe",
+            "fe",
+            "02",
+            "e4",
+            "fa"
+          ]
+        ],
+        "sent_cmd_bytes": [
+          228
+        ]
+      },
+      "get_servo_temps": {
+        "timestamp": "2026-12-17T01:18:06.648+08:00",
+        "epoch": 1797441486.6483607,
+        "method": "get_servo_temps",
+        "args": [],
+        "ok": true,
+        "value": [
+          9000,
+          10540,
+          12324
+        ],
+        "sent_frames_hex": [
+          [
+            "fe",
+            "fe",
+            "02",
+            "e5",
+            "fa"
+          ]
+        ],
+        "sent_cmd_bytes": [
+          229
+        ]
+      },
+      "get_servo_currents": {
+        "timestamp": "2026-12-17T01:18:06.684+08:00",
+        "epoch": 1797441486.6847193,
+        "method": "get_servo_currents",
+        "args": [],
+        "ok": true,
+        "value": null,
+        "sent_frames_hex": [
+          [
+            "fe",
+            "fe",
+            "02",
+            "e2",
+            "fa"
+          ]
+        ],
+        "sent_cmd_bytes": [
+          226
+        ]
+      },
+      "get_servo_voltages": {
+        "timestamp": "2026-12-17T01:18:07.185+08:00",
+        "epoch": 1797441487.185556,
+        "method": "get_servo_voltages",
+        "args": [],
+        "ok": true,
+        "value": [
+          3135.3,
+          3105.2,
+          1902.1
+        ],
+        "sent_frames_hex": [
+          [
+            "fe",
+            "fe",
+            "02",
+            "e3",
+            "fa"
+          ]
+        ],
+        "sent_cmd_bytes": [
+          227
+        ]
+      }
+    },
+    "single_encoders": {
+      "1": {
+        "timestamp": "2026-12-17T01:18:07.220+08:00",
+        "epoch": 1797441487.220457,
+        "method": "get_encoder",
+        "args": [
+          1
+        ],
+        "ok": true,
+        "value": 2037,
+        "sent_frames_hex": [
+          [
+            "fe",
+            "fe",
+            "03",
+            "3b",
+            "01",
+            "fa"
+          ]
+        ],
+        "sent_cmd_bytes": [
+          59
+        ]
+      },
+      "2": {
+        "timestamp": "2026-12-17T01:18:07.256+08:00",
+        "epoch": 1797441487.2560585,
+        "method": "get_encoder",
+        "args": [
+          2
+        ],
+        "ok": true,
+        "value": 1909,
+        "sent_frames_hex": [
+          [
+            "fe",
+            "fe",
+            "03",
+            "3b",
+            "02",
+            "fa"
+          ]
+        ],
+        "sent_cmd_bytes": [
+          59
+        ]
+      },
+      "3": {
+        "timestamp": "2026-12-17T01:18:07.291+08:00",
+        "epoch": 1797441487.2919796,
+        "method": "get_encoder",
+        "args": [
+          3
+        ],
+        "ok": true,
+        "value": 859,
+        "sent_frames_hex": [
+          [
+            "fe",
+            "fe",
+            "03",
+            "3b",
+            "03",
+            "fa"
+          ]
+        ],
+        "sent_cmd_bytes": [
+          59
+        ]
+      },
+      "4": {
+        "timestamp": "2026-12-17T01:18:07.328+08:00",
+        "epoch": 1797441487.3281176,
+        "method": "get_encoder",
+        "args": [
+          4
+        ],
+        "ok": true,
+        "value": 2206,
+        "sent_frames_hex": [
+          [
+            "fe",
+            "fe",
+            "03",
+            "3b",
+            "04",
+            "fa"
+          ]
+        ],
+        "sent_cmd_bytes": [
+          59
+        ]
+      },
+      "5": {
+        "timestamp": "2026-12-17T01:18:07.364+08:00",
+        "epoch": 1797441487.3643663,
+        "method": "get_encoder",
+        "args": [
+          5
+        ],
+        "ok": true,
+        "value": 1842,
+        "sent_frames_hex": [
+          [
+            "fe",
+            "fe",
+            "03",
+            "3b",
+            "05",
+            "fa"
+          ]
+        ],
+        "sent_cmd_bytes": [
+          59
+        ]
+      },
+      "6": {
+        "timestamp": "2026-12-17T01:18:07.400+08:00",
+        "epoch": 1797441487.4001615,
+        "method": "get_encoder",
+        "args": [
+          6
+        ],
+        "ok": true,
+        "value": 1583,
+        "sent_frames_hex": [
+          [
+            "fe",
+            "fe",
+            "03",
+            "3b",
+            "06",
+            "fa"
+          ]
+        ],
+        "sent_cmd_bytes": [
+          59
+        ]
+      }
+    }
+  },
+  "polls": [
+    {
+      "index": 0,
+      "started_at": "2026-12-17T01:18:07.436+08:00",
+      "started_epoch": 1797441487.436056,
+      "get_error_information": {
+        "timestamp": "2026-12-17T01:18:07.436+08:00",
+        "epoch": 1797441487.4360845,
+        "method": "get_error_information",
+        "args": [],
+        "ok": true,
+        "value": 2,
+        "sent_frames_hex": [
+          [
+            "fe",
+            "fe",
+            "02",
+            "07",
+            "fa"
+          ]
+        ],
+        "sent_cmd_bytes": [
+          7
+        ]
+      },
+      "read_next_error": {
+        "timestamp": "2026-12-17T01:18:07.466+08:00",
+        "epoch": 1797441487.4665198,
+        "method": "read_next_error",
+        "args": [],
+        "ok": true,
+        "value": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "sent_frames_hex": [
+          [
+            "fe",
+            "fe",
+            "02",
+            "15",
+            "fa"
+          ]
+        ],
+        "sent_cmd_bytes": [
+          21
+        ]
+      },
+      "is_moving": {
+        "timestamp": "2026-12-17T01:18:07.503+08:00",
+        "epoch": 1797441487.5033698,
+        "method": "is_moving",
+        "args": [],
+        "ok": true,
+        "value": 0,
+        "sent_frames_hex": [
+          [
+            "fe",
+            "fe",
+            "02",
+            "2b",
+            "fa"
+          ]
+        ],
+        "sent_cmd_bytes": [
+          43
+        ]
+      },
+      "is_paused": {
+        "timestamp": "2026-12-17T01:18:07.538+08:00",
+        "epoch": 1797441487.53888,
+        "method": "is_paused",
+        "args": [],
+        "ok": true,
+        "value": 0,
+        "sent_frames_hex": [
+          [
+            "fe",
+            "fe",
+            "02",
+            "27",
+            "fa"
+          ]
+        ],
+        "sent_cmd_bytes": [
+          39
+        ]
+      },
+      "get_angles": {
+        "timestamp": "2026-12-17T01:18:07.569+08:00",
+        "epoch": 1797441487.5694873,
+        "method": "get_angles",
+        "args": [],
+        "ok": true,
+        "value": [
+          0.96,
+          12.21,
+          -104.5,
+          -13.88,
+          18.1,
+          40.86
+        ],
+        "sent_frames_hex": [
+          [
+            "fe",
+            "fe",
+            "02",
+            "20",
+            "fa"
+          ]
+        ],
+        "sent_cmd_bytes": [
+          32
+        ]
+      },
+      "get_angles_coords": {
+        "timestamp": "2026-12-17T01:18:07.605+08:00",
+        "epoch": 1797441487.6054037,
+        "method": "get_angles_coords",
+        "args": [],
+        "ok": true,
+        "value": [
+          0.96,
+          12.21,
+          -104.5,
+          -13.88,
+          18.1,
+          40.86,
+          130.7,
+          -47.3,
+          170.5,
+          156.02,
+          2.49,
+          -133.02
+        ],
+        "sent_frames_hex": [
+          [
+            "fe",
+            "fe",
+            "02",
+            "d5",
+            "fa"
+          ]
+        ],
+        "sent_cmd_bytes": [
+          213
+        ]
+      },
+      "get_encoders": {
+        "timestamp": "2026-12-17T01:18:07.641+08:00",
+        "epoch": 1797441487.6416438,
+        "method": "get_encoders",
+        "args": [],
+        "ok": true,
+        "value": [
+          2037,
+          1909,
+          859,
+          2206,
+          1842,
+          1583
+        ],
+        "sent_frames_hex": [
+          [
+            "fe",
+            "fe",
+            "02",
+            "3d",
+            "fa"
+          ]
+        ],
+        "sent_cmd_bytes": [
+          61
+        ]
+      },
+      "is_all_servo_enable": {
+        "timestamp": "2026-12-17T01:18:07.678+08:00",
+        "epoch": 1797441487.6786165,
+        "method": "is_all_servo_enable",
+        "args": [],
+        "ok": true,
+        "value": 1,
+        "sent_frames_hex": [
+          [
+            "fe",
+            "fe",
+            "02",
+            "51",
+            "fa"
+          ]
+        ],
+        "sent_cmd_bytes": [
+          81
+        ]
+      }
+    },
+    {
+      "index": 1,
+      "started_at": "2026-12-17T01:18:09.716+08:00",
+      "started_epoch": 1797441489.7161098,
+      "get_error_information": {
+        "timestamp": "2026-12-17T01:18:09.716+08:00",
+        "epoch": 1797441489.716151,
+        "method": "get_error_information",
+        "args": [],
+        "ok": true,
+        "value": 2,
+        "sent_frames_hex": [
+          [
+            "fe",
+            "fe",
+            "02",
+            "07",
+            "fa"
+          ]
+        ],
+        "sent_cmd_bytes": [
+          7
+        ]
+      },
+      "read_next_error": {
+        "timestamp": "2026-12-17T01:18:09.744+08:00",
+        "epoch": 1797441489.7446601,
+        "method": "read_next_error",
+        "args": [],
+        "ok": true,
+        "value": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "sent_frames_hex": [
+          [
+            "fe",
+            "fe",
+            "02",
+            "15",
+            "fa"
+          ]
+        ],
+        "sent_cmd_bytes": [
+          21
+        ]
+      },
+      "is_moving": {
+        "timestamp": "2026-12-17T01:18:09.781+08:00",
+        "epoch": 1797441489.7810767,
+        "method": "is_moving",
+        "args": [],
+        "ok": true,
+        "value": 0,
+        "sent_frames_hex": [
+          [
+            "fe",
+            "fe",
+            "02",
+            "2b",
+            "fa"
+          ]
+        ],
+        "sent_cmd_bytes": [
+          43
+        ]
+      },
+      "is_paused": {
+        "timestamp": "2026-12-17T01:18:09.816+08:00",
+        "epoch": 1797441489.8168297,
+        "method": "is_paused",
+        "args": [],
+        "ok": true,
+        "value": 0,
+        "sent_frames_hex": [
+          [
+            "fe",
+            "fe",
+            "02",
+            "27",
+            "fa"
+          ]
+        ],
+        "sent_cmd_bytes": [
+          39
+        ]
+      },
+      "get_angles": {
+        "timestamp": "2026-12-17T01:18:09.847+08:00",
+        "epoch": 1797441489.8474042,
+        "method": "get_angles",
+        "args": [],
+        "ok": true,
+        "value": [
+          0.96,
+          12.21,
+          -104.5,
+          -13.88,
+          18.1,
+          40.86
+        ],
+        "sent_frames_hex": [
+          [
+            "fe",
+            "fe",
+            "02",
+            "20",
+            "fa"
+          ]
+        ],
+        "sent_cmd_bytes": [
+          32
+        ]
+      },
+      "get_angles_coords": {
+        "timestamp": "2026-12-17T01:18:09.883+08:00",
+        "epoch": 1797441489.8836462,
+        "method": "get_angles_coords",
+        "args": [],
+        "ok": true,
+        "value": [
+          0.96,
+          12.21,
+          -104.5,
+          -13.88,
+          18.1,
+          40.86,
+          130.7,
+          -47.3,
+          170.5,
+          156.02,
+          2.49,
+          -133.02
+        ],
+        "sent_frames_hex": [
+          [
+            "fe",
+            "fe",
+            "02",
+            "d5",
+            "fa"
+          ]
+        ],
+        "sent_cmd_bytes": [
+          213
+        ]
+      },
+      "get_encoders": {
+        "timestamp": "2026-12-17T01:18:09.919+08:00",
+        "epoch": 1797441489.920039,
+        "method": "get_encoders",
+        "args": [],
+        "ok": true,
+        "value": [
+          2037,
+          1909,
+          859,
+          2206,
+          1842,
+          1583
+        ],
+        "sent_frames_hex": [
+          [
+            "fe",
+            "fe",
+            "02",
+            "3d",
+            "fa"
+          ]
+        ],
+        "sent_cmd_bytes": [
+          61
+        ]
+      },
+      "is_all_servo_enable": {
+        "timestamp": "2026-12-17T01:18:09.956+08:00",
+        "epoch": 1797441489.956815,
+        "method": "is_all_servo_enable",
+        "args": [],
+        "ok": true,
+        "value": 1,
+        "sent_frames_hex": [
+          [
+            "fe",
+            "fe",
+            "02",
+            "51",
+            "fa"
+          ]
+        ],
+        "sent_cmd_bytes": [
+          81
+        ]
+      }
+    },
+    {
+      "index": 2,
+      "started_at": "2026-12-17T01:18:11.994+08:00",
+      "started_epoch": 1797441491.9941318,
+      "get_error_information": {
+        "timestamp": "2026-12-17T01:18:11.994+08:00",
+        "epoch": 1797441491.9941742,
+        "method": "get_error_information",
+        "args": [],
+        "ok": true,
+        "value": 2,
+        "sent_frames_hex": [
+          [
+            "fe",
+            "fe",
+            "02",
+            "07",
+            "fa"
+          ]
+        ],
+        "sent_cmd_bytes": [
+          7
+        ]
+      },
+      "read_next_error": {
+        "timestamp": "2026-12-17T01:18:12.022+08:00",
+        "epoch": 1797441492.0225604,
+        "method": "read_next_error",
+        "args": [],
+        "ok": true,
+        "value": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "sent_frames_hex": [
+          [
+            "fe",
+            "fe",
+            "02",
+            "15",
+            "fa"
+          ]
+        ],
+        "sent_cmd_bytes": [
+          21
+        ]
+      },
+      "is_moving": {
+        "timestamp": "2026-12-17T01:18:12.059+08:00",
+        "epoch": 1797441492.059204,
+        "method": "is_moving",
+        "args": [],
+        "ok": true,
+        "value": 0,
+        "sent_frames_hex": [
+          [
+            "fe",
+            "fe",
+            "02",
+            "2b",
+            "fa"
+          ]
+        ],
+        "sent_cmd_bytes": [
+          43
+        ]
+      },
+      "is_paused": {
+        "timestamp": "2026-12-17T01:18:12.094+08:00",
+        "epoch": 1797441492.0949476,
+        "method": "is_paused",
+        "args": [],
+        "ok": true,
+        "value": 0,
+        "sent_frames_hex": [
+          [
+            "fe",
+            "fe",
+            "02",
+            "27",
+            "fa"
+          ]
+        ],
+        "sent_cmd_bytes": [
+          39
+        ]
+      },
+      "get_angles": {
+        "timestamp": "2026-12-17T01:18:12.125+08:00",
+        "epoch": 1797441492.1254685,
+        "method": "get_angles",
+        "args": [],
+        "ok": true,
+        "value": [
+          0.96,
+          12.21,
+          -104.5,
+          -13.88,
+          18.1,
+          40.86
+        ],
+        "sent_frames_hex": [
+          [
+            "fe",
+            "fe",
+            "02",
+            "20",
+            "fa"
+          ]
+        ],
+        "sent_cmd_bytes": [
+          32
+        ]
+      },
+      "get_angles_coords": {
+        "timestamp": "2026-12-17T01:18:12.161+08:00",
+        "epoch": 1797441492.1614003,
+        "method": "get_angles_coords",
+        "args": [],
+        "ok": true,
+        "value": [
+          0.96,
+          12.21,
+          -104.5,
+          -13.88,
+          18.1,
+          40.86,
+          130.7,
+          -47.3,
+          170.5,
+          156.02,
+          2.49,
+          -133.02
+        ],
+        "sent_frames_hex": [
+          [
+            "fe",
+            "fe",
+            "02",
+            "d5",
+            "fa"
+          ]
+        ],
+        "sent_cmd_bytes": [
+          213
+        ]
+      },
+      "get_encoders": {
+        "timestamp": "2026-12-17T01:18:12.197+08:00",
+        "epoch": 1797441492.1976345,
+        "method": "get_encoders",
+        "args": [],
+        "ok": true,
+        "value": [
+          2037,
+          1909,
+          859,
+          2206,
+          1842,
+          1583
+        ],
+        "sent_frames_hex": [
+          [
+            "fe",
+            "fe",
+            "02",
+            "3d",
+            "fa"
+          ]
+        ],
+        "sent_cmd_bytes": [
+          61
+        ]
+      },
+      "is_all_servo_enable": {
+        "timestamp": "2026-12-17T01:18:12.234+08:00",
+        "epoch": 1797441492.2345188,
+        "method": "is_all_servo_enable",
+        "args": [],
+        "ok": true,
+        "value": 1,
+        "sent_frames_hex": [
+          [
+            "fe",
+            "fe",
+            "02",
+            "51",
+            "fa"
+          ]
+        ],
+        "sent_cmd_bytes": [
+          81
+        ]
+      }
+    }
+  ],
+  "write_audit": {
+    "total_frames_sent": 65,
+    "observed_cmd_bytes": [
+      1,
+      2,
+      3,
+      7,
+      18,
+      20,
+      21,
+      23,
+      32,
+      39,
+      43,
+      59,
+      61,
+      74,
+      75,
+      80,
+      81,
+      101,
+      193,
+      213,
+      226,
+      227,
+      228,
+      229
+    ],
+    "observed_cmd_bytes_hex": [
+      "0x01",
+      "0x02",
+      "0x03",
+      "0x07",
+      "0x12",
+      "0x14",
+      "0x15",
+      "0x17",
+      "0x20",
+      "0x27",
+      "0x2b",
+      "0x3b",
+      "0x3d",
+      "0x4a",
+      "0x4b",
+      "0x50",
+      "0x51",
+      "0x65",
+      "0xc1",
+      "0xd5",
+      "0xe2",
+      "0xe3",
+      "0xe4",
+      "0xe5"
+    ],
+    "expected_query_cmd_bytes": [
+      1,
+      2,
+      3,
+      7,
+      18,
+      20,
+      21,
+      23,
+      32,
+      35,
+      39,
+      43,
+      59,
+      61,
+      74,
+      75,
+      80,
+      81,
+      101,
+      193,
+      213,
+      226,
+      227,
+      228,
+      229
+    ],
+    "non_query_cmd_bytes": [],
+    "clear_error_information_called": false,
+    "motion_or_config_setter_called": false
+  },
+  "finished_at": "2026-12-17T01:18:12.271+08:00",
+  "serial_holders_after": []
+}

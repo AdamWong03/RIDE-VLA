@@ -1,5 +1,7 @@
 # JetCobot 错误状态 `error_information = 2` 只读诊断报告
 
+> **2026-12-17 专项排查更新**：本文件保留为 2026-12-16 早期只读快照与当时待确认问题记录；官方 SDK 已确认 `2` 为第二关节限位异常、`clear_error_information()` 为官方清错接口，历史日志、当前只读状态（含编码器/固件限位/三轮复读）、pymycobot 3.4.6 实现核对及最小化现场清错复查流程见 `error_code2_focused_investigation_20261217.md`。旧文中“厂商未确认”“有符号 int8”等表述以新报告为准；当前仍未执行清错或任何运动。
+
 日期：2026-12-16（Asia/Shanghai）  
 范围：仅使用 pymycobot 只读 getter、已有厂商/工程文件与历史运行日志进行诊断。**未清除错误、未修改限位/保护/模式、未发送任何运动或夹爪写入指令。**  
 原始只读读数：`docs/real_robot/test_logs/phase3_error_code2_readonly.json`（由 `/tmp/errdiag_readonly.py` 在 Jetson 上直接读取 `/dev/mycobot`，1000000 baud 生成）。
