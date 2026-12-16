@@ -345,7 +345,7 @@ def configure_rank_caches() -> None:
 def main(argv: Sequence[str] | None = None) -> int:
     args = parse_args(argv)
     configure_rank_caches()
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", force=True)
     world, rank, device = setup_distributed()
     is_main = rank == 0
     torch.manual_seed(args.seed + rank)
