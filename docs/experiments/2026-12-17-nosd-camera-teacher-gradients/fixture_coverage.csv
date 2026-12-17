@@ -1,0 +1,41 @@
+suite,task,fixture_keys,goal_mentions,fixtures,goal_direct,qmark,reset_mm,reset_deg,first_mm,first_deg,train,frames,distinct,max_shared,max_shared_frames,median_mm,max_mm,median_deg,max_deg,native_median_mm,native_max_mm,native_median_deg,repeat_max_mae
+libero_spatial,pick_up_the_black_bowl_between_the_plate_and_the_ramekin_and_place_it_on_the_plate,wooden_cabinet_1 flat_stove_1,,2,0,d3f511959aa1f06b,0,1.7075472925e-06,0,1.7075472925e-06,43,4311,43,1,168,13.59243455,25.947883047,1.1890922732,3.5377018914,9.9691504478,20.055257172,0.78430898898,0
+libero_spatial,pick_up_the_black_bowl_from_table_center_and_place_it_on_the_plate,wooden_cabinet_1 flat_stove_1,,2,0,d3f511959aa1f06b,0,1.7075472925e-06,0,1.7075472925e-06,39,4500,39,1,143,13.224968107,25.822489597,1.1362273033,3.4754776295,11.355666961,18.702922845,1.1381507659,0
+libero_spatial,pick_up_the_black_bowl_in_the_top_drawer_of_the_wooden_cabinet_and_place_it_on_the_plate,wooden_cabinet_1 flat_stove_1,,2,0,0ab7e579bfc40884,17.1134141,1.4048752857,11.177121991,0.090278418822,39,5773,39,1,182,12.774129364,23.244509588,1.0840064976,3.4869218751,13.622765325,21.107537,0.82040995583,0
+libero_spatial,pick_up_the_black_bowl_next_to_the_cookie_box_and_place_it_on_the_plate,wooden_cabinet_1 flat_stove_1,,2,0,3bab13fdf52d47d0,0,1.7075472925e-06,0,1.7075472925e-06,43,5374,43,1,155,13.938933747,26.141655361,1.1642865668,3.5452452655,12.682584373,19.634492924,1.7321093263,0
+libero_spatial,pick_up_the_black_bowl_next_to_the_plate_and_place_it_on_the_plate,wooden_cabinet_1 flat_stove_1,,2,0,d3f511959aa1f06b,0,1.7075472925e-06,0,1.7075472925e-06,44,5135,44,1,173,12.730208137,23.435366399,1.0691586819,3.3694010054,11.840577819,18.584749431,1.0358428888,0
+libero_spatial,pick_up_the_black_bowl_next_to_the_ramekin_and_place_it_on_the_plate,wooden_cabinet_1 flat_stove_1,,2,0,d3f511959aa1f06b,0,1.7075472925e-06,0,1.7075472925e-06,44,5813,44,1,189,13.702420279,24.740039957,1.1170264051,3.4555305478,10.731418907,19.742666576,0.7156308285,0
+libero_spatial,pick_up_the_black_bowl_on_the_cookie_box_and_place_it_on_the_plate,wooden_cabinet_1 flat_stove_1,,2,0,98a9768fc06bba8a,0,0,0,0,41,4091,41,1,129,13.463001768,26.912232069,1.1035610423,3.4088253582,14.164705311,22.139251301,1.1732031797,0
+libero_spatial,pick_up_the_black_bowl_on_the_ramekin_and_place_it_on_the_plate,wooden_cabinet_1 flat_stove_1,,2,0,98a9768fc06bba8a,0,0,0,0,39,4472,39,1,154,13.345750972,24.595826679,1.1111229224,3.5038207123,13.248760448,21.692433732,1.7701348279,0
+libero_spatial,pick_up_the_black_bowl_on_the_stove_and_place_it_on_the_plate,wooden_cabinet_1 flat_stove_1,,2,0,98a9768fc06bba8a,0,0,0,0,35,4747,35,1,167,11.745871147,24.655771849,0.95481442053,3.3867794886,12.071766734,22.146942814,1.2190174298,5.5948894442e-05
+libero_spatial,pick_up_the_black_bowl_on_the_wooden_cabinet_and_place_it_on_the_plate,wooden_cabinet_1 flat_stove_1,,2,0,98a9768fc06bba8a,0,0,0,0,44,6092,44,1,193,14.052792115,26.981834074,1.0714023692,3.3113562251,13.7406326,20.062044014,1.954111327,0
+libero_object,pick_up_the_alphabet_soup_and_place_it_in_the_basket,,,0,0,e3b0c44298fc1c14,0,0,0,0,26,3995,1,26,3995,0,0,0,0,0,0,0,0
+libero_object,pick_up_the_bbq_sauce_and_place_it_in_the_basket,,,0,0,e3b0c44298fc1c14,0,0,0,0,32,4582,1,32,4582,0,0,0,0,0,0,0,0
+libero_object,pick_up_the_butter_and_place_it_in_the_basket,,,0,0,e3b0c44298fc1c14,0,0,0,0,40,6327,1,40,6327,0,0,0,0,0,0,0,0
+libero_object,pick_up_the_chocolate_pudding_and_place_it_in_the_basket,,,0,0,e3b0c44298fc1c14,0,0,0,0,42,6689,1,42,6689,0,0,0,0,0,0,0,0
+libero_object,pick_up_the_cream_cheese_and_place_it_in_the_basket,,,0,0,e3b0c44298fc1c14,0,0,0,0,32,4535,1,32,4535,0,0,0,0,0,0,0,0
+libero_object,pick_up_the_ketchup_and_place_it_in_the_basket,,,0,0,e3b0c44298fc1c14,0,0,0,0,35,5396,1,35,5396,0,0,0,0,0,0,0,0
+libero_object,pick_up_the_milk_and_place_it_in_the_basket,,,0,0,e3b0c44298fc1c14,0,0,0,0,42,6016,1,42,6016,0,0,0,0,0,0,0,0
+libero_object,pick_up_the_orange_juice_and_place_it_in_the_basket,,,0,0,e3b0c44298fc1c14,0,0,0,0,39,5436,1,39,5436,0,0,0,0,0,0,0,0
+libero_object,pick_up_the_salad_dressing_and_place_it_in_the_basket,,,0,0,e3b0c44298fc1c14,0,0,0,0,45,5950,1,45,5950,0,0,0,0,0,0,0,0
+libero_object,pick_up_the_tomato_sauce_and_place_it_in_the_basket,,,0,0,e3b0c44298fc1c14,0,0,0,0,35,5114,1,35,5114,0,0,0,0,0,0,0,0
+libero_goal,open_the_middle_drawer_of_the_cabinet,wooden_cabinet_1 flat_stove_1 wine_rack_1,wooden_cabinet_1,3,1,7dce12d7c8ba0f72,0,0,0,0,39,5480,39,1,196,15.738976492,25.897636441,0,0,12.833915893,17.820746279,0,0
+libero_goal,open_the_top_drawer_and_put_the_bowl_inside,wooden_cabinet_1 flat_stove_1 wine_rack_1,wooden_cabinet_1,3,1,7dce12d7c8ba0f72,0,0,0,0,32,6387,32,1,270,14.532239831,24.83034887,0,0,13.309645726,18.549600001,0,0
+libero_goal,push_the_plate_to_the_front_of_the_stove,wooden_cabinet_1 flat_stove_1 wine_rack_1,,3,0,7dce12d7c8ba0f72,0,0,0,0,32,4865,32,1,220,15.127424043,25.090222099,0,0,13.22644355,19.961556167,0,0
+libero_goal,put_the_bowl_on_the_plate,wooden_cabinet_1 flat_stove_1 wine_rack_1,,3,0,7dce12d7c8ba0f72,0,0,0,0,45,4195,45,1,126,14.914448304,25.288854817,0,0,14.047237745,19.401257074,0,0
+libero_goal,put_the_bowl_on_the_stove,wooden_cabinet_1 flat_stove_1 wine_rack_1,flat_stove_1,3,1,7dce12d7c8ba0f72,0,0,0,0,42,4233,42,1,123,15.289828547,24.643282756,0,0,13.11509771,18.715235546,0,0
+libero_goal,put_the_bowl_on_top_of_the_cabinet,wooden_cabinet_1 flat_stove_1 wine_rack_1,wooden_cabinet_1,3,1,7dce12d7c8ba0f72,0,0,0,0,45,4470,45,1,123,15.418717813,27.300222069,0,0,13.390929239,19.543091791,0,0
+libero_goal,put_the_cream_cheese_in_the_bowl,wooden_cabinet_1 flat_stove_1 wine_rack_1,,3,0,7dce12d7c8ba0f72,0,0,0,0,36,3773,36,1,147,14.492926352,25.58617488,0,0,12.480137586,18.889527199,0,0
+libero_goal,put_the_wine_bottle_on_the_rack,wooden_cabinet_1 flat_stove_1 wine_rack_1,wine_rack_1,3,1,7dce12d7c8ba0f72,0,0,0,0,33,5691,33,1,254,14.61733398,24.46076213,0,0,13.761817581,17.806914573,0,2.034505269e-05
+libero_goal,put_the_wine_bottle_on_top_of_the_cabinet,wooden_cabinet_1 flat_stove_1 wine_rack_1,wooden_cabinet_1,3,1,7dce12d7c8ba0f72,0,0,0,0,40,4272,40,1,146,14.961351509,26.254728876,0,0,12.360784274,17.460665567,0,0
+libero_goal,turn_on_the_stove,wooden_cabinet_1 flat_stove_1 wine_rack_1,flat_stove_1,3,1,7dce12d7c8ba0f72,0,0,0,0,47,4192,47,1,119,15.454431209,25.176748817,0,0,13.901397619,18.84429521,0,0
+libero_10,STUDY_SCENE1_pick_up_the_book_and_place_it_in_the_back_compartment_of_the_caddy,desk_caddy_1,desk_caddy_1,1,1,026ad2eb15a8723b,0,0,0,0,38,7078,38,1,259,11.473855716,23.928225216,0,0,10.012381543,18.997628797,0,0
+libero_10,KITCHEN_SCENE8_put_both_moka_pots_on_the_stove,flat_stove_1,flat_stove_1,1,1,c328024730f1f731,18.664440516,0,10.976603552,0,22,8921,22,1,505,12.536074346,21.253068767,0,0,13.009548065,21.562818451,0,0
+libero_10,LIVING_ROOM_SCENE1_put_both_the_alphabet_soup_and_the_cream_cheese_box_in_the_basket,,,0,0,e3b0c44298fc1c14,0,0,0,0,37,9774,1,37,9774,0,0,0,0,0,0,0,0
+libero_10,LIVING_ROOM_SCENE2_put_both_the_alphabet_soup_and_the_tomato_sauce_in_the_basket,,,0,0,e3b0c44298fc1c14,0,0,0,0,28,8116,1,28,8116,0,0,0,0,0,0,0,0
+libero_10,LIVING_ROOM_SCENE2_put_both_the_cream_cheese_box_and_the_butter_in_the_basket,,,0,0,e3b0c44298fc1c14,0,0,0,0,39,10214,1,39,10214,0,0,0,0,0,0,0,0
+libero_10,KITCHEN_SCENE4_put_the_black_bowl_in_the_bottom_drawer_of_the_cabinet_and_close_it,white_cabinet_1 wine_rack_1,white_cabinet_1,2,1,1366ccbb5bc2d5e3,19.931213579,0,4.1254700658,0,25,6176,25,1,306,12.774005962,24.986047007,0,0,13.874720302,22.915718626,0,0
+libero_10,LIVING_ROOM_SCENE5_put_the_white_mug_on_the_left_plate_and_put_the_yellow_and_white_mug_on_the_right_plate,,,0,0,e3b0c44298fc1c14,0,0,0,0,32,8312,1,32,8312,0,0,0,0,0,0,0,0
+libero_10,LIVING_ROOM_SCENE6_put_the_white_mug_on_the_plate_and_put_the_chocolate_pudding_to_the_right_of_the_plate,,,0,0,e3b0c44298fc1c14,0,0,0,0,32,8049,1,32,8049,0,0,0,0,0,0,0,0
+libero_10,KITCHEN_SCENE6_put_the_yellow_and_white_mug_in_the_microwave_and_close_it,microwave_1,microwave_1,1,1,95034df90895abf8,19.931213579,0,4.1254700658,0,31,9131,31,1,449,10.041812715,22.570478019,0,0,11.049153585,19.795641753,0,0
+libero_10,KITCHEN_SCENE3_turn_on_the_stove_and_put_the_moka_pot_on_it,flat_stove_1,flat_stove_1,1,1,22670f5ce320c9a0,0,0,0,0,34,9036,34,1,312,9.6045158649,24.259149697,0,0,10.87080235,18.903820763,0,0

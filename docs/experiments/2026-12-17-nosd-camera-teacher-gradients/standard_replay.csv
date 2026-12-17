@@ -1,0 +1,17 @@
+uid,model,mode,view,start,steps,success,goal,reward,final,same_state,same_time,same_result
+libero_spatial-01-36,sd30_ema,both,c,0487850da050a782,115,1,1,1.0,8755d6497fbb1d15,1,1,1
+libero_spatial-01-36,sd30_ema,front,c,0487850da050a782,220,0,0,0.0,68ec21f72bee616c,1,1,1
+libero_spatial-01-36,fm30_ema,both,c,0487850da050a782,118,1,1,1.0,b366135346e20234,1,1,1
+libero_spatial-01-36,fm30_ema,front,c,0487850da050a782,220,0,0,0.0,62150dd589819895,1,1,1
+libero_object-01-16,sd30_ema,both,c,09273d7fe083fade,127,1,1,1.0,240014297d2a2a10,1,1,1
+libero_object-01-16,sd30_ema,front,c,09273d7fe083fade,280,0,0,0.0,108d45bd6911417a,1,1,1
+libero_object-01-16,fm30_ema,both,c,09273d7fe083fade,118,1,1,1.0,3b4c66527d099f68,1,1,1
+libero_object-01-16,fm30_ema,front,c,09273d7fe083fade,280,0,0,0.0,b9c2d6b11eb75bac,1,1,1
+libero_goal-02-31,sd30_ema,both,c,9494cc56a6205745,81,1,1,1.0,24004e25b4d2fe34,1,1,1
+libero_goal-02-31,sd30_ema,front,c,9494cc56a6205745,300,0,0,0.0,f95ad9b1e2501289,1,1,1
+libero_goal-02-31,fm30_ema,both,c,9494cc56a6205745,94,1,1,1.0,dc20899b4d626fdd,1,1,1
+libero_goal-02-31,fm30_ema,front,c,9494cc56a6205745,300,0,0,0.0,73fa32baf702c439,1,1,1
+libero_10-08-49,sd30_ema,both,c,5825ead34b934108,384,1,1,1.0,0275075c30897ad0,1,1,1
+libero_10-08-49,sd30_ema,front,c,5825ead34b934108,520,0,0,0.0,2202533913a94067,1,1,1
+libero_10-08-49,fm30_ema,both,c,5825ead34b934108,474,1,1,1.0,638ad47605a2d177,1,1,1
+libero_10-08-49,fm30_ema,front,c,5825ead34b934108,520,0,0,0.0,f5c97be8a752beae,1,1,1

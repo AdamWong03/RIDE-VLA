@@ -1,5 +1,7 @@
 # 直接 Base 蒸馏复盘与 Same-view 对照建议
 
+> [后续检查与决策](2026-12-17-nosd-camera-teacher-gradients.md)补充了腕部干预、教师输入对照、三次检查点的分模块梯度和评测复核。后续发现[固定设施位姿没有逐示范复原](2026-12-17-nosd-camera-teacher-gradients/fixture_audit.md)。建议先验证受影响的场景，再在同版 AugFM 上比较 [PairedFM](2026-12-17-nosd-camera-teacher-gradients/paired_fm.md)。区分旧方案各项贡献时仍优先 Same-view。
+
 2026-12-17 · 对照 [30k 闭环结果](2026-12-17-direct-base-aefd-vs-augfm.md) 和 [教师机制讨论](2026-12-17-nosd-data-weight-ema-reassessment.md)。训练种子 42。前期用冻结权重生成了预测和部分回放，本次汇总只在 CPU 上复算这些记录。没有训练 Online-SG 或 Same-view 模型。
 
 **如果下一轮只跑一组，建议先跑 `same_view`，保留 λ = 0.07。** 让 EMA 和学生看完全相同的扰动图，能直接检验干净视角在当前蒸馏配方里贡献了什么。这是为了区分原因，还没有证据预测它会拿到最高分。
