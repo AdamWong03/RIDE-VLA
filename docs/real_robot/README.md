@@ -3,6 +3,13 @@
 分支：`real-robot/jetcobot-nosd`（从 `aefd` 创建，不修改仿真训练主线）。  
 代码目录：`real_robot/`、配置：`configs/real_robot/jetcobot.yaml`、文档：`docs/real_robot/`。
 
+> **最新状态（2026-12-17，Phase 6）**：JetCobot 错误码 2 已通过一次现场授权的 `clear_error_information()` 恢复为 0，并完成 120 s 只读监测稳定（证据见 [`error_code2_focused_investigation_20261217.md`](error_code2_focused_investigation_20261217.md)；**清错授权不是运动授权**）。Phase 6 已实现真实 `PymycobotTransport`/`PymycobotControlBackend` 并接入 `RobotInterface.from_config`：默认 `jetcobot.yaml` 仍 dry-run/只读、`verified: false`；仅 git-ignored 本地配置显式 `safety.verified: true`（完整审计 profile）+ `robot.allow_hardware_writes: true` 才启用真实控制，启动前用固件只读限位 getter 校验 profile 关节范围。手柄遥操作已增加 L2 持续按压使能、步长选择、夹爪/录制控制、无自动归位/无末端 IK、故障锁存停止与完整日志。**尚未执行任何真实运动**；Windows 物理环境下的真实三相机部署与 5 条 `pick_place_red_block` 示范仍待现场验收（当前环境无 Windows 物理相机访问权限，不能用合成测试替代验收）。请直接阅读：
+> - 手柄操作：[`teleop_guide.md`](teleop_guide.md)
+> - 现场安全与真实控制验收清单：[`phase6_onsite_control_checklist.md`](phase6_onsite_control_checklist.md)
+> - Phase 6 实现、代码审查、离线测试结果与阻塞项：[`phase6_control_report.md`](phase6_control_report.md)
+>
+> 以下第 1–11 节保留为历史阶段记录，其中“真实写入禁用 / 错误码 2 未解决 / Planned 后端”等旧表述已被本节与 Phase 6 文档取代。
+
 当前阶段目标：在 **Yahboom JetCobot + Jetson Orin NX** 上建立可运行、可离线验证的专家示教采集链路——状态读取、相机采集、手柄映射、dry-run 遥操作动作预览、episode 录制、质量校验、本地只读监控 UI。**所有真实硬件写操作默认禁用**，真实机械臂只做只读查询；本次交付不包含任何真机运动/夹爪写路径，也未进行真机运动测试。
 
 ## 1. 架构与数据流
@@ -224,3 +231,9 @@ PYTHONPATH=.:/tmp/pydeps python3 -m pytest real_robot/tests -v
 - 真实 π0.5 GPU 接口验证入口：`python -m aefd.real_robot_verify --init <pi05_base_jax2pt> --dataset <显式隔离的 test_only converter 输出> --out <新目录>`。该脚本**无 CPU/替身网络回退**，要求真实 CUDA GPU 与 π0.5 Base 权重，对 `augfm`/`aefd`/`same_view` 分别执行真实前向、反向、有限梯度、EMA 更新、学生/EMA checkpoint 保存与重载及 7 维动作推理，输出目录带 `TEST_ONLY_DO_NOT_TRAIN` 标记、不得用于正式实验。原 Phase 4 的 `real_robot/training_smoke.py` 替身网络脚本已移除，不作为真机模型验证。
 - 采集默认改为 JPEG quality 95（`save_format: jpg`、`jpeg_quality: 95`、`default_save_format: jpg`），保留 `save_format: png` 无损选项；Windows 一键启动/关闭用 `scripts\real_robot\start_all.bat` / `stop_all.bat` / `status_all.bat`（`system_ctl.py` 经本机授权 SSH 控制 Jetson，并后台启动本地 `windows-app` 打开浏览器），Jetson 配套 `jetson_stop.sh` 优雅停止服务。
 - 当前执行环境仍无 Windows 物理相机/USB/桌面访问、无真实 GPU 与 π0.5 Base 权重/训练 OpenPI 环境；因此真实 Windows 三相机界面验收、真实局域网 TimeSync/光学同步与真实 π0.5 GPU 测试需在具备条件的环境执行，不能由合成相机或替身网络结果替代。
+
+## 12. Phase 6 增量摘要（真实控制后端、遥操作与现场验收准备，2026-12-17）
+
+- **已完成代码/离线验收**：真实 `PymycobotTransport`（单实例 flock 锁先于串口打开；仅 getter、绝对 `send_angles`、整数 `set_gripper_value`、官方 `MyCobot.stop()`；不包含任何厂商初始化/自动运动/清错/模式/限位/标定调用；无 FakeSystem 依赖）与 `PymycobotControlBackend`（真实状态回读、错误码/状态检测、固件只读限位校验、动作校验、完整 dispatch/stop trace，夹爪整数分辨率归一化）；默认 `jetcobot.yaml` 仍 dry-run/只读，完整审计 verified profile + `allow_hardware_writes: true` 本地配置才启用写入。手柄遥操作增加 L2 持续按压使能、L1/左摇杆按下步长、夹爪与录制控制、无空闲下发、无自动归位/无末端 IK、手柄拔插/读取异常检测、运行期故障锁存停止并自动中止录制且不自动恢复；`JetsonService` 托管分布式会话时禁用手柄录制/标记键防止会话脱同步；新增只读时序汇总脚本 `scripts/real_robot/summarize_control_timing.py`。
+- **文档/交付**：操作说明 [`teleop_guide.md`](teleop_guide.md)；现场安全与真实控制验收简洁清单 [`phase6_onsite_control_checklist.md`](phase6_onsite_control_checklist.md)；实现、代码审查、离线测试与阻塞项报告 [`phase6_control_report.md`](phase6_control_report.md)。具体测试数字与现场阻塞项见报告。
+- **尚未执行（明确阻塞）**：真实机械臂运动/夹爪动作（尚无单独现场运动授权，只有此前清错授权）；现场安全验收记录（待现场人员按清单执行签署）；Windows 物理环境真实三相机部署/预览/TimeSync/连续采集/光学同步（当前环境无 Windows 物理相机访问权限，不能用合成测试替代）；`pick_place_red_block` 5 条真实专家示范采集及质量报告（需前置验收与授权，尚未采集）。默认配置继续关闭真实写入，不自动清错、不自动恢复运动。

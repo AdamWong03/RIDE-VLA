@@ -1,5 +1,7 @@
 # Phase 4 现场最小剩余操作清单（Windows 真实三相机与机械臂安全确认）
 
+> **历史清单更新说明（Phase 6，2026-12-17）**：错误码 2 已通过一次现场授权 `clear_error_information()` 恢复为 0 并完成 120 s 只读监测稳定（非运动授权）。真实控制后端、手柄遥操作与现场安全/控制验收要求已更新为 [`phase6_onsite_control_checklist.md`](phase6_onsite_control_checklist.md)，操作见 [`teleop_guide.md`](teleop_guide.md)；本文件中“错误码 2 未解决/禁止清除/真实写入禁用”等旧状态已被取代。**其中 Windows 物理环境下的真实三相机统一界面验收、设备身份/方向绑定、连续采集与 TimeSync、三路光学同步标记验证仍有效且当前沙箱无法替代，需现场在 Windows 物理环境完成；任何真实运动仍需单独现场授权。**
+
 本清单只列**沙箱无法代替现场人员完成、且进入真实试点前必须完成的最小动作**。沙箱已完成并验证的
 项目（Jetson 部署、真实腕部 ≥10 min 采集、TimeSync 长测、PNG/JPEG 实测、非运动分布式合并/负例、
 `test_only` 训练接口 smoke、79 项测试）见 `phase4_test_report.md`，无需重复。

@@ -1,0 +1,6 @@
+# Phase 6 offline test log (Jetson temp copy /tmp/phase6_robot_check, no real serial/motion) - 2026-12-17
+# host: jetson@192.168.124.36; Python 3.10.12; pymycobot 3.4.6 installed; tests use Fake/Mock backends only
+# command: cd /tmp/phase6_robot_check && PYTHONPATH=. python3 -m pytest -q real_robot/tests --disable-warnings
+........................................................................ [ 68%]
+.................................                                        [100%]
+105 passed in 39.18s

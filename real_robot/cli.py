@@ -1,7 +1,8 @@
 """Command-line entry points for the NOSD real-robot acquisition stack.
 
-All commands are read-only or dry-run with respect to the robot.  No command in this phase
-opens a real-hardware write path.
+Default configurations run dry-run/read-only.  A local on-site config that explicitly sets
+`safety.verified: true` (complete audited profile) and `robot.allow_hardware_writes: true` can
+enable real control through `teleop`; read-only diagnostic commands never open the write path.
 """
 
 from __future__ import annotations
@@ -45,7 +46,9 @@ def cmd_robot_state(args: argparse.Namespace) -> int:
     cfg = _load_cfg(args)
     robot: Optional[RobotInterface] = None
     try:
-        robot = RobotInterface.from_config(cfg)
+        # Diagnostic state sampling is always read-only even if a verified local config
+        # enables writes for teleoperation.
+        robot = RobotInterface.from_config(cfg, allow_write=False)
         samples = max(1, int(args.samples))
         for i in range(samples):
             try:
@@ -271,9 +274,10 @@ def _print_status(runtime: DryRunRuntime, line_no: int) -> None:
     )
     print(
         f"[{line_no:04d}] state_err={st.get('error_code')} joints={st.get('joints_deg')} "
+        f"enable={tp.get('enable_held')} req={tp.get('action_requested')} "
         f"cand={((tp.get('candidate_action') or {}).get('joint_targets_deg'))} "
-        f"accepted={tp.get('accepted')} rec_active={rec.get('active')} "
-        f"ep={rec.get('episode_id')} cam_frames={cam_summary}",
+        f"accepted={tp.get('accepted')} fault={tp.get('fault_latched')} "
+        f"rec_active={rec.get('active')} ep={rec.get('episode_id')} cam_frames={cam_summary}",
         flush=True,
     )
 
@@ -281,13 +285,31 @@ def _print_status(runtime: DryRunRuntime, line_no: int) -> None:
 def cmd_teleop(args: argparse.Namespace) -> int:
     cfg = _load_cfg(args)
     runtime = DryRunRuntime(cfg, mock_allow_write=False)
+    runtime.set_teleop_task(args.task_id, args.instruction)
     runtime.start()
+    if runtime.robot.dry_run:
+        mode_line = "Dry-run teleop started (writes disabled)."
+    else:
+        mode_line = "REAL-WRITE teleop started (writes enabled; physical E-stop ready, deadman held required)."
     print(
-        "Dry-run teleop started (writes disabled). Hotkeys: r=start/stop recording, "
-        "s=mark success, f=mark failure, a=abort recording, q=quit",
+        mode_line
+        + " Hotkeys: r=start/stop recording, s=mark success, f=mark failure, "
+        "a=abort recording, x=safe stop (latches), q=quit",
         flush=True,
     )
-    print(f"task_id={args.task_id!r} instruction={args.instruction!r} dry_run={runtime.robot.dry_run}", flush=True)
+    print(
+        "Joystick: hold L2(trigger axis5/button8)=deadman enable; left stick=J1/J2, D-pad UD=J3, "
+        "right stick=J4/J5, B/X=J6+/-, A/Y=gripper +/- , R1=close preset, R2=open preset; "
+        "L1=step+, left-stick click=step-; SELECT=reset preview (no motion); START=toggle recording. "
+        "No auto-home/IK.",
+        flush=True,
+    )
+    print(
+        f"task_id={args.task_id!r} instruction={args.instruction!r} "
+        f"backend={runtime.robot.backend_label} profile={cfg.safety.profile_id} "
+        f"allow_write={runtime.robot.allow_write} dry_run={runtime.robot.dry_run}",
+        flush=True,
+    )
     interactive = sys.stdin.isatty()
     deadline = time.monotonic() + float(args.duration) if args.duration else None
     last_status = 0.0
@@ -311,8 +333,11 @@ def cmd_teleop(args: argparse.Namespace) -> int:
                         with runtime._recording_lock:
                             active = runtime._recorder is not None
                         if not active:
-                            w = runtime.start_recording(args.task_id, args.instruction)
-                            print(f"recording started: {w.episode_id} -> {w.episode_dir}", flush=True)
+                            try:
+                                w = runtime.start_recording(args.task_id, args.instruction)
+                                print(f"recording started: {w.episode_id} -> {w.episode_dir}", flush=True)
+                            except Exception as exc:
+                                print(f"recording start failed: {type(exc).__name__}: {exc}", flush=True)
                         else:
                             meta = runtime.stop_recording(aborted=False, reason="operator_stop")
                             print(
@@ -331,7 +356,15 @@ def cmd_teleop(args: argparse.Namespace) -> int:
                             meta = runtime.stop_recording(aborted=True, reason="manual_abort")
                             print(f"aborted: {meta.get('episode_id')} status={meta.get('status')}", flush=True)
                         else:
-                            print(json.dumps(runtime.safe_stop("operator_requested"), ensure_ascii=False), flush=True)
+                            print(
+                                "no active recording; use x for safe stop (latches)",
+                                flush=True,
+                            )
+                    elif ch == "x":
+                        print(
+                            json.dumps(runtime.safe_stop("operator_key_x"), ensure_ascii=False),
+                            flush=True,
+                        )
             else:
                 time.sleep(0.05)
     except KeyboardInterrupt:
@@ -460,9 +493,11 @@ def cmd_jetson_service(args: argparse.Namespace) -> int:
         server_id=args.server_id,
     )
     service.start_background()
+    mode = "DRY-RUN/read-only" if service.runtime.robot.dry_run else "REAL WRITES ENABLED (local safety active)"
     print(
         f"Jetson distributed service listening on {args.host}:{service.port} "
-        f"(read-only/dry-run runtime, writes_enabled={not service.runtime.robot.dry_run}, no motion endpoint)",
+        f"(mode={mode}, backend={service.runtime.robot.backend_label}, profile={cfg.safety.profile_id}, "
+        "no web motion endpoint; gamepad recording buttons disabled for UI-managed sessions)",
         flush=True,
     )
     try:

@@ -16,6 +16,7 @@ from pathlib import Path
 import yaml
 
 from real_robot.config import mock_config
+from real_robot.joystick import MockJoystickSource
 from real_robot.runtime import DryRunRuntime
 from real_robot.ui import make_server
 
@@ -154,7 +155,11 @@ def test_cli_validate_reports_valid_and_invalid_episode(tmp_path):
     cfg.validator.max_action_state_skew_ms = 250.0
     cfg_path = tmp_path / "mock_validator_config.yaml"
     cfg_path.write_text(yaml.safe_dump(cfg.to_dict()), encoding="utf-8")
-    runtime = DryRunRuntime(cfg, mock_allow_write=True)
+    runtime = DryRunRuntime(
+        cfg,
+        joystick_source=MockJoystickSource(axes={1: -30000, 5: 32767}, auto_cycle_axis=1),
+        mock_allow_write=True,
+    )
     runtime.start()
     try:
         time.sleep(0.4)

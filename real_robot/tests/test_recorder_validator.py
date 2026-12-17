@@ -8,6 +8,7 @@ import time
 from pathlib import Path
 
 from real_robot.config import mock_config
+from real_robot.joystick import MockJoystickSource
 from real_robot.runtime import DryRunRuntime
 from real_robot.validator import DatasetValidator
 
@@ -25,7 +26,11 @@ def _run_episode(
     cfg = mock_config(verified_safety=verified_safety, num_cameras=num_cameras, frame_size=(96, 72))
     cfg.recorder.episodes_dir = str(tmp_path)
     cfg.validator.max_action_state_skew_ms = 250.0
-    runtime = DryRunRuntime(cfg, mock_allow_write=verified_safety)
+    runtime = DryRunRuntime(
+        cfg,
+        joystick_source=MockJoystickSource(axes={1: -30000, 5: 32767}, auto_cycle_axis=1),
+        mock_allow_write=verified_safety,
+    )
     runtime.start()
     time.sleep(0.5)
     runtime.start_recording(

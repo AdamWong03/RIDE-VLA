@@ -2,9 +2,11 @@
 
 The mapping follows the vendor ``yahboom_joy.py`` / manual-layout notes: left stick UD->J1,
 left stick LR->J2, D-pad UD->J3, right stick UD->J4, right stick LR->J5, B/X->J6 +/-,
-A/Y->gripper +/- (buttons), R1->closed pose, R2->open pose, L1/L2->step size, SELECT->reset
-candidate target to current measured state (no motion).  Signs and every button should be
-confirmed on site with ``joystick-probe``; this tool only reads the device.
+A/Y->gripper +/- (buttons), R1->closed preset, R2->open preset, L1/left-stick-click->step
+size, **L2 trigger (hold) -> deadman enable**, SELECT->reset preview to current measured state
+(no motion, never an auto-home), START->recording toggle handled by the runtime.  Signs and
+every button should be confirmed on site with ``joystick-probe``; this tool only reads the
+device.
 """
 
 from __future__ import annotations
@@ -80,6 +82,7 @@ class LinuxJoystick(JoystickSource):
         self._last_event_mono_ns: Optional[int] = None
         self._events_received = 0
         self._error: Optional[str] = None
+        self._connected = False
         self.device_name = self._read_device_name(device)
         self._open()
 
@@ -98,8 +101,10 @@ class LinuxJoystick(JoystickSource):
         try:
             self._fd = os.open(self.device, os.O_RDONLY | os.O_NONBLOCK)
             self._error = None
+            self._connected = True
         except OSError as exc:
             self._fd = None
+            self._connected = False
             self._error = f"{type(exc).__name__}: {exc}"
 
     def poll_events(self, max_events: int = 256) -> list[JsEvent]:
@@ -113,8 +118,17 @@ class LinuxJoystick(JoystickSource):
                 except BlockingIOError:
                     break
                 except OSError as exc:
+                    # Unplugged/removed input device: close the stale fd and mark the source
+                    # disconnected so the runtime safety loop latches a stop fault.
                     with self._lock:
                         self._error = f"{type(exc).__name__}: {exc}"
+                        self._connected = False
+                        fd, self._fd = self._fd, None
+                    if fd is not None:
+                        try:
+                            os.close(fd)
+                        except OSError:
+                            pass
                     break
                 if not data:
                     break
@@ -146,7 +160,7 @@ class LinuxJoystick(JoystickSource):
     def snapshot(self) -> JoystickSnapshot:
         with self._lock:
             return JoystickSnapshot(
-                connected=self._fd is not None,
+                connected=bool(self._connected and self._fd is not None),
                 device=self.device,
                 axes=dict(self._axes),
                 buttons=dict(self._buttons),
@@ -158,6 +172,7 @@ class LinuxJoystick(JoystickSource):
 
     def close(self) -> None:
         fd, self._fd = self._fd, None
+        self._connected = False
         if fd is not None:
             try:
                 os.close(fd)
@@ -166,12 +181,22 @@ class LinuxJoystick(JoystickSource):
 
 
 class MockJoystickSource(JoystickSource):
-    def __init__(self, axes: Optional[dict[int, int]] = None, buttons: Optional[dict[int, int]] = None) -> None:
+    def __init__(
+        self,
+        axes: Optional[dict[int, int]] = None,
+        buttons: Optional[dict[int, int]] = None,
+        *,
+        auto_cycle_axis: Optional[int] = None,
+        auto_cycle_values: tuple[int, int] = (-30000, 30000),
+    ) -> None:
         self._lock = threading.RLock()
         self._axes = dict(axes or {0: 0, 1: 0, 2: 0, 3: 0, 4: -32767, 5: -32767, 6: 0, 7: 0})
-        self._buttons = dict(buttons or {0: 0, 1: 0, 3: 0, 4: 0, 6: 0, 7: 0, 8: 0, 9: 0, 10: 0, 11: 0})
+        self._buttons = dict(buttons or {i: 0 for i in range(15)})
         self._connected = True
         self.events_received = 0
+        self._auto_cycle_axis = auto_cycle_axis
+        self._auto_cycle_values = (int(auto_cycle_values[0]), int(auto_cycle_values[1]))
+        self._cycle_count = 0
 
     def set_state(self, axes: Optional[dict[int, int]] = None, buttons: Optional[dict[int, int]] = None) -> None:
         """Test helper: replace axes and/or buttons snapshot when the argument is not None."""
@@ -191,10 +216,14 @@ class MockJoystickSource(JoystickSource):
 
     def snapshot(self) -> JoystickSnapshot:
         with self._lock:
+            axes = dict(self._axes)
+            if self._auto_cycle_axis is not None:
+                axes[int(self._auto_cycle_axis)] = self._auto_cycle_values[self._cycle_count % 2]
+                self._cycle_count += 1
             return JoystickSnapshot(
                 connected=self._connected,
                 device="mock",
-                axes=dict(self._axes),
+                axes=axes,
                 buttons=dict(self._buttons),
                 last_event_mono_ns=time.monotonic_ns(),
                 events_received=self.events_received,
@@ -209,6 +238,7 @@ class JoystickIntent:
     gripper_delta: int = 0
     gripper_set: Optional[float] = None
     step_change: int = 0
+    enable: bool = False
     reset_target: bool = False
     active: bool = False
 
@@ -218,6 +248,7 @@ class JoystickIntent:
             "gripper_delta": self.gripper_delta,
             "gripper_set": self.gripper_set,
             "step_change": self.step_change,
+            "enable": self.enable,
             "reset_target": self.reset_target,
             "active": self.active,
         }
@@ -266,18 +297,30 @@ class JoystickMapper:
         if btn.get(cfg.gripper_open_button, 0):
             gripper_set = float(gripper_open_value)
 
-        def trigger_pressed(axis: Optional[int]) -> bool:
+        def trigger_pressed(axis: Optional[int], threshold: float) -> bool:
             if axis is None:
                 return False
             raw = ax.get(int(axis), -32767)
             normalized = max(0.0, min(1.0, (raw / 32767.0 + 1.0) / 2.0))
-            return normalized >= cfg.trigger_threshold
+            return normalized >= threshold
 
-        if trigger_pressed(cfg.trigger_open_axis):
+        if trigger_pressed(cfg.trigger_open_axis, cfg.trigger_threshold):
             gripper_set = float(gripper_open_value)
 
         step_change = (1 if btn.get(cfg.step_up_button, 0) else 0) - (
-            1 if (btn.get(cfg.step_down_button, 0) or trigger_pressed(cfg.trigger_step_down_axis)) else 0
+            1
+            if (
+                btn.get(cfg.step_down_button, 0)
+                or trigger_pressed(cfg.trigger_step_down_axis, cfg.trigger_threshold)
+            )
+            else 0
+        )
+        # Hold-to-enable deadman: fail closed if neither enable axis nor enable button is
+        # configured.  L2 must be deliberately held; releasing it stops new dispatches and
+        # resets the preview target to measured state in the controller.
+        enable_pressed = bool(
+            (cfg.enable_button is not None and btn.get(int(cfg.enable_button), 0))
+            or trigger_pressed(cfg.enable_axis, cfg.enable_axis_threshold)
         )
         reset_target = bool(btn.get(cfg.select_button, 0))
         active = bool(any(dirs) or gripper_delta or gripper_set is not None or step_change or reset_target)
@@ -286,6 +329,7 @@ class JoystickMapper:
             gripper_delta=gripper_delta,
             gripper_set=gripper_set,
             step_change=step_change,
+            enable=enable_pressed,
             reset_target=reset_target,
             active=active,
         )

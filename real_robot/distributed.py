@@ -159,6 +159,9 @@ class JetsonService:
         self.sessions_root.mkdir(parents=True, exist_ok=True)
         self.server_id = str(server_id)
         self.runtime = runtime or DryRunRuntime(cfg, mock_allow_write=mock_allow_write)
+        # Distributed sessions are started/stopped/marked through the service protocol/UI;
+        # ignore local gamepad recording/marking buttons so session state cannot desync.
+        self.runtime.gamepad_recording_control = False
         self._lock = threading.RLock()
         self._session: Optional[dict[str, Any]] = None
         self._timesync_handler = make_timesync_handler(self.server_id)

@@ -1,14 +1,18 @@
-"""RobotInterface, safety validation, serial lock, and mock/read-only backends.
+"""RobotInterface, safety validation, serial lock, and mock/read-only/control backends.
 
-Design constraints for this phase:
+Design constraints:
 
-* Every real-hardware interaction is read-only.  ``PymycobotReadOnlyBackend`` implements
-  getters only; it never calls a motion/mode/error-clear API.
-* ``allow_write`` is false by default.  Mock writes are possible only with an explicit
-  ``MockRobotBackend`` + ``dry_run=False`` + a verified test safety profile, to exercise
-  recording/validation paths without touching hardware.
+* The default real-hardware path remains read-only/dry-run: ``PymycobotReadOnlyBackend``
+  implements getters only and an unverified safety profile rejects every action.
+* Real pymycobot writes are possible only when a local on-site configuration explicitly sets
+  ``safety.verified: true`` with a complete, audited profile and ``robot.allow_hardware_writes:
+  true``; ``RobotInterface.from_config`` then wires ``PymycobotControlBackend`` with the
+  single-instance serial transport and firmware joint-bound check.  This is a code gate, not
+  an authorization to move: every real motion test still requires explicit on-site consent.
+* Mock writes remain a separate test/dry-run path (``MockRobotBackend``); mock state is never
+  used by the real backend.
 * Safety limits are an explicit, separate ``SafetyProfile``.  No SDK nominal limits are used
-  implicitly; an unverified profile rejects every action.
+  implicitly; an unverified/incomplete profile rejects every action.
 """
 
 from __future__ import annotations
@@ -23,7 +27,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Optional
 
-from .config import AppConfig, RobotConfig, SafetyProfile
+from .config import AppConfig, RobotConfig, SafetyProfile, validate_real_safety_profile
 from .types import Action, CommandResult, JOINT_DIM, RobotState, now_ns
 
 
@@ -505,25 +509,61 @@ class RobotInterface:
         allow_write: Optional[bool] = None,
         dry_run: Optional[bool] = None,
     ) -> "RobotInterface":
-        # Hard guard first: never open a real serial backend when writes are requested or
-        # when an unverified/unapproved safety configuration is marked verified.
-        if cfg.robot.backend != "mock" and allow_write:
-            raise HardwareWriteDisabled("real robot writes are disabled in this development phase")
-        if cfg.robot.backend != "mock" and cfg.safety.verified:
-            raise UnsafeActionError("real backend requires an explicitly verified safety profile")
-        if cfg.robot.backend != "mock" and cfg.robot.allow_hardware_writes:
-            raise HardwareWriteDisabled("allow_hardware_writes must remain false in this phase")
         if cfg.robot.backend == "mock":
             backend: RobotBackend = mock_backend or MockRobotBackend()
-        elif cfg.robot.backend == "pymycobot":
-            backend = PymycobotReadOnlyBackend(cfg.robot)
-        else:
+            allow = bool(cfg.robot.allow_hardware_writes) if allow_write is None else bool(allow_write)
+            dr = (not allow) if dry_run is None else bool(dry_run)
+            return cls(backend, cfg.safety, allow_write=allow, dry_run=dr)
+
+        if cfg.robot.backend != "pymycobot":
             raise ValueError(f"unknown robot backend: {cfg.robot.backend!r}")
+
+        # Real hardware gate 1: callers cannot enable writes unless the loaded local config
+        # explicitly opts in.  A verified profile by itself never enables motion.
+        if allow_write is True and not cfg.robot.allow_hardware_writes:
+            raise HardwareWriteDisabled(
+                "robot.allow_hardware_writes is false in configuration; refusing write override"
+            )
+        # Real hardware gate 2: a verified profile must be complete/audited, and writes require
+        # the profile to be verified.  Missing limits are never filled from nominal values.
+        if cfg.safety.verified:
+            validate_real_safety_profile(cfg.safety)
+        if cfg.robot.allow_hardware_writes and not cfg.safety.verified:
+            raise UnsafeActionError("allow_hardware_writes=true requires a verified on-site safety profile")
+
         allow = bool(cfg.robot.allow_hardware_writes) if allow_write is None else bool(allow_write)
-        if cfg.robot.backend != "mock":
-            allow = False
-        dr = (not allow) if dry_run is None else bool(dry_run)
-        return cls(backend, cfg.safety, allow_write=allow, dry_run=dr)
+        if allow:
+            if dry_run is True:
+                raise ValueError("allow_write=True requires dry_run=False")
+            # Lazy imports avoid importing the write stack in default read-only paths.
+            from .control_backend import PymycobotControlBackend, PymycobotTransport
+
+            transport = PymycobotTransport(cfg.robot)
+            try:
+                backend = PymycobotControlBackend(
+                    transport,
+                    speed=cfg.robot.speed,
+                    gripper_speed=cfg.robot.gripper_speed,
+                    status_cache_ttl_s=cfg.robot.status_cache_ttl_s,
+                    safety_profile=cfg.safety,
+                )
+            except Exception:
+                try:
+                    transport.close()
+                except Exception:
+                    pass
+                raise
+            return cls(
+                backend,
+                cfg.safety,
+                allow_write=True,
+                dry_run=False,
+                backend_label=backend.name,
+            )
+
+        # Default real-hardware path: read-only getters with dry-run/unverified safety layer.
+        backend = PymycobotReadOnlyBackend(cfg.robot)
+        return cls(backend, cfg.safety, allow_write=False, dry_run=True)
 
     def read_state(self) -> RobotState:
         t0 = time.perf_counter()
@@ -563,6 +603,112 @@ class RobotInterface:
     def reset_stop(self) -> None:
         self._stopped = False
 
+    def _normalize_action(self, action: Action) -> Action:
+        """Apply backend device resolution before validation/dispatch.
+
+        The real pymycobot backend declares ``gripper_resolution = 1.0`` because the serial
+        protocol accepts integer gripper values.  Normalizing here keeps requested/dispatched
+        action records identical for the dataset validator.
+        """
+        resolution = getattr(self.backend, "gripper_resolution", None)
+        if resolution is None:
+            return action
+        step = float(resolution)
+        if step <= 0:
+            return action
+        g = round(float(action.gripper_target) / step) * step
+        if abs(g) < 1e-12:
+            g = 0.0
+        if g == action.gripper_target:
+            return action
+        return Action(action.joint_targets_deg, float(g))
+
+    def preview_action(
+        self,
+        action: Action,
+        *,
+        state_hint: Optional[RobotState] = None,
+        extra_violations: Optional[list[str]] = None,
+    ) -> CommandResult:
+        """Validate a candidate target for preview without dispatch or rate/history update.
+
+        Used by teleoperation when the deadman is released, no motion is requested, or the
+        target is a duplicate; it never writes hardware and does not consume command-rate
+        budget or change the last accepted target.
+        """
+        action = self._normalize_action(action)
+        self._request_counter += 1
+        request_id = f"preview-{self._request_counter:06d}-{uuid.uuid4().hex[:8]}"
+        t_req_mono, t_req_wall = now_ns()
+        extras = list(extra_violations or [])
+        now_m, _ = now_ns()
+        if self._stopped:
+            return CommandResult(
+                request_id=request_id,
+                t_request_mono_ns=t_req_mono,
+                t_request_wall_ns=t_req_wall,
+                action=action,
+                accepted=False,
+                violations=["robot_stopped_latched", *extras],
+                dry_run=self.dry_run,
+                t_validate_mono_ns=now_m,
+                note="preview_only",
+            )
+        state: Optional[RobotState] = None
+        if state_hint is not None and state_hint.age_ns(now_m) <= int(self.safety.profile.max_state_age_s * 1e9):
+            state = state_hint
+        else:
+            try:
+                state = self.read_state()
+            except Exception as exc:
+                return CommandResult(
+                    request_id=request_id,
+                    t_request_mono_ns=t_req_mono,
+                    t_request_wall_ns=t_req_wall,
+                    action=action,
+                    accepted=False,
+                    violations=[f"state_unavailable:{type(exc).__name__}:{exc}", *extras],
+                    dry_run=self.dry_run,
+                    t_validate_mono_ns=now_m,
+                    note="preview_only",
+                )
+        check = self.safety.validate(
+            action,
+            state,
+            now_mono_ns=now_m,
+            last_request_mono_ns=None,
+            last_accepted_target_deg=None,
+        )
+        violations = list(check.violations) + extras
+        return CommandResult(
+            request_id=request_id,
+            t_request_mono_ns=t_req_mono,
+            t_request_wall_ns=t_req_wall,
+            action=action,
+            accepted=not violations,
+            violations=violations,
+            dry_run=self.dry_run,
+            t_validate_mono_ns=time.monotonic_ns(),
+            note="preview_only",
+        )
+
+    def _auto_stop_after_failure(self, result: CommandResult, reason: str) -> None:
+        """Best-effort backend stop after a dispatch/feedback failure; never clears latch."""
+        if not (self.allow_write and self.backend.supports_writes and not self.dry_run):
+            return
+        info: dict[str, Any] = {"reason": reason, "called": False, "error": None, "trace": None}
+        try:
+            self.backend.safe_stop(reason)
+            info["called"] = True
+        except Exception as exc:
+            info["error"] = f"{type(exc).__name__}: {exc}"
+        raw_trace = getattr(self.backend, "last_stop_trace", None)
+        if isinstance(raw_trace, dict):
+            info["trace"] = dict(raw_trace)
+        if result.dispatch_trace is None:
+            result.dispatch_trace = {}
+        result.dispatch_trace["auto_stop"] = info
+
     def request_action(
         self,
         action: Action,
@@ -571,6 +717,7 @@ class RobotInterface:
         state_hint: Optional[RobotState] = None,
         raw_input: Optional[dict[str, Any]] = None,
     ) -> CommandResult:
+        action = self._normalize_action(action)
         self._request_counter += 1
         request_id = f"req-{self._request_counter:06d}-{uuid.uuid4().hex[:8]}"
         t_req_mono, t_req_wall = now_ns()
@@ -662,7 +809,13 @@ class RobotInterface:
                     with self._state_lock:
                         self._last_state = fb
                 except Exception as exc:
-                    result.note = f"feedback_read_failed:{type(exc).__name__}:{exc}"
+                    # Communication/read failure after a dispatch is abnormal: latch the stop
+                    # and attempt a best-effort backend stop immediately.
+                    self._stopped = True
+                    result.note = (
+                        f"feedback_read_failed:{type(exc).__name__}:{exc}; robot_stop_latched"
+                    )
+                    self._auto_stop_after_failure(result, "feedback_read_failed")
             except Exception as exc:
                 trace = getattr(self.backend, "last_dispatch_trace", None)
                 if isinstance(trace, dict):
@@ -677,8 +830,13 @@ class RobotInterface:
                         result.dispatched = True
                         result.dispatched_action = action
                         result.note = "partial_dispatch; see dispatch_trace"
+                # Any failed/partial dispatch latches the interface until explicit inspection
+                # and reset/restart; no automatic retry, error-clear or recovery is performed.
+                self._stopped = True
                 result.accepted = False
                 result.violations = [f"dispatch_failed:{type(exc).__name__}:{exc}"]
+                result.note = (result.note + "; " if result.note else "") + "robot_stop_latched"
+                self._auto_stop_after_failure(result, "dispatch_failed")
                 return result
         self._last_accepted_target_deg = action.joint_targets_deg
         return result
@@ -688,18 +846,23 @@ class RobotInterface:
         t_mono, t_wall = now_ns()
         acted = False
         error: Optional[str] = None
+        trace: Optional[dict[str, Any]] = None
         if self.allow_write and self.backend.supports_writes and not self.dry_run:
             try:
                 self.backend.safe_stop(reason)
                 acted = True
             except Exception as exc:
                 error = f"{type(exc).__name__}: {exc}"
+            raw_trace = getattr(self.backend, "last_stop_trace", None)
+            if isinstance(raw_trace, dict):
+                trace = dict(raw_trace)
         return {
             "reason": reason,
             "t_mono_ns": t_mono,
             "t_wall_ns": t_wall,
             "latched": True,
             "backend_stop_called": acted,
+            "backend_trace": trace,
             "dry_run": self.dry_run,
             "error": error,
         }

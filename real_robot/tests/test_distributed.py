@@ -20,6 +20,8 @@ from real_robot.distributed import (
     merge_distributed_episode,
 )
 from real_robot.timesync import ClockCalibration
+from real_robot.joystick import MockJoystickSource
+from real_robot.runtime import DryRunRuntime
 from real_robot.windows_app import WindowsHostRuntime
 
 
@@ -52,7 +54,11 @@ def _setup(tmp_path):
         port=0,
         root=tmp_path / "jetson",
         server_id="jetson-test",
-        mock_allow_write=True,
+        runtime=DryRunRuntime(
+            cfg_j,
+            joystick_source=MockJoystickSource(axes={1: -30000, 5: 32767}, auto_cycle_axis=1),
+            mock_allow_write=True,
+        ),
     ).start_background()
     client = DistributedJetsonClient("127.0.0.1", service.port, client_id="windows-test", timeout_s=3.0)
     cfg_w = _cfg_with_cameras(["external_a", "external_b"])

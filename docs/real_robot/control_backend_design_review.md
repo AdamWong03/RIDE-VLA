@@ -1,5 +1,7 @@
 # 真实控制后端设计评审（离线实现，未授权真机写入）
 
+> **历史文档说明（Phase 3 设计评审）**：本文件记录当时“真实写入禁用、Planned 后端未接入、`safe_stop` 禁用”的离线设计状态。**Phase 6（2026-12-17）已完成真实 `PymycobotTransport`/`PymycobotControlBackend` 实现并接入 `RobotInterface.from_config`**：默认配置仍为 dry-run/只读；仅 git-ignored 本地配置满足完整 `safety.verified: true`（含 `verified_by/verified_at` 等审计字段）+ `robot.allow_hardware_writes: true` 时启用真实控制，启动前用只读固件关节限位检查 profile 边界；`safe_stop` 调用官方 `MyCobot.stop()` 并记录 trace（现场必须实测确认，不能替代物理急停）。当前实现、代码审查、实测测试结果与现场控制验收门槛见 [`phase6_control_report.md`](phase6_control_report.md)、[`phase6_onsite_control_checklist.md`](phase6_onsite_control_checklist.md)，手柄操作见 [`teleop_guide.md`](teleop_guide.md)。错误码 2 已通过一次现场授权清错恢复 0 并 120 s 稳定，见 [`error_code2_focused_investigation_20261217.md`](error_code2_focused_investigation_20261217.md)；清错授权不是运动授权，真实运动尚未执行。以下正文保留为历史记录。
+
 本文件评审未来 JetCobot 真实控制后端的设计，并说明本阶段已完成的离线实现与测试。**本阶段未启用任何真实机械臂写入：** 真实配置仍为 `allow_hardware_writes=false`、`safety.verified=false`，`PymycobotReadOnlyBackend` 的写方法与 `safe_stop` 抛 `HardwareWriteDisabled`，`PlannedPymycobotControlBackend` 未接入 `load_config` / `RobotInterface.from_config`，也没有创建 `pymycobot.MyCobot` 实例。
 
 相关实现：`real_robot/control_backend.py`；离线测试：`real_robot/tests/test_control_backend.py`（7 个测试通过）；已有安全层：`real_robot/robot.py`；动作/状态类型：`real_robot/types.py`；计划记录字段：`robot_state.jsonl` / `actions.jsonl`。

@@ -3,13 +3,13 @@
 - **Task ID**: `pick_place_red_block`
 - **Instruction**: `Pick up the red block and place it in the tray.`
 - **目标**：在获得现场授权并解除门禁后，按本流程完成 5 条清晰、可复核的真实专家示教（先做小规模试点，不进行大规模采集）。
-- **当前状态**：真实运动/夹爪写入尚未授权；`error_code=2` 未获得厂商确认前禁止任何真实运动；`PlannedPymycobotControlBackend` 仅为离线实现。**现阶段只可执行环境/硬件只读检查、相机/同步/录制链路测试；不得开始真实示教。**
+- **当前状态（2026-12-17，Phase 6）**：错误码 2 已通过一次现场授权清错恢复 0 并完成 120 s 只读监测稳定（见 `error_code2_focused_investigation_20261217.md`；该授权不是运动授权）。真实 `PymycobotTransport`/`PymycobotControlBackend` 已实现并接入 `RobotInterface.from_config`（默认配置仍 dry-run/只读）；现场真实控制验收与 5 条示范**尚未执行**，原因是尚无单独现场运动授权，且当前环境无 Windows 物理相机访问权限、无法验收真实三相机部署。现场步骤见 `phase6_onsite_control_checklist.md` 与 `teleop_guide.md`。**在真机控制、安全保护与三相机同步均验收通过并获授权前，不得开始真实示教。**
 
 ## 1. 开始前必须全部通过的门禁（缺一不可）
 
-1. **错误码 2**：按 `error_code2_diagnostic_report.md` 获得厂商确认并完成允许的清除/复位步骤；只读复查 `error_information == 0`、`read_next_error` 状态明确、无残留故障；记录厂商回复与时间。
-2. **现场安全签署**：完成 `onsite_checklist.md`：物理急停/断电方式、工作空间与限位、最大关节速度/步长、夹爪有效范围与方向、通信超时/失效安全停止行为；签署真机 `SafetyProfile`（仅现场机器本地配置，不入库机器特定文件）。
-3. **控制后端授权**：真实写入后端（含 `send_angles`/`set_gripper_value`、失败/部分下发处理、已验证的停止行为）经过现场代码评审与真机低速空载验证，且有现场人员明确授权与监督；将 `allow_hardware_writes=true` 仅配置在现场未入库的真机配置中。
+1. **错误码**：已完成一次授权清错与 120 s 稳定监测（`error_code=0`）。每条示教/每次上电后仍须只读复查 `error_code == 0`、`power_on/controller_connected == 1`；禁止自动清错，若 2 或其他错误码重新出现则停止并保留证据排查，不得加入白名单。
+2. **现场安全签署**：按 `phase6_onsite_control_checklist.md` 完成物理急停/断电验证、工作空间与限位、低速/步长、夹爪有效范围与方向、停止/手柄失联/通信异常保护实测；签署真机 `SafetyProfile`（仅 git-ignored 本地配置，不入库机器特定文件）。
+3. **控制后端授权**：真实控制后端已实现（默认 dry-run；需完整本地 verified profile + `robot.allow_hardware_writes: true` 才启用，启动前只读检查固件关节限位）。现场低速空载验证、停止行为验证、现场代码/配置评审与**单独现场运动授权**全部完成前不得启用写入；任何写入只走 `RobotInterface.request_action()`，不得绕过安全层。
 4. **相机与数据**：Windows 上完成 `camera-probe` 并绑定两个外部相机的稳定身份/方向；三路预览画面共同视场满足任务需要（红块/托盘可见）；真实三相机 ≥10 min 连续采集与静态闪光/运动标记延迟验证通过并记录。
 5. **时间同步**：Windows ↔ Jetson TimeSync 在现场网络下稳定，UI 显示有效校准且 `half-RTT/2` 满足转换器门槛（默认 ≤10 ms），异常监测无未处理告警；完整同步日志路径已记录。
 6. **数据目录**：现场原始/合并目录与正式输出目录在本地磁盘且空间充足（10 分钟测试约 3.9 GB/路相机；PNG 约 0.43 MB/帧；建议预留 ≥20 GB 并按实际调整）；不要提交原始数据到 Git。
@@ -96,8 +96,7 @@
 
 ## 8. 当前阻塞项（必须在真机试点前解决）
 
-- `error_code=2` 的厂商确认与合法清除；
-- 真机 `SafetyProfile`/急停/停止行为现场验证与授权（当前安全层会拒绝动作）；
-- 真实控制后端写入接入与在线验证（当前仅 `PlannedPymycobotControlBackend` 离线测试，`PymycobotReadOnlyBackend` 写路径禁用）；
-- Windows 物理相机探测/绑定、真实三相机 10 min 连续采集与共视闪光/运动标记同步验证；
-- 现场网络下的 TimeSync 稳定性确认与日志留存。
+- 现场真实控制验收与单独运动授权（`phase6_onsite_control_checklist.md` 尚未现场执行/签署；当前默认仍 dry-run/只读）；
+- Windows 物理环境下的真实三相机部署、设备绑定、三路预览、TimeSync、连续采集与光学同步标记验证（当前环境无 Windows 物理相机/GUI 访问权限，不能以合成测试替代验收）；
+- 真实三相机验收通过后，现场采集 `pick_place_red_block` 5 条真实专家示范，并完成自动合并、质量检查、正式转换与回放；当前尚未采集，故无真实数据质量报告；
+- 现场网络下 TimeSync 稳定性确认与日志留存；本地配置/原始数据均不入库。

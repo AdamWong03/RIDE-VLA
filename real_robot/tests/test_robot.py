@@ -173,6 +173,9 @@ def test_mock_write_failure_and_disconnect():
     res = robot.request_action(Action(state.joints_deg, 80), state_hint=state)
     assert not res.accepted and any("dispatch_failed" in x for x in res.violations)
     assert not res.dispatched
+    # Failed dispatch latches the interface; no automatic retry/recovery.
+    assert robot.stopped and res.note.endswith("robot_stop_latched")
+    robot.reset_stop()
 
     backend.disconnected = True
     with pytest.raises(RobotReadError):

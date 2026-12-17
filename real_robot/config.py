@@ -10,6 +10,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import math
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Optional
@@ -28,12 +29,19 @@ class RobotConfig:
     allow_hardware_writes: bool = False
     lock_path: str = "/tmp/nosd_real_robot/robot_serial.lock"
     status_cache_ttl_s: float = 1.0
+    # pymycobot speed parameters (1..100).  These are command parameters, not verified safe
+    # motion limits; set them explicitly in a local on-site config after review/measurement.
+    speed: int = 30
+    gripper_speed: int = 50
 
 
 @dataclass
 class SafetyProfile:
     profile_id: str = "unverified-jetcobot-on-site"
     verified: bool = False
+    # On-site verification audit metadata, required before loading a verified real profile.
+    verified_by: Optional[str] = None
+    verified_at: Optional[str] = None
     joint_min_deg: Optional[tuple[float, ...]] = None
     joint_max_deg: Optional[tuple[float, ...]] = None
     workspace_min_mm: Optional[tuple[float, float, float]] = None
@@ -135,12 +143,21 @@ class JoystickConfig:
     gripper_dec_button: int = 4  # Y
     gripper_close_button: int = 7  # R1 -> gripper_close_value
     gripper_open_button: int = 9  # R2 -> gripper_open_value
-    step_up_button: int = 6  # L1
-    step_down_button: int = 8  # L2
-    select_button: int = 10
-    start_button: int = 11
-    trigger_open_axis: Optional[int] = 4
-    trigger_step_down_axis: Optional[int] = 5
+    step_up_button: int = 6  # L1 -> larger joint step
+    step_down_button: int = 13  # left stick click -> smaller joint step (avoids L2 deadman)
+    select_button: int = 10  # SELECT -> reset preview target to measured pose (no motion)
+    start_button: int = 11  # legacy alias; recording uses record_toggle_button
+    record_toggle_button: Optional[int] = 11  # START -> toggle recording
+    mark_success_button: Optional[int] = None
+    mark_failure_button: Optional[int] = None
+    abort_button: Optional[int] = None
+    # Hold-to-enable ("deadman") control: motion/gripper requests require L2 to be held.
+    # Both the vendor's L2 trigger axis (5) and L2 button (8) are accepted as pressed.
+    enable_axis: Optional[int] = 5
+    enable_button: Optional[int] = 8
+    enable_axis_threshold: float = 0.99
+    trigger_open_axis: Optional[int] = 4  # R2 trigger -> open preset
+    trigger_step_down_axis: Optional[int] = None  # deprecated; L2 axis is the deadman now
     trigger_threshold: float = 0.99
 
     def __post_init__(self) -> None:
@@ -174,6 +191,13 @@ class JoystickConfig:
             "step_down_button": self.step_down_button,
             "select_button": self.select_button,
             "start_button": self.start_button,
+            "record_toggle_button": self.record_toggle_button,
+            "mark_success_button": self.mark_success_button,
+            "mark_failure_button": self.mark_failure_button,
+            "abort_button": self.abort_button,
+            "enable_axis": self.enable_axis,
+            "enable_button": self.enable_button,
+            "enable_axis_threshold": self.enable_axis_threshold,
             "trigger_open_axis": self.trigger_open_axis,
             "trigger_step_down_axis": self.trigger_step_down_axis,
             "trigger_threshold": self.trigger_threshold,
@@ -307,6 +331,75 @@ class AppConfig:
         raise KeyError(f"unknown camera {name!r}; configured={[c.name for c in self.cameras]}")
 
 
+def _finite_number(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(float(value))
+
+
+def _validate_vec3_pair(name: str, lo: Any, hi: Any) -> None:
+    if not isinstance(lo, (list, tuple)) or not isinstance(hi, (list, tuple)) or len(lo) != 3 or len(hi) != 3:
+        raise ValueError(f"real safety profile requires 3-element {name} min/max vectors")
+    if not all(_finite_number(v) for v in (*lo, *hi)):
+        raise ValueError(f"real safety profile {name} min/max must be finite numbers")
+    for i, (a, b) in enumerate(zip(lo, hi)):
+        if float(a) > float(b) + 1e-9:
+            raise ValueError(f"real safety profile {name} min[{i}] > max[{i}]")
+
+
+def validate_real_safety_profile(profile: SafetyProfile) -> None:
+    """Validate a fully specified on-site safety profile before enabling real writes.
+
+    The profile must be explicitly verified with audit metadata, must not reuse the
+    unverified/mock identifiers, and must contain complete bounds.  No nominal robot limits
+    are filled in implicitly here; the real control backend additionally checks joint bounds
+    against the firmware's read-only limit getters before enabling writes.
+    """
+    if profile.verified is not True:
+        raise ValueError("real hardware safety profile is not marked verified=true")
+    pid = str(profile.profile_id or "").strip()
+    if not pid or pid.lower().startswith("unverified") or pid.lower().startswith("mock"):
+        raise ValueError("real safety profile_id must be a non-default verified on-site profile identifier")
+    if not isinstance(profile.verified_by, str) or not profile.verified_by.strip():
+        raise ValueError("real safety profile requires non-empty verified_by")
+    if not isinstance(profile.verified_at, str) or not profile.verified_at.strip():
+        raise ValueError("real safety profile requires non-empty verified_at")
+    if not isinstance(profile.joint_min_deg, (list, tuple)) or not isinstance(profile.joint_max_deg, (list, tuple)):
+        raise ValueError("real safety profile requires joint_min_deg and joint_max_deg")
+    if len(profile.joint_min_deg) != 6 or len(profile.joint_max_deg) != 6:
+        raise ValueError("real safety profile joint limits must have 6 values")
+    if not all(_finite_number(v) for v in (*profile.joint_min_deg, *profile.joint_max_deg)):
+        raise ValueError("real safety profile joint limits must be finite numbers")
+    for j, (lo, hi) in enumerate(zip(profile.joint_min_deg, profile.joint_max_deg)):
+        if float(lo) > float(hi) + 1e-9:
+            raise ValueError(f"real safety profile joint J{j + 1} min > max")
+    _validate_vec3_pair("workspace_min_mm/workspace_max_mm", profile.workspace_min_mm, profile.workspace_max_mm)
+    if (profile.workspace_orientation_min_deg is None) != (profile.workspace_orientation_max_deg is None):
+        raise ValueError("real safety profile orientation bounds must be both set or both null")
+    if profile.workspace_orientation_min_deg is not None:
+        _validate_vec3_pair(
+            "workspace_orientation_min_deg/workspace_orientation_max_deg",
+            profile.workspace_orientation_min_deg,
+            profile.workspace_orientation_max_deg,
+        )
+    if not _finite_number(profile.max_joint_step_deg) or float(profile.max_joint_step_deg) <= 0:
+        raise ValueError("real safety profile requires finite max_joint_step_deg > 0")
+    if not _finite_number(profile.max_gripper_step) or float(profile.max_gripper_step) <= 0:
+        raise ValueError("real safety profile requires finite max_gripper_step > 0")
+    if not _finite_number(profile.gripper_min) or not _finite_number(profile.gripper_max):
+        raise ValueError("real safety profile gripper_min/gripper_max must be finite")
+    if not (0.0 <= float(profile.gripper_min) < float(profile.gripper_max) <= GRIPPER_MAX):
+        raise ValueError("real safety profile requires 0 <= gripper_min < gripper_max <= 100 from on-site calibration")
+    if not isinstance(profile.allowed_error_codes, (list, tuple)) or tuple(
+        int(v) for v in profile.allowed_error_codes
+    ) != (0,):
+        raise ValueError("real safety profile allowed_error_codes must be exactly [0]; do not whitelist error codes")
+    if profile.require_power_on is not True or profile.require_controller_connected is not True:
+        raise ValueError("real safety profile must require power_on and controller_connected checks")
+    if not _finite_number(profile.max_state_age_s) or float(profile.max_state_age_s) <= 0:
+        raise ValueError("real safety profile requires finite max_state_age_s > 0")
+    if not _finite_number(profile.max_command_rate_hz) or float(profile.max_command_rate_hz) <= 0:
+        raise ValueError("real safety profile requires finite max_command_rate_hz > 0")
+
+
 def load_config(path: str | Path) -> AppConfig:
     path = Path(path)
     with path.open("r", encoding="utf-8") as f:
@@ -332,14 +425,24 @@ def load_config(path: str | Path) -> AppConfig:
         validator=validator,
         ui=ui,
     )
-    # Hard guard: an unverified profile is the only thing a real backend may load by default.
-    if cfg.robot.backend != "mock" and cfg.safety.verified:
-        raise ValueError(
-            "refusing to load a configuration marked safety.verified=true for real hardware in this phase; "
-            "real motion is disabled and unverified on-site limits must not be asserted yet"
-        )
-    if cfg.robot.backend == "pymycobot" and cfg.robot.allow_hardware_writes:
-        raise ValueError("allow_hardware_writes must remain false in the non-motion development phase")
+    if not _finite_number(robot.speed) or not (1 <= int(robot.speed) <= 100) or isinstance(robot.speed, bool):
+        raise ValueError("robot.speed must be an integer within 1..100")
+    if not _finite_number(robot.gripper_speed) or not (1 <= int(robot.gripper_speed) <= 100):
+        raise ValueError("robot.gripper_speed must be an integer within 1..100")
+    if not _finite_number(robot.status_cache_ttl_s) or float(robot.status_cache_ttl_s) < 0:
+        raise ValueError("robot.status_cache_ttl_s must be a finite value >= 0")
+    if cfg.robot.backend not in ("mock", "pymycobot"):
+        raise ValueError(f"unknown robot backend: {cfg.robot.backend!r}")
+    # Real hardware: default config is unverified dry-run/read-only.  A verified local profile
+    # must be complete and carry on-site audit metadata; writes also require an explicit
+    # allow_hardware_writes=true flag in that verified local config (not stored in git).
+    if cfg.robot.backend != "mock":
+        if cfg.safety.verified:
+            validate_real_safety_profile(cfg.safety)
+        if cfg.robot.allow_hardware_writes:
+            if not cfg.safety.verified:
+                raise ValueError("allow_hardware_writes=true requires a verified on-site safety profile")
+            validate_real_safety_profile(cfg.safety)
     return cfg
 
 

@@ -10,12 +10,19 @@ robot:
   allow_hardware_writes: false
   lock_path: /tmp/nosd_real_robot/robot_serial.lock
   status_cache_ttl_s: 1.0
+  # pymycobot command speeds 1..100; set explicitly in a verified local on-site config after
+  # review/measurement (not a claim of safe motion limits).
+  speed: 30
+  gripper_speed: 50
 
 safety:
   # NOT A SAFE WORKSPACE: placeholders left null on purpose. Fill only with on-site verified
-  # values and explicit authorization; this phase refuses real hardware writes regardless.
+  # values and explicit authorization in a git-ignored *.local.yaml; the committed default
+  # remains unverified/read-only.
   profile_id: "unverified-jetcobot-on-site"
   verified: false
+  verified_by: null
+  verified_at: null
   joint_min_deg: null
   joint_max_deg: null
   workspace_min_mm: null
@@ -67,12 +74,19 @@ joystick:
   gripper_dec_button: 4         # Y
   gripper_close_button: 7       # R1
   gripper_open_button: 9        # R2
-  step_up_button: 6             # L1
-  step_down_button: 8           # L2
-  select_button: 10             # SELECT -> reset candidate to measured state (no motion)
+  step_up_button: 6             # L1 -> larger joint step
+  step_down_button: 13          # left stick click -> smaller joint step
+  select_button: 10             # SELECT -> reset preview to measured state (no motion/auto-home)
   start_button: 11
-  trigger_open_axis: 4
-  trigger_step_down_axis: 5
+  record_toggle_button: 11      # START -> toggle recording
+  mark_success_button: null
+  mark_failure_button: null
+  abort_button: null
+  enable_axis: 5                # HOLD L2 trigger = deadman enable
+  enable_button: 8              # L2 button fallback (either axis 5 >= threshold or button 8)
+  enable_axis_threshold: 0.99
+  trigger_open_axis: 4          # R2 trigger -> open preset
+  trigger_step_down_axis: null  # deprecated; do not reuse L2 deadman axis for step
   trigger_threshold: 0.99
 
 teleop:
