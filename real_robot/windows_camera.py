@@ -112,15 +112,19 @@ def _guid_to_str(value: Any) -> Optional[str]:
         return None
     if isinstance(value, str):
         s = value.strip().strip("{}").replace("\x00", "")
-        return s or None
+        if s.lower() in ("", "-1", "0", "00000000-0000-0000-0000-000000000000"):
+            return None
+        return s
     try:
         f = float(value)
-        if f == 0:
+        if f <= 0:
             return None
         return str(int(f))
     except Exception:
         s = str(value).strip()
-        return s or None
+        if s.lower() in ("", "-1", "0"):
+            return None
+        return s
 
 
 def open_windows_capture(index: int, backend: str = "dshow"):
@@ -360,13 +364,23 @@ class WindowsCameraSource(CameraSource):
             names = None
         if cfg.windows_expected_name and names:
             wanted = cfg.windows_expected_name.lower()
-            for idx, name in enumerate(names):
-                if name and wanted in str(name).lower():
-                    observed_guid = None
-                    ident = self._probe_index_identity(idx)
-                    if ident:
-                        observed_guid = ident.get("guid")
-                    return int(idx), "directshow_name_match", observed_guid
+            matches = [idx for idx, name in enumerate(names) if name and wanted in str(name).lower()]
+            if len(matches) > 1 and cfg.windows_index is not None and int(cfg.windows_index) in matches:
+                idx = int(cfg.windows_index)
+                ident = self._probe_index_identity(idx)
+                return idx, "directshow_name_match", ident.get("guid") if ident else None
+            if len(matches) > 1 and cfg.windows_index is None:
+                raise CameraError(
+                    f"camera {cfg.name!r}: DirectShow name {cfg.windows_expected_name!r} matches multiple indices {matches!r}; "
+                    "set explicit windows_index in local config"
+                )
+            if matches:
+                idx = matches[0]
+                observed_guid = None
+                ident = self._probe_index_identity(idx)
+                if ident:
+                    observed_guid = ident.get("guid")
+                return int(idx), "directshow_name_match", observed_guid
             if cfg.windows_index is None:
                 raise CameraError(
                     f"camera {cfg.name!r}: no DirectShow device name contains {cfg.windows_expected_name!r}; "

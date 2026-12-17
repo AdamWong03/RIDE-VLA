@@ -278,13 +278,19 @@ class WindowsHostRuntime:
         # If only an OpenCV index was chosen in the UI, enrich from the latest probe cache
         # with GUID / DirectShow name when available (stable identity preferred).
         if updates.get("windows_index") is not None:
+            # Explicit index selection replaces stale auto-enriched identity fields.
+            updates.setdefault("windows_guid", None)
+            updates.setdefault("windows_expected_name", None)
             cache = self._devices_cache or {}
-            for dev in cache.get("devices", []) or []:
+            devices = cache.get("devices", []) or []
+            names = [str(dev.get("directshow_name") or "") for dev in devices]
+            for dev in devices:
                 if dev.get("opencv_index") == updates["windows_index"]:
-                    if dev.get("guid") and "windows_guid" not in updates and not data.get("windows_guid"):
+                    if dev.get("guid") and not data.get("windows_guid"):
                         updates["windows_guid"] = dev["guid"]
-                    if dev.get("directshow_name") and "windows_expected_name" not in updates and not data.get("windows_expected_name"):
-                        updates["windows_expected_name"] = dev["directshow_name"]
+                    name = dev.get("directshow_name")
+                    if name and not data.get("windows_expected_name") and names.count(str(name)) == 1:
+                        updates["windows_expected_name"] = name
                     break
         new_cam = replace(cam, **updates)
         self._stop_camera_stream(role)
