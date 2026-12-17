@@ -306,12 +306,25 @@ class WindowsHostRuntime:
         with self._lock:
             if self._devices_cache is not None and not refresh:
                 return self._devices_cache
-        if self.device_lister is not None:
-            data = self.device_lister()
-        else:
-            from .windows_camera import probe_windows_cameras
+        if refresh and self.recorder.active:
+            raise RuntimeError("cannot probe devices while recording")
+        paused: list[str] = []
+        if refresh:
+            with self._lock:
+                names = list(self._streams.keys())
+            for name in names:
+                self._stop_camera_stream(name)
+                paused.append(name)
+        try:
+            if self.device_lister is not None:
+                data = self.device_lister()
+            else:
+                from .windows_camera import probe_windows_cameras
 
-            data = probe_windows_cameras()
+                data = probe_windows_cameras(max_indices=6, test_modes=False)
+        finally:
+            for name in paused:
+                self._start_camera_stream(name)
         with self._lock:
             self._devices_cache = data
         return data
@@ -614,14 +627,16 @@ header{display:flex;gap:12px;align-items:center;padding:10px 16px;border-bottom:
 .badge{display:inline-block;padding:2px 8px;border-radius:10px;font-size:12px;border:1px solid var(--line);background:#0d1117}
 .badge.ok{color:var(--ok);border-color:#2ea04366}.badge.bad{color:var(--bad);border-color:#f8514966}.badge.warn{color:var(--warn);border-color:#d2992266}
 h1{font-size:16px;margin:0;font-weight:600}.muted{color:var(--muted)}.small{font-size:12px}
-main{display:grid;grid-template-columns:1.35fr 1fr;gap:12px;padding:12px;max-width:1600px;margin:0 auto}
+main{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:12px;padding:12px;max-width:1600px;margin:0 auto}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin-bottom:12px}
+.card.wide{grid-column:1/-1;margin-bottom:0}
 .card h2{font-size:13px;margin:0 0 8px;color:#afbdd0;text-transform:uppercase;letter-spacing:.04em}
-.cam-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
-.cam{border:1px solid var(--line);border-radius:8px;background:#0b0f14;overflow:hidden}
+.cam-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.cam{border:1px solid var(--line);border-radius:8px;background:#0b0f14;overflow:hidden;min-width:0}
 .cam img{display:block;width:100%;aspect-ratio:4/3;object-fit:contain;background:#000}
-.cam .meta{padding:6px 8px;font-size:12px}.cam .meta b{color:#fff}
-table{width:100%;border-collapse:collapse;font-size:12.5px}td,th{padding:3px 5px;border-bottom:1px solid #212832;text-align:left;vertical-align:top}th{color:var(--muted);font-weight:500}
+.cam .meta{padding:6px 8px;font-size:12px;overflow-wrap:anywhere}.cam .meta b{color:#fff}
+table{width:100%;border-collapse:collapse;font-size:12.5px}td,th{padding:3px 5px;border-bottom:1px solid #212832;text-align:left;vertical-align:top;overflow-wrap:anywhere}th{color:var(--muted);font-weight:500}
+#assign-current{overflow-wrap:anywhere;max-height:110px;overflow:auto}
 button{background:#21262d;color:var(--text);border:1px solid var(--line);border-radius:6px;padding:6px 10px;cursor:pointer;font-size:13px}
 button:hover{border-color:var(--accent)}button.primary{background:#1f6feb;border-color:#1f6feb;color:#fff}button.ok{background:#238636;border-color:#238636;color:#fff}button.danger{background:#8b2323;border-color:#a02f2f;color:#fff}
 button:disabled{opacity:.45;cursor:not-allowed}
@@ -644,16 +659,16 @@ ul#events li{border-bottom:1px solid #1c222b;padding:2px 0}
   <span class="muted small" id="ver"></span>
 </header>
 <main>
-  <div>
-    <div class="card">
-      <h2>三路相机预览（external_a Nominal / external_b Perturbed / wrist Shared）</h2>
-      <div class="cam-grid" id="cam-grid">
-        <div class="cam"><img id="img-external_a" alt="external_a"><div class="meta" id="meta-external_a"></div></div>
-        <div class="cam"><img id="img-external_b" alt="external_b"><div class="meta" id="meta-external_b"></div></div>
-        <div class="cam"><img id="img-wrist" alt="wrist"><div class="meta" id="meta-wrist"></div></div>
-      </div>
-      <p class="muted small">训练观测：Student/AugFM = external_b + wrist；NOSD Teacher = external_a + 同一条 wrist；Same-view Teacher = 完全复用 Student。</p>
+  <div class="card wide">
+    <h2>三路相机预览（external_a Nominal / external_b Perturbed / wrist Shared）</h2>
+    <div class="cam-grid" id="cam-grid">
+      <div class="cam"><img id="img-external_a" alt="external_a"><div class="meta" id="meta-external_a"></div></div>
+      <div class="cam"><img id="img-external_b" alt="external_b"><div class="meta" id="meta-external_b"></div></div>
+      <div class="cam"><img id="img-wrist" alt="wrist"><div class="meta" id="meta-wrist"></div></div>
     </div>
+    <p class="muted small">训练观测：Student/AugFM = external_b + wrist；NOSD Teacher = external_a + 同一条 wrist；Same-view Teacher = 完全复用 Student。</p>
+  </div>
+  <div>
     <div class="card">
       <h2>摄像头身份与画面方向设置</h2>
       <div class="row"><span class="muted">设备列表</span><button onclick="loadDevices(true)">刷新设备</button><span class="small" id="dev-status"></span></div>
@@ -816,15 +831,24 @@ function stopSession(aborted){ post('/api/session/stop',{aborted:!!aborted,reaso
 function markSuccess(v){ post('/api/session/mark_success',{value:v,note:v?'manual success':'manual failure'}); }
 function retryMerge(){ post('/api/session/retry_merge',{}); }
 async function loadDevices(refreshFlag){
-  $('dev-status').textContent='检测中...';
-  try{ const r=await fetch('/api/devices'+(refreshFlag?'?refresh=1':''),{cache:'no-store'}); const d=await r.json(); deviceCache=d;
+  $('dev-status').textContent=refreshFlag?'检测中（外部相机预览会短暂暂停）...':'点击“刷新设备”检测';
+  if(!refreshFlag) return;
+  try{ const r=await fetch('/api/devices?refresh=1',{cache:'no-store'}); const d=await r.json(); deviceCache=d;
+    if(!r.ok||d.ok===false){ $('dev-status').textContent='设备检测失败: '+(d.error||r.status); return; }
     $('dev-status').textContent=`windows=${d.is_windows?'yes':'no'} · 设备 ${((d.devices||[]).length)} · CIM ${((((d.cim||{}).devices)||[]).length)}`;
     for(const role of ['external_a','external_b']){
       const sel=$('dev-'+role); sel.innerHTML='<option value="">-- 选择设备 --</option>'+((d.devices||[]).map(dev=>`<option value="${esc(dev.opencv_index)}">idx ${esc(dev.opencv_index)} · ${esc(dev.directshow_name||('GUID '+(dev.guid||'N/A')))} · ${esc(dev.reported_width)}x${esc(dev.reported_height)}@${esc(dev.reported_fps)} ${esc(dev.reported_fourcc)}</option>`)).join('');
+      for(const name of ['external_a','external_b']) streamsStarted.delete(name);
     }
   }catch(e){ $('dev-status').textContent='设备检测失败: '+e; }
 }
-loadDevices(false);
+async function assignCam(role){
+  const idx=$('dev-'+role).value; if(idx===''){ alert('请先点击“刷新设备”并选择设备'); return; }
+  const ori=parseInt($('ori-'+role).value||'0',10);
+  const j=await post('/api/cameras/assign',{role:role,device:{windows_index:parseInt(idx,10)},orientation:{rotate_deg:ori,flip_h:false,flip_v:false}});
+  if(j&&j.ok){ streamsStarted.delete(role); const img=$('img-'+role); img.src='/stream?camera='+role+'&t='+Date.now(); streamsStarted.add(role); }
+}
+$('dev-status').textContent='点击“刷新设备”检测（预览期间不会占用相机）';
 setInterval(refresh,500); refresh();
 </script>
 </body>

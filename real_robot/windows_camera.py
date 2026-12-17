@@ -308,6 +308,9 @@ class WindowsCameraSource(CameraSource):
         self._require_windows = bool(require_windows)
         self.cap = None
         self._info: dict[str, Any] = {}
+        self._opened_index: Optional[int] = None
+        self._read_fail_streak = 0
+        self._reopen_attempts = 0
         self.last_timestamps: dict[str, Any] = {"timestamp_source": "user_space_receive", "t_device_ns": None, "t_driver_ns": None}
 
     def _candidate_indices(self) -> list[int]:
@@ -412,6 +415,46 @@ class WindowsCameraSource(CameraSource):
             "windows_expected_name or windows_index in local config"
         )
 
+    def _open_capture_index(self, index: int):
+        import cv2
+
+        cap = self._capture_factory(index, self.cfg.windows_backend)
+        if cap is None or not cap.isOpened():
+            if cap is not None:
+                try:
+                    cap.release()
+                except Exception:
+                    pass
+            return None
+        fourcc = (self.cfg.fourcc or self.cfg.pixel_format or "MJPG")[:4].ljust(4)
+        cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*fourcc))
+        cap.set(cv2.CAP_PROP_FRAME_WIDTH, float(self.cfg.width))
+        cap.set(cv2.CAP_PROP_FRAME_HEIGHT, float(self.cfg.height))
+        cap.set(cv2.CAP_PROP_FPS, float(self.cfg.fps))
+        ok, _ = cap.read()
+        if not ok:
+            try:
+                cap.release()
+            except Exception:
+                pass
+            return None
+        return cap
+
+    def _reopen_after_failure(self) -> None:
+        old, self.cap = self.cap, None
+        if old is not None:
+            try:
+                old.release()
+            except Exception:
+                pass
+        if self._opened_index is None:
+            return
+        self._reopen_attempts += 1
+        cap = self._open_capture_index(self._opened_index)
+        if cap is not None:
+            self.cap = cap
+            self._read_fail_streak = 0
+
     def open(self) -> None:
         if self._require_windows and not is_windows():
             raise CameraError(
@@ -420,24 +463,12 @@ class WindowsCameraSource(CameraSource):
         import cv2
 
         index, verification, observed_guid = self._select_index()
-        cap = self._capture_factory(index, self.cfg.windows_backend)
-        if cap is None or not cap.isOpened():
-            if cap is not None:
-                try:
-                    cap.release()
-                except Exception:
-                    pass
+        cap = self._open_capture_index(index)
+        if cap is None:
             raise CameraError(f"camera {self.cfg.name!r}: failed to open Windows camera index {index}")
-        fourcc = (self.cfg.fourcc or self.cfg.pixel_format or "MJPG")[:4].ljust(4)
-        cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*fourcc))
-        cap.set(cv2.CAP_PROP_FRAME_WIDTH, float(self.cfg.width))
-        cap.set(cv2.CAP_PROP_FRAME_HEIGHT, float(self.cfg.height))
-        cap.set(cv2.CAP_PROP_FPS, float(self.cfg.fps))
-        ok, _ = cap.read()
-        if not ok:
-            cap.release()
-            raise CameraError(f"camera {self.cfg.name!r}: opened Windows index {index} but first read failed")
         self.cap = cap
+        self._opened_index = int(index)
+        self._read_fail_streak = 0
         actual_fourcc = _fourcc_to_str(cap.get(cv2.CAP_PROP_FOURCC))
         self._info = {
             "device_by_path": self.cfg.device_by_path,
@@ -470,11 +501,22 @@ class WindowsCameraSource(CameraSource):
 
     def read(self):
         if self.cap is None:
-            raise CameraError("camera source is not open")
-        ok, frame = self.cap.read()
-        t_mono = time.monotonic_ns()
-        if not ok or frame is None:
+            self._read_fail_streak += 1
+            if self._read_fail_streak >= 15:
+                self._read_fail_streak = 0
+                self._reopen_after_failure()
+            time.sleep(0.02)
             return None
+        ok, frame = self.cap.read()
+        if not ok or frame is None:
+            self._read_fail_streak += 1
+            if self._read_fail_streak >= 5:
+                self._read_fail_streak = 0
+                self._reopen_after_failure()
+            time.sleep(0.02)
+            return None
+        self._read_fail_streak = 0
+        t_mono = time.monotonic_ns()
         self.last_timestamps = {
             "timestamp_source": "user_space_receive",
             "t_device_ns": None,
