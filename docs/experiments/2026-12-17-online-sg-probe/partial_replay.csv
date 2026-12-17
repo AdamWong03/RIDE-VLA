@@ -1,0 +1,11 @@
+target,pairs,both_success,both_failure,only_augfm,only_aefd,only_augfm_aefd_other_lift_no_target_lift,augfm_wrong_lift_first,aefd_wrong_lift_first,augfm_target_touch,aefd_target_touch
+alphabet_soup,21,14,3,3,1,1,3,4,18,17
+bbq_sauce,21,12,6,3,0,2,4,6,16,14
+butter,17,12,2,2,1,0,1,1,15,15
+chocolate_pudding,17,11,1,4,1,4,1,5,16,12
+cream_cheese,17,13,2,1,1,1,1,2,16,15
+ketchup,14,5,8,1,0,1,8,9,6,5
+milk,22,17,3,1,1,1,0,3,22,19
+orange_juice,17,14,2,1,0,1,2,3,15,15
+salad_dressing,17,17,0,0,0,0,0,0,17,17
+tomato_sauce,15,10,2,2,1,1,0,3,15,12
