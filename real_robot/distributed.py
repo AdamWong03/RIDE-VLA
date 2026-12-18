@@ -1641,10 +1641,10 @@ class DistributedSessionRecorder:
                 raise DistributedError(s["error"]) from exc
             self._writers = writers
             mono, wall = now_ns()
-            self._active = True
             s["state"] = "recording"
             s["windows_started_mono_ns"] = mono
             s["windows_started_wall_ns"] = wall
+            self._active = True
             s["jetson_start_ack"] = ack
             cal = self._current_calibration()
             if cal is not None:
@@ -1661,11 +1661,18 @@ class DistributedSessionRecorder:
             return s
 
     def submit_frame(self, frame: Any) -> bool:
-        with self._lock:
-            if not self._active:
-                return False
-            w = self._writers.get(frame.camera_name)
+        # Called from the camera capture thread: never wait on the recorder lock, which is
+        # held across Jetson network handshakes (start/mark_success/stop). Blocking here stalls
+        # cap.read() and creates a startup/interaction frame gap.
+        if not self._active:
+            return False
+        w = self._writers.get(frame.camera_name)
         if w is None:
+            return False
+        s = self._session
+        started = s.get("windows_started_mono_ns") if s else None
+        t_capture = getattr(frame, "t_capture_mono_ns", None)
+        if started is not None and isinstance(t_capture, int) and t_capture < started:
             return False
         return bool(w.submit(frame))
 
