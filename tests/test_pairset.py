@@ -391,3 +391,80 @@ def test_reseed_diverges_variant_streams_and_max_bytes_is_forwarded(tmp_path):
     seq_a = [a[i % len(a)]["meta"]["category"] for i in range(40)]
     seq_b = [b[i % len(b)]["meta"]["category"] for i in range(40)]
     assert seq_a != seq_b
+
+
+# ------------------------------------------------------------------ paired protocol
+def test_parallel_header_reads_keep_the_serial_frame_index(tmp_path):
+    for i in reversed(range(64)):
+        write_episode(tmp_path, make_episode(frames=1 + i % FRAMES), i, quality=0)
+    serial = PairedDataset(tmp_path, space=SPACE, horizon=HORIZON, seed=7)
+    paired = PairedDataset(tmp_path, space=SPACE, horizon=HORIZON, seed=7, fixed_pairing=True)
+    assert serial.paths == paired.paths
+    assert serial.headers == paired.headers
+    assert serial.entries == paired.entries
+
+
+def test_fixed_pairing_keeps_one_variant_per_demonstration(tmp_path):
+    root = tmp_path / "fixed"
+    build_cache(root, episodes=2)
+    fixed = PairedDataset(root, space=SPACE, horizon=HORIZON, seed=7, image_size=SIZE,
+                          fixed_pairing=True)
+    # Access in a shuffled order twice: every access of one frame serves the same pixels.
+    order = list(range(len(fixed)))[::-1] + list(range(len(fixed)))
+    first_seen = {}
+    for index in order:
+        sample = fixed[index]
+        key = (sample["meta"]["episode"], sample["meta"]["frame"])
+        if key not in first_seen:
+            first_seen[key] = (sample["meta"]["category"], sample["meta"]["severity"],
+                               sample["images_perturbed"].copy())
+        else:
+            category, severity, pixels = first_seen[key]
+            assert (sample["meta"]["category"], sample["meta"]["severity"]) == (category, severity)
+            np.testing.assert_array_equal(sample["images_perturbed"], pixels)
+
+
+def test_fixed_pairing_chooses_a_deterministic_paraphrase(tmp_path):
+    root = tmp_path / "fixed_paraphrase"
+    build_cache(root, episodes=2)
+    bank = {TASK: ["rewrite one", "rewrite two", "rewrite three"]}
+    fixed = PairedDataset(root, space=SPACE, horizon=HORIZON, seed=3, image_size=SIZE,
+                          paraphrases=bank, paraphrase_prob=0.0, fixed_pairing=True)
+    again = PairedDataset(root, space=SPACE, horizon=HORIZON, seed=3, image_size=SIZE,
+                          paraphrases=bank, paraphrase_prob=0.0, fixed_pairing=True)
+    assert all(fixed[i]["prompt_perturbed"] in bank[TASK] for i in range(len(fixed)))
+    assert fixed[0]["prompt_perturbed"] == again[0]["prompt_perturbed"]
+    assert fixed[0]["prompt_perturbed"] == fixed[0]["prompt_perturbed"]
+    drawn = PairedDataset(root, space=SPACE, horizon=HORIZON, seed=3, image_size=SIZE,
+                          paraphrases=bank, paraphrase_prob=0.0)
+    assert all(drawn[i]["prompt_perturbed"] == TASK for i in range(len(drawn)))
+
+
+def test_wrist_masked_camera_selection_decodes_only_the_external_camera(tmp_path):
+    from aefd.data.pairset import WRIST_MASKED_CAMERAS
+
+    root = tmp_path / "wrist_masked"
+    build_cache(root, episodes=1)
+    pairs = PairedDataset(root, space=SPACE, horizon=HORIZON, seed=0, image_size=SIZE,
+                          camera_names=WRIST_MASKED_CAMERAS)
+    sample = pairs[0]
+    assert sample["images_clean"].shape == (1, 3, SIZE, SIZE)
+    assert sample["images_perturbed"].shape == (1, 3, SIZE, SIZE)
+    centre = SIZE // 2
+    expected = frame_colour(sample["meta"]["frame"], "agentview_image")
+    np.testing.assert_array_equal(sample["images_clean"][0, :, centre, centre], expected)
+
+
+def test_split_view_carries_the_fixed_pairing_and_camera_settings(tmp_path):
+    from aefd.data.pairset import WRIST_MASKED_CAMERAS
+
+    root = tmp_path / "view"
+    build_cache(root, episodes=4)
+    pairs = PairedDataset(root, space=SPACE, horizon=HORIZON, seed=1, image_size=SIZE,
+                          fixed_pairing=True, camera_names=WRIST_MASKED_CAMERAS)
+    train, val = pairs.split_by_episode(0.5, seed=2)
+    for view in (train, val):
+        assert view.fixed_pairing
+        assert view.camera_names == WRIST_MASKED_CAMERAS
+        sample = view[0]
+        assert sample["images_clean"].shape == (1, 3, SIZE, SIZE)

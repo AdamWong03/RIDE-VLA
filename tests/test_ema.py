@@ -7,7 +7,7 @@ import safetensors.torch
 import torch
 from torch import nn
 
-from aefd.checkpoint import state_dict_for_ema
+from aefd.checkpoint import state_dict_for_ema, state_dict_for_saving
 from aefd.ema import ModelEMA
 
 
@@ -125,3 +125,21 @@ def test_frozen_constant_parameters_keep_their_exact_initial_average():
     reference = Mixed()
     ema.copy_into(reference)
     assert torch.equal(reference.frozen.detach(), initial)
+
+
+def test_collected_cpu_shadows_preserve_aliases_and_frozen_parameters():
+    student = nn.Module()
+    student.embed = nn.Embedding(10, 3, dtype=torch.bfloat16)
+    student.head = nn.Linear(3, 10, bias=False, dtype=torch.bfloat16)
+    student.head.weight = student.embed.weight
+    student.frozen = nn.Parameter(torch.ones(2), requires_grad=False)
+    student.register_buffer("position", torch.arange(4))
+    saved = torch.full_like(student.embed.weight, 0.25)
+    state = state_dict_for_saving(student, shadows={"embed.weight": saved})
+    assert state.keys() == student.state_dict().keys()
+    assert torch.equal(state["embed.weight"], saved)
+    assert torch.equal(state["head.weight"], saved)
+    assert state["embed.weight"].data_ptr() != state["head.weight"].data_ptr()
+    assert torch.equal(state["frozen"], student.frozen)
+    assert torch.equal(state["position"], student.position)
+    safetensors.torch.save(state)

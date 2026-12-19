@@ -27,7 +27,7 @@ def test_fused_ema_matches_every_fp32_and_bf16_entry(device, decay):
     model = Weights(device)
     reference = copy.deepcopy(model).requires_grad_(False)
     compared = copy.deepcopy(reference)
-    old, new = ModelEMA(model), ModelEMA(model)
+    old, new, deployment = ModelEMA(model), ModelEMA(model), ModelEMA(model)
     if device == "cuda":
         pytest.importorskip("triton")
         if torch.version.cuda is None or torch.cuda.get_device_capability()[0] < 8:
@@ -39,11 +39,13 @@ def test_fused_ema_matches_every_fp32_and_bf16_entry(device, decay):
         old.update(decay)
         old.copy_into(reference)
         new.update(decay, reference=compared, fused=device == "cuda")
-        assert old.updates == new.updates == i + 1
+        deployment.update(decay, fused=device == "cuda")
+        assert old.updates == new.updates == deployment.updates == i + 1
         assert old.keys == new.keys
         assert compared.tied is compared.first
-        for expected, actual in zip(old.shadow, new.shadow, strict=True):
+        for expected, actual, average in zip(old.shadow, new.shadow, deployment.shadow, strict=True):
             assert torch.equal(expected.view(torch.uint8), actual.view(torch.uint8))
+            assert torch.equal(expected.view(torch.uint8), average.view(torch.uint8))
         for expected, actual in zip(reference.parameters(), compared.parameters(), strict=True):
             assert torch.equal(expected.view(torch.uint8), actual.view(torch.uint8))
 

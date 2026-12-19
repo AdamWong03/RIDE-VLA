@@ -383,6 +383,15 @@ def read_lerobot_episode_arrays(
     that survives that reordering: the correct demo's ``obs/ee_states`` and first six action
     channels follow the episode's ``observation.state`` and ``action`` frame by frame.
     """
+    # Local v2 suites store each episode in its own Parquet file. Opening the
+    # full LeRobotDataset here reads every episode and loads the video stack,
+    # even on a rank resuming a single unfinished task.
+    meta = Path(dataset_dir) / "meta" / "info.json"
+    if meta.is_file():
+        info = json.loads(meta.read_text())
+        if "{episode_index" in info.get("data_path", "") and info["data_path"].endswith(".parquet"):
+            return _read_episode_parquet(Path(dataset_dir), episodes, info)
+
     from lerobot.common.datasets import lerobot_dataset as _lerobot
 
     dataset = _lerobot.LeRobotDataset(str(dataset_dir))
@@ -396,6 +405,37 @@ def read_lerobot_episode_arrays(
             [np.asarray(value, dtype=np.float64) for value in rows["observation.state"]])
         actions[episode.episode_index] = np.stack(
             [np.asarray(value, dtype=np.float64) for value in rows["action"]])
+    return states, actions
+
+
+def _read_episode_parquet(root: Path, episodes: Sequence[LeRobotEpisode], info: dict):
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    columns = ["episode_index", "frame_index", "timestamp", "observation.state", "action"]
+    states, actions = {}, {}
+    for episode in episodes:
+        index = episode.episode_index
+        path = root / info["data_path"].format(episode_index=index, episode_chunk=index // info["chunks_size"])
+        with pq.ParquetFile(path) as parquet:
+            rows = parquet.read(columns=columns, use_threads=False)
+        if (rows.num_rows != episode.length or not np.all(rows["episode_index"].to_numpy() == index)
+                or not np.array_equal(rows["frame_index"].to_numpy(), np.arange(episode.length))):
+            raise ValueError(f"{path}: episode or frame indices disagree with LeRobot metadata")
+        timestamps = rows["timestamp"].to_numpy()
+        if not np.isfinite(timestamps).all() or not np.allclose(np.diff(timestamps), 1 / info["fps"],
+                                                              rtol=0, atol=1e-4):
+            raise ValueError(f"{path}: timestamps disagree with the recorded frame rate")
+        for key, target, width in (("observation.state", states, 8), ("action", actions, 7)):
+            column = rows[key].combine_chunks()
+            if pa.types.is_fixed_size_list(column.type):
+                values = column.flatten().to_numpy().reshape(len(column), column.type.list_size)
+            else:
+                values = column.to_pylist()
+            array = np.asarray(values, dtype=np.float64)
+            if array.shape != (episode.length, width) or not np.isfinite(array).all():
+                raise ValueError(f"{path}: invalid {key} array")
+            target[index] = array
     return states, actions
 
 

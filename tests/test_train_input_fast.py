@@ -4,10 +4,70 @@ import pytest
 import torch
 
 from aefd.data.cache import write_episode
-from aefd.data.pairset import PairedDataset, collate
+from aefd.data.pairset import WRIST_MASKED_CAMERAS, PairedDataset, collate
 from aefd.model import device_tensor
 from aefd.train import _tensor_collate, paired_loader
 from tests.test_pairset import HORIZON, SIZE, SPACE, TASK, make_episode
+
+
+@pytest.mark.parametrize("quality", [0, 95])
+def test_clean_fm_omits_perturbed_and_wrist_streams_without_changing_samples(tmp_path, quality):
+    for i in range(2):
+        write_episode(tmp_path, make_episode(), i, quality=quality)
+    options = {"space": SPACE, "image_size": SIZE, "fixed_pairing": True,
+               "camera_names": WRIST_MASKED_CAMERAS, "paraphrases": {TASK: ["one", "two"]}}
+    full = PairedDataset(tmp_path, **options)
+    clean = PairedDataset(tmp_path, **options, include_perturbed=False)
+    for i in (1, 4, 7, 10):
+        expected, actual = full[i], clean[i]
+        expected.pop("images_perturbed")
+        assert expected.keys() == actual.keys()
+        for key, value in actual.items():
+            np.testing.assert_equal(value, expected[key])
+    assert clean.stats() == full.stats()
+    for episode in clean.cache.resident.values():
+        assert tuple(episode.images) == WRIST_MASKED_CAMERAS
+        assert all(not variant["images"] for variant in episode.variants)
+    assert clean.cache.resident_bytes < full.cache.resident_bytes
+    for part in clean.split_by_episode(0.5, seed=8):
+        assert "images_perturbed" not in _tensor_collate([part[0]])
+    with pytest.raises(ValueError, match="cannot mix"):
+        collate([full[0], clean[0]])
+    with pytest.raises(ValueError, match="both image views"):
+        collate([clean[0]], pack_views=True)
+    with pytest.raises(ValueError, match="at least one"):
+        PairedDataset(tmp_path, **options, include_clean=False, include_perturbed=False)
+
+
+@pytest.mark.parametrize("workers", [0, 1])
+def test_packed_loader_stacks_clean_then_perturbed_before_pinning(tmp_path, workers):
+    write_episode(tmp_path, make_episode(), 0, quality=95)
+    dataset = PairedDataset(tmp_path, space=SPACE, image_size=SIZE, fixed_pairing=True,
+                            camera_names=WRIST_MASKED_CAMERAS)
+    loader = paired_loader(dataset, 4, workers=workers, seed=31, pack_views=True)
+    batch = next(loader)
+    assert "images_clean" not in batch
+    assert "images_perturbed" not in batch
+    expected = collate([dataset[m["frame"]] for m in batch["meta"]])
+    pixels = batch["images_paired"]
+    original = torch.cat([torch.from_numpy(expected[key]) for key in ("images_clean", "images_perturbed")])
+    assert torch.equal(pixels, original)
+    assert pixels.stride() == original.stride()
+    assert pixels.dtype == torch.uint8
+    if torch.cuda.is_available():
+        assert pixels.is_pinned()
+    for key in ("state", "actions", "prompt", "prompt_perturbed", "meta"):
+        np.testing.assert_equal(np.asarray(batch[key]), np.asarray(expected[key]))
+
+
+def test_fixed_collation_masks_only_synthetic_tail_steps(tmp_path):
+    write_episode(tmp_path, make_episode(frames=5), 0, quality=95)
+    dataset = PairedDataset(tmp_path, space=SPACE, image_size=SIZE, fixed_pairing=True, horizon=3)
+    assert "action_mask" not in collate([dataset[0], dataset[2]], pack_views=True)
+    packed = _tensor_collate([dataset[0], dataset[3], dataset[4]], pack_views=True)
+    assert packed["action_mask"].dtype == torch.bool
+    assert packed["action_mask"].squeeze(-1).tolist() == [[1, 1, 1], [1, 1, 0], [1, 0, 0]]
+    assert torch.equal(packed["actions"][2, 0], packed["actions"][2, -1])
 
 
 @pytest.mark.parametrize("quality", [0, 95])

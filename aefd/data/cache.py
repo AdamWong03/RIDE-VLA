@@ -24,8 +24,8 @@ import json
 import logging
 import mmap
 from collections import OrderedDict
-from collections.abc import Iterator
-from dataclasses import dataclass, field
+from collections.abc import Collection, Iterator
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 from zipfile import ZIP_STORED
@@ -51,6 +51,12 @@ class FrameSource:
     frames: np.ndarray | None = None
     blob: np.ndarray | None = None
     offsets: np.ndarray | None = None
+    file_offset: int | None = None
+
+    @classmethod
+    def mapped(cls, mapping: mmap.mmap, start: int, offsets: np.ndarray) -> FrameSource:
+        blob = np.frombuffer(mapping, dtype=np.uint8, offset=start, count=int(offsets[-1]))
+        return cls(blob=blob, offsets=offsets, file_offset=start)
 
     @property
     def length(self) -> int:
@@ -91,6 +97,8 @@ class CachedEpisode:
     variants: list[dict] = field(default_factory=list)
     #: Provenance of a teacher rollout (``tau``, ``wins``, ``repeats``, ``sigma``, ``teacher_id``).
     certified: dict = field(default_factory=dict)
+    #: ``(T, D)`` flattened MuJoCo states when the builder stored them (dev init states).
+    states: np.ndarray | None = None
 
     @property
     def length(self) -> int:
@@ -165,6 +173,9 @@ def write_episode(root: Path, demo, index: int, *, quality: int = 95) -> Path:
     certified = getattr(demo, "certified", None)
     if certified:
         payload["certified"] = np.asarray(json.dumps(certified, sort_keys=True))
+    states = getattr(demo, "states", None)
+    if states is not None:
+        payload["states"] = np.asarray(states, dtype=np.float64)
     for key, frames in demo.images.items():
         store_frames(payload, f"img_{key}", frames, quality)
     for position, variant in enumerate(demo.perturbed_variants or []):
@@ -180,16 +191,17 @@ def write_episode(root: Path, demo, index: int, *, quality: int = 95) -> Path:
     return path
 
 
-def read_episode(path: Path, *, include_clean: bool = True, mmap_blobs: bool = False) -> CachedEpisode:
-    """Load one episode. Workers can map the JPEG streams of immutable np.savez files."""
+def read_episode(path: Path, *, include_clean: bool = True, include_perturbed: bool = True,
+                 camera_names: Collection[str] | None = None, mmap_blobs: bool = False) -> CachedEpisode:
+    """Read selected camera streams, retaining variant metadata even on clean-only runs."""
     with Path(path).open("rb") as source, np.load(source, allow_pickle=False) as handle:
         mapping = None
 
-        def jpeg_blob(key: str, offsets: np.ndarray) -> np.ndarray:
+        def jpeg_stream(key: str, offsets: np.ndarray) -> FrameSource:
             nonlocal mapping
             info = handle.zip.getinfo(key + ".npy")
             if not mmap_blobs or info.compress_type != ZIP_STORED:
-                return handle[key]
+                return FrameSource(blob=handle[key], offsets=offsets)
             if mapping is None:
                 mapping = mmap.mmap(source.fileno(), 0, access=mmap.ACCESS_READ)
             # ZipFile.open has consumed the local header (including any ZIP64
@@ -198,13 +210,13 @@ def read_episode(path: Path, *, include_clean: bool = True, mmap_blobs: bool = F
                 start = source.tell()
                 version = np.lib.format.read_magic(member)
                 if version != (1, 0):
-                    return handle[key]
+                    return FrameSource(blob=handle[key], offsets=offsets)
                 shape, _, dtype = np.lib.format.read_array_header_1_0(member)
                 header = member.tell()
             size = int(offsets[-1])
             if dtype != np.uint8 or shape != (size,) or header + size != info.file_size:
                 raise ValueError(f"{path}: invalid JPEG stream {key}")
-            return np.frombuffer(mapping, dtype=np.uint8, offset=start + header, count=size)
+            return FrameSource.mapped(mapping, start + header, offsets)
 
         proprio = np.asarray(handle["proprio"], dtype=np.float64)
         actions = np.asarray(handle["actions"], dtype=np.float64)
@@ -222,12 +234,13 @@ def read_episode(path: Path, *, include_clean: bool = True, mmap_blobs: bool = F
                 if not key.startswith(marker):
                     continue
                 rest = key[len(marker):]
+                if camera_names is not None and rest.removesuffix("offsets") not in camera_names:
+                    continue
                 if rest.endswith("offsets"):
                     camera = rest[: -len("offsets")]
                     blob_key = marker + camera + "blob"
                     if blob_key in handle.files:
-                        offsets = handle[key]
-                        out[camera] = FrameSource(blob=jpeg_blob(blob_key, offsets), offsets=offsets)
+                        out[camera] = jpeg_stream(blob_key, handle[key])
                 elif rest.endswith("blob"):
                     continue  # consumed together with its offsets
                 else:
@@ -238,8 +251,8 @@ def read_episode(path: Path, *, include_clean: bool = True, mmap_blobs: bool = F
         variants = []
         for position in range(int(handle["n_variants"])):
             prefix = f"var{position}_"
-            variant_images = frame_sources(prefix)
-            if not variant_images:
+            variant_images = frame_sources(prefix) if include_perturbed else {}
+            if include_perturbed and not variant_images:
                 continue
             category = str(handle[prefix + "cat"]) if prefix + "cat" in handle.files else "camera"
             params: dict = {}
@@ -261,22 +274,63 @@ def read_episode(path: Path, *, include_clean: bool = True, mmap_blobs: bool = F
             images=images,
             variants=variants,
             certified=json.loads(str(handle["certified"])) if "certified" in handle.files else {},
+            states=np.asarray(handle["states"], dtype=np.float64) if "states" in handle.files else None,
         )
+
+
+@dataclass
+class _EpisodeIndex:
+    """Validated byte ranges in an immutable NPZ, without holding its mapping or file descriptor."""
+
+    header: CachedEpisode
+    streams: list[dict[str, tuple[int, np.ndarray]]]
+    nbytes: int
+
+    @classmethod
+    def from_episode(cls, episode: CachedEpisode) -> _EpisodeIndex | None:
+        streams = []
+        size = episode.proprio.nbytes + episode.actions.nbytes
+        if episode.states is not None:
+            size += episode.states.nbytes
+        for view in [episode.images, *(variant["images"] for variant in episode.variants)]:
+            indices = {}
+            for name, source in view.items():
+                if source.file_offset is None:  # raw arrays and ZIP-compressed members need the normal reader
+                    return None
+                indices[name] = (source.file_offset, source.offsets)
+                size += source.offsets.nbytes
+            streams.append(indices)
+        header = replace(episode, images={}, variants=[v | {"images": {}} for v in episode.variants])
+        return cls(header, streams, size)
+
+    def reopen(self) -> CachedEpisode:
+        with self.header.path.open("rb") as source:
+            mapping = mmap.mmap(source.fileno(), 0, access=mmap.ACCESS_READ)
+        clean, *variants = [{name: FrameSource.mapped(mapping, *span) for name, span in view.items()}
+                            for view in self.streams]
+        return replace(self.header, images=clean, variants=[
+            v | {"images": images} for v, images in zip(self.header.variants, variants, strict=True)
+        ])
 
 
 class EpisodeCache:
     """All stored episodes, loaded lazily and bounded in memory.
 
-    Deliberately tiny: a training process only needs a handful of episodes in flight, so the
-    cache keeps an LRU of ``max_resident`` episodes and reads the rest from (page-cached)
-    files. Nothing here touches a simulator, and nothing here starts a thread.
+    Keep up to ``max_resident`` open episodes. For immutable datasets, ``retain_index``
+    also keeps a small LRU of parsed metadata and JPEG byte ranges. Reopening an
+    evicted episode then takes one mapping without any small ZIP member reads.
     """
 
     def __init__(self, root: Path, *, max_resident: int = 512,
                  max_bytes: int = 4 * 2**30, shard: tuple[int, int] = (0, 1),
-                 include_clean: bool = True):
+                 include_clean: bool = True, include_perturbed: bool = True,
+                 camera_names: Collection[str] | None = None, retain_index: bool = False):
         self.root = Path(root)
+        if not (include_clean or include_perturbed):
+            raise ValueError("at least one image view is required")
         self.include_clean = include_clean
+        self.include_perturbed = include_perturbed
+        self.camera_names = camera_names
         self.shard = (int(shard[0]), max(int(shard[1]), 1))
         if not self.root.is_dir():
             raise FileNotFoundError(
@@ -289,13 +343,14 @@ class EpisodeCache:
         if not self.paths:
             raise FileNotFoundError(f"episode cache at {self.root} holds no .npz episodes")
         self.max_resident = max(1, int(max_resident))
-        # The byte budget is the real limit; the count is a backstop. Keeping 16 of 84
-        # episodes measured 46 ms per substituted sample, because ~80% of the random draws
-        # were misses that re-read 14 MB each. The whole compressed cache is ~1 GB, so it
-        # fits -- and then a draw costs two JPEG decodes instead of a filesystem read.
+        # Never pin an extra file or image blob to retain an index. Charge its
+        # arrays to the same worker budget as the resident image streams.
         self.max_bytes = int(max_bytes)
         self.resident_bytes = 0
         self.resident: OrderedDict[Path, CachedEpisode] = OrderedDict()
+        self._index_budget = min(max(0, self.max_bytes // 16), 64 * 2**20) if retain_index else 0
+        self._index_bytes = 0
+        self._indices: OrderedDict[Path, _EpisodeIndex] = OrderedDict()
         self.by_task: dict[str, list[Path]] = {}
         self.index(self.paths)
 
@@ -340,8 +395,13 @@ class EpisodeCache:
     def get(self, path: Path) -> CachedEpisode:
         path = Path(path)
         episode = self.resident.pop(path, None)
-        if episode is None:
-            episode = read_episode(path, include_clean=self.include_clean, mmap_blobs=True)
+        if episode is None and path in self._indices:
+            index = self._indices.pop(path)
+            self._index_bytes -= index.nbytes
+            episode = index.reopen()
+        elif episode is None:
+            episode = read_episode(path, include_clean=self.include_clean, include_perturbed=self.include_perturbed,
+                                   camera_names=self.camera_names, mmap_blobs=True)
         else:
             # A hit must not count the same bytes twice: the first version did, which inflated
             # the budget until it evicted episodes it had just read.
@@ -349,11 +409,24 @@ class EpisodeCache:
         self.resident[path] = episode
         self.resident_bytes += episode.nbytes
         while (len(self.resident) > self.max_resident
-               or (self.resident_bytes > self.max_bytes and len(self.resident) > 1)):
+               or (self.resident_bytes + self._index_bytes > self.max_bytes and len(self.resident) > 1)):
             _, dropped = self.resident.popitem(last=False)
             self.resident_bytes -= dropped.nbytes
+            if self._index_budget:
+                self._remember(dropped)
             LOG.debug("evicted %s", dropped.path.name)
+        while self._indices and (self._index_bytes > self._index_budget or len(self._indices) > 2048
+                                 or self.resident_bytes + self._index_bytes > self.max_bytes):
+            _, oldest = self._indices.popitem(last=False)
+            self._index_bytes -= oldest.nbytes
         return episode
+
+    def _remember(self, episode: CachedEpisode) -> None:
+        index = _EpisodeIndex.from_episode(episode)
+        if index is None or index.nbytes > self._index_budget:
+            return
+        self._indices[episode.path] = index
+        self._index_bytes += index.nbytes
 
     def preload(self) -> float:
         """Read every episode into the resident window; returns the seconds it took."""

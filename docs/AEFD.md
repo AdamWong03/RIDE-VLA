@@ -28,6 +28,206 @@ loss supervises the seven real LIBERO control channels over the full 10-step hor
 update 30000. For `augfm` it stays zero. There is no clean Student FM row, no official-stream warmup and no gradient-share
 calibration.
 
+## Paired-protocol arms (December 18 design)
+
+The [December 18 design](experiments/2026-12-18-demonstration-guided-mutual-self-distillation.md)
+adds five arms. All supervision uses the online model. The EMA is only for deployment.
+
+| Arm | Supervised views | Auxiliary term |
+|---|---|---|
+| `clean_fm` | clean | none |
+| `pert_fm` | perturbed | none |
+| `paired_fm` | both (averaged) | none |
+| `paired_mse` | both | `λ D7(c, p)`, both branches differentiated |
+| `paired_msd` | both | `λ [2 w D7(c, sg(p)) + 2 (1−w) D7(p, sg(c))]` |
+
+`D7` averages squared differences over recorded time steps and the seven real action channels
+of each sample. Repetition of the last action at the end of a demonstration is retained for
+the existing 32-channel FM loss. The auxiliary losses, projection and diagnostic errors
+exclude those repeated steps. Each action chunk receives one detached weight
+`w = sg(clip(<u − c, d> / <d, d>, 0, 1))`, with `d = p − c` and FP32 inner products.
+Empty masks and gaps at or below `1e-12` contribute zero to mutual distillation.
+
+C, D and E share the action chunk, Gaussian noise and flow time across views. They use one
+batched forward of size `2B` with gradients on both sides. D and E share the 2k-start,
+2k-ramp schedule up to `λ = 0.07`. For active E pairs the auxiliary value is `2 D7(c, p)`.
+The weight controls the split of the two gradients, so keep both stop-gradient terms.
+
+The wrist camera is zeroed and masked in training and
+evaluation (`input_contract.wrist_mask`), online photometric augmentation is off
+(`online_aug_prob = 0`), each demonstration keeps one fixed perturbed variant and one fixed
+paraphrase (`fixed_pairing`), and the clean branch receives the canonical prompt while the
+perturbed branch receives the paraphrase.
+
+For the five arms, `--batch` counts source frames per global microbatch. With
+`--batch 64 --accum 4`, an update covers 256 frames. The two-view arms supervise 512 views
+and the single-view controls supervise 256. Reduce `--batch` and raise `--accum` together
+to keep the same number of frames per update if memory is tight.
+
+### Building and selecting the paired cache
+
+With `DATA_ROOT` and `LIBERO_HOME` set, run `GPUS=1 bash scripts/build_paired.sh` to build
+`$DATA_ROOT/pairs_fixed_v2`. Set `PAIRS_OUT` to use a separate destination.
+`SPLIT_SEED` (default 0) and `DEV_FRACTION` (default 0.1) split demonstrations within each
+task before sampling plans. Each task report records retries, rejected plans and unmatched
+demonstrations. A resumed build checks its seeds, split, image settings and paraphrase bank.
+Use a new output directory when changing them.
+
+- The builder reads only the pending LeRobot v2 episodes' state, action and indexing columns.
+  It checks all six OSC commands and the gripper at every step. The local LeRobot conversion
+  uses `1 − 2 × gripper` to recover the signed HDF5 command. Labels use the original HDF5 actions.
+- Both views use the demonstration's MuJoCo XML and simulator state. Mesh and texture paths
+  are resolved against the local task assets by type, name and filename. A different static
+  XML fingerprint triggers a fresh model load. Offline renders reuse that model when only
+  fixture poses change, restoring and checking those poses for each demonstration. The
+  builder verifies the live nominal camera against the XML. It extracts proprioception
+  from the same observation as the pixels and checks both readings agree at every step.
+- Each trajectory has one joint plan. Camera, lighting, background, appearance and sensor
+  effects must each change the first image. The manifests record per-factor image differences,
+  live camera poses and target pixel counts. A visible target disappearing triggers a redraw.
+  Transparent tabletop goals are exposed only in a separate segmentation pass. Task and robot
+  materials are protected. Colour references limit appearance changes to mild operations
+  without saturation. The bank supplies the semantic rewrites.
+- `train.json` and `dev.json` use disjoint demos and plan seeds. Both record XML fingerprints.
+  Development records also include the recorded XML and initial state. Training verifies the
+  NPZ list, plans, lengths and paraphrases while indexing the training headers.
+  Pass `--data "$PAIRS_FIXED/train"` with `PAIRS_FIXED` set to
+  the cache root, or configure `paired_data` in the machine profile. An explicit flag wins.
+  A profile pointing at `pairs_v2` without `paired_data` looks for a sibling `pairs_fixed_v2`
+  and then `pairs_fixed_v1`. The launcher warns on a dry run when the sibling `train.json`
+  is missing. The v1 compatibility path uses per-task train lists, the original state arrays
+  and a default scene with restored fixtures. Use v2 for new protocol comparisons.
+
+Workers read only the requested external-camera streams. For two views they stack clean rows
+then perturbed rows before pinning. A bounded per-worker index retains validated JPEG byte
+ranges after an episode leaves the open-file cache. Keep the training files immutable for the
+run. Raw and ZIP-compressed members still use the regular reader. Diagnostics reuse the frame
+index with their own sampler and random stream. `--workers` counts loader processes per rank.
+Eight GPUs with the default of six start 48 loaders. Each has its own episode cache. Lower this
+setting when host RAM is limited or use `--workers 0` to load in the training process.
+
+The paired arms still export a full deployment EMA. Each rank updates its own FP32 parameters
+after student synchronization, with the same decay and cadence as the historical arms.
+Only checkpoint saves transfer the averaged weights at the model dtype to rank zero.
+Student and EMA exports stream a single safetensors file per checkpoint in 32 MiB host
+chunks. Use a disk-backed output directory. A tmpfs also charges the complete files to RAM.
+`--no-fused-ema` selects separate PyTorch operations. AdamW converts gradients in groups of
+up to 512 MiB, handling larger tensors individually.
+
+### Paired training performance
+
+Fixed-pair training enables compact embeddings, packed attention on supported GPUs and
+ReduceScatter across ranks by default. Use the same settings across A–E. Changing the
+microbatch can change the assignment of random flow times and noise even at a constant
+effective batch size. The historical arms keep their original vocabulary, attention and
+distributed training paths.
+
+On a single node with eight A100 80 GB GPUs, we tested 16 pairs per rank and two
+microbatches per update. The global batch stays at 256 pairs. To use that setting
+with the normal 30,000-step schedule, point `PAIRS_FIXED` to the v2 cache root and
+choose a fresh, disk-backed `RUN_DIR`.
+
+```bash
+PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True TORCHINDUCTOR_COMPILE_THREADS=4 \
+  bash scripts/train.sh paired_msd --data "$PAIRS_FIXED/train" --out "$RUN_DIR" \
+  --gpus 8 --batch 128 --accum 2 --workers 6
+```
+
+The [eight-GPU measurements](experiments/2026-12-18-paired-performance.md)
+use the full v1 training split for the old versus new comparison and a small v2
+split for the fixed-microbatch comparison. Both are short runs. The default
+`--batch 64 --accum 4` leaves more memory available on smaller devices.
+The eight-GPU job with 48 loader processes peaked at 63.4 GiB of host cgroup
+memory including file cache. On a host limited to 60 GiB, reduce the loader
+count and monitor cgroup usage. At the default save interval the two intermediate
+and one final checkpoint pairs take about 46.3 GiB of disk space in total.
+
+- `--compact-vocab` builds a common lookup from all 40 instructions and 155 paraphrases.
+  These prompts, including padding, use 161 of 257,152 embedding rows. Every reachable
+  row keeps its gradient, FP32 master, moments and deployment EMA. The action head never
+  reads logits. With fresh AdamW state and an FP32 decay multiplier of one, the other rows
+  stay at Base. Both output checkpoints restore the full input embedding and tied head.
+  A token outside the lookup raises an error. `--no-compact-vocab` keeps the dense table.
+- `--packed-attention` uses the variable-length FlashAttention kernels in the pinned
+  PyTorch 2.7.1 on supported CUDA devices. The base image is valid and the text mask is
+  right-padded. The fixed bank fits in 32 columns after checking the 48-token training
+  limit. Each valid prefix query sees the valid prefix. Action queries see the valid
+  prefix and all actions. Padding forms an independent block. RoPE is applied before
+  packing. BF16 summation order can change. `--no-packed-attention` keeps masked SDPA.
+- `--paired-sync ddp` uses DDP gradient averaging and per-owner weight broadcasts.
+  `--paired-sync all-gather` keeps DDP and groups weights by owner in a single buffer.
+  `--paired-sync reduce-scatter` accumulates locally, reduces the gradients to their
+  owners, and reconstructs the vector of per-parameter norms for global clipping.
+  Both buffer layouts use one in-place AllGather for updated weights. The latter
+  requires a static graph with gradients for every trainable tensor. The trainer
+  checks that condition on the first update. With accumulation it zeros and reuses the
+  gradient buffer. With a single backward pass it releases gradients after the update
+  to leave room for the next forward. Reduction order can affect BF16 rounding.
+
+For a short timing run, choose a fresh `RUN_DIR` and point `PAIRS_FIXED` to the paired
+cache root. The following benchmark activates the auxiliary loss immediately. It keeps
+the optimizer and EMA updates, logs per-rank CUDA events and skips diagnostics and all
+student and EMA saves, including final exports. Use the normal schedule for experiments.
+
+```bash
+bash scripts/train.sh paired_msd --data "$PAIRS_FIXED/train" --out "$RUN_DIR" \
+  --gpus 8 --batch 64 --accum 4 --workers 2 --steps 16 --sd-start 0 --sd-ramp 1 --benchmark
+```
+
+### Diagnostics and closed-loop comparison
+
+All five arms record per-window `pairs` and `supervised_views` and their cumulative totals.
+`training_forwards_total` and `diagnostic_forwards_total` count batched calls summed over ranks.
+`elapsed_wall_s` measures the training loop and `rank_seconds` multiplies it by the rank count.
+C, D and E log the unweighted `sd_gap` even in FM-only windows. E also reports active rows,
+weight mean and standard deviation, endpoint and interior fractions and interior gap share.
+
+Diagnostics use an independent effective batch and preserve the training RNG. They report
+velocity errors, first-five-step sampled-action errors in simulator units and the raw and
+weighted gradient ratios and cosine. Under ReduceScatter, the two backward passes use
+the same model graph as training, including compilation when enabled. A single-microbatch
+run releases the first gradient before the second forward. With accumulation, the
+diagnostics reuse zeroed gradient buffers. The cross-rank mean FM gradient is partitioned
+for the CPU snapshot. Each rank
+computes its partial dot product in FP32 blocks, then sums the scalars across ranks.
+Blockwise summation can slightly change rounding in the logged cosine.
+
+`python -m aefd.eval.paired_libero --ckpt <dir> --dev-manifest .../dev.json --out <dir>` runs
+paired closed-loop evaluation. It requires a wrist-masked checkpoint. Both environments
+start with the same dev initial state, environment seed and keyed policy noise. After the first
+decision each side follows its own actions. Both environments reset from the recorded XML
+in the v2 development manifest. LIBERO's goal predicates use the site sizes from that model.
+The perturbed scene is applied before loading the initial state and settling, so its first
+policy image includes the plan. Initial-state checks cover simulator state, fixed bodies
+and target sites. The summary reports the paired success rate
+`PSR = mean(S_clean · S_perturbed)`, both marginal success rates and the four paired counts.
+Image noise uses sensor coordinates and the control-step index. Policy noise uses the
+record ID and replan index. To repeat policy noise draws, keep `--seed` fixed and use a
+different `--noise-seed` and `--out` for each repetition.
+
+```bash
+python -m aefd.eval.compare_paired "$RESULTS_C" "$RESULTS_D" "$RESULTS_E" --out contrast.json
+```
+
+Pass additional directories for repeated noise seeds or A and B. Every arm must cover the
+same seeds with one checkpoint per arm. The comparison checks the training and evaluation
+controls, excludes missing or invalid pairs from every run, and lists the reasons. It reports
+E−D and E−C overall and by task, averaging repeated differences within the same initial
+physics state before computing the standard error across states.
+
+New runs enable CUDA Graphs for ten-step sampling at batch sizes 1 and 2. The simulator skips
+RGB work between decisions and can reuse the two environment wrappers across consecutive
+records of the same task. Every record still gets two independent seeded resets.
+For v2, each XML reset also clears the Panda gripper's accumulated command before
+settling. Robosuite 1.4.0 keeps this command outside the MuJoCo state. Reusing
+an environment without clearing it can change both starting poses, even when
+they match each other. Use a fresh output directory for all v2 runs that recorded
+`scene_setup=demo_xml_before_init_state`. The corrected protocol records
+`scene_setup=demo_xml_reset_gripper_before_init_state`.
+Use `--no-graphs --no-fast-sim` for the reference execution path. Resuming keeps the saved
+execution options. Older results without the scene and noise protocol require a fresh `--out`.
+See the [paired performance checks](experiments/2026-12-18-paired-performance.md).
+
 ## Data and perturbations
 
 `aefd/data/render_cache.py` builds offline same-state pairs across six categories in
@@ -62,18 +262,18 @@ end, matching LeRobot. The cache contract (`pairs_v2`) is aligned per suite/epis
 | Updates / effective batch | 30,000 × 256 (`--batch 64 --accum 4`, 8 ranks × 8 rows), 7.68M rows |
 | Peak / minimum LR | 5e-5 / 3e-5, cosine decay |
 | LR warmup | 1,000 optimizer updates |
-| Optimizer | FP32 master-weight AdamW, beta (0.9, 0.95), wd 1e-10, clip 1.0, ZeRO-1 sharded |
+| Optimizer | FP32 master-weight AdamW, beta (0.9, 0.95), wd 1e-10, clip 1.0, sharded by parameter owner |
 | Evaluation / teacher EMA | full-model FP32, decay 0.999, one update per optimizer step, saved as `final_ema` |
 | Action horizon / flow steps / replan | 10 / 10 / 5 |
 | State prompt | off (`discrete_state=False`, following OpenPI's `pi05_libero`) |
 | Activation checkpointing | off by default (`--grad-checkpoint` opts in for memory-constrained runs) |
-| Attention | fused SDPA kernel by default; `eager` remains bit-exact with openpi's training forward |
+| Attention | Packed FlashAttention for supported fixed-pair runs, fused SDPA otherwise |
 | Norm stats | LIBERO quantile `norm_stats.json` read once for both dataset labels and checkpoint assets |
 
-Training pads prompts to a static 48 tokens (the verified bank's maximum is 32; evaluation still
-uses the recorded 200-token contract). Padding tokens are masked, so this removes ~21% of the VLM
-sequence without changing model outputs; a prompt longer than the training limit is refused rather
-than silently truncated. The trainer freezes parameters the action-expert flow pass never reaches
+The default training prompt limit is 48 tokens. Training checks one extra position so a
+prompt exactly at the limit is accepted. Packed paired training can trim common padding
+after this check. Evaluation retains the recorded 200-token contract. The trainer rejects
+truncation and freezes parameters the action-expert flow pass never reaches
 (last VLM layer output projection/MLP, last norm and expert `lm_head`) and skips computing the
 discarded last VLM layer outputs, so DDP runs with `find_unused_parameters=False`.
 Those parameters had no gradient before, so this changes neither weights nor precision. Activation
@@ -128,8 +328,8 @@ benchmark's own `task.language`; the step budget is the per-suite table, not one
 ## Performance options
 
 The training loader stacks arrays as CPU tensors for DataLoader pinning. Worker
-batches retain the original C-order layout across processes. A zero-worker loader
-retains the NumPy strides. Workers read JPEG streams through a read-only mapping of
+batches retain the original C-order layout across processes. The zero-worker loader
+also packs two-view batches in C order. Workers read JPEG streams through a read-only mapping of
 each resident uncompressed NPZ archive. Keep the episode files immutable while
 workers are reading them. The cache byte budget still counts the full streams.
 Random reads validate array headers and lengths. Use `read_episode(path)`
@@ -138,14 +338,16 @@ AEFD decodes both views throughout the run. The ablations skip the nominal image
 arrays and still validate the cache headers. Both paths rotate directly in Pillow
 and send uint8 pixels to the device for conversion to float32.
 
+The two-view arms batch both branches into one model forward and one backward pass.
+They use one host-to-device copy for both image batches. With wrist masking, preprocessing
+skips the wrist slot, saving the wrist image encoding and 256 positions in the prefix.
 The loader copies CPU-mapped checkpoint weights into the model's device buffers.
 AEFD and Same View create an independent frozen copy of Base for the teacher
 before the student starts updating. Neither arm needs a second checkpoint read.
 Only trainable parameters need FP32 EMA buffers. The seven unused, frozen
-tensors remain constant and are exported directly from the student. During
-sharded updates, a single contiguous tensor such as the token embedding
-can be broadcast directly. The optimizer releases each multi-tensor buffer
-before allocating the next.
+tensors remain constant and are exported directly from the student. The DDP
+broadcast path can synchronize a single contiguous tensor directly. The
+optimizer releases each multi-tensor buffer before allocating the next.
 
 - Set `AEFD_TIMING=1` to record CUDA event durations in `sampled_step_by_rank`
   on the last update of each log window. Compare slow ranks and warm windows.

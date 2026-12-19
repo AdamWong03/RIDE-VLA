@@ -7,6 +7,7 @@ using the same checkpoint statistics as evaluation.
 from __future__ import annotations
 
 import json
+import math
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -21,6 +22,24 @@ STATE_LAYOUT = ("x", "y", "z", "roll", "pitch", "yaw", "gripper_joint0", "grippe
 
 #: ``action`` layout: 6 OSC deltas + 1 gripper command.
 ACTION_LAYOUT = ("x", "y", "z", "roll", "pitch", "yaw", "gripper")
+
+
+def quat2axisangle(quat: np.ndarray) -> np.ndarray:
+    """robosuite's xyzw rotation convention, as used by the OpenPI LIBERO client."""
+    quat = np.array(quat, dtype=np.float64)
+    quat[3] = float(np.clip(quat[3], -1.0, 1.0))
+    den = np.sqrt(1.0 - quat[3] * quat[3])
+    if math.isclose(den, 0.0):
+        return np.zeros(3)
+    return (quat[:3] * 2.0 * math.acos(quat[3])) / den
+
+
+def robot_state(obs: dict) -> np.ndarray:
+    """Eight simulator-space values shared by offline replay and closed-loop evaluation."""
+    return np.concatenate(
+        (obs["robot0_eef_pos"], quat2axisangle(obs["robot0_eef_quat"]), obs["robot0_gripper_qpos"])
+    ).astype(np.float32)
+
 
 def q99(x: np.ndarray, q01: np.ndarray, q99_stats: np.ndarray, channels: np.ndarray) -> np.ndarray:
     """Bit-for-bit openpi's ``Normalize._normalize_quantile``, applied on ``channels`` only.

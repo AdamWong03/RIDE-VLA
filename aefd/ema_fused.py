@@ -1,4 +1,4 @@
-"""FP32 EMA and BF16 reference update, one pass over each active CUDA tensor."""
+"""FP32 EMA with an optional BF16 reference, one pass over each active CUDA tensor."""
 import torch
 import triton
 import triton.language as tl
@@ -14,25 +14,31 @@ def _average_kernel(source, average, target, count, decay, weight, block_size: t
     scaled = previous * decay
     value = tl.fma(x, tl.full((block_size,), weight, tl.float32), scaled)
     tl.store(average + i, value, mask=valid)
-    tl.store(target + i, value.to(tl.bfloat16), mask=valid)
+    if target is not None:
+        tl.store(target + i, value.to(tl.bfloat16), mask=valid)
 
 
 @torch.no_grad()
 def average_and_copy(sources, averages, targets, decay):
-    """Check the raw pointer layout before the kernel writes any teacher weights."""
+    """Omit the teacher write for deployment-only averages, including local shards."""
     device = sources[0].device
-    for src, avg, ref in zip(sources, averages, targets, strict=True):
-        if not (device.type == "cuda" and src.device == avg.device == ref.device == device
-                and src.dtype == ref.dtype == torch.bfloat16 and avg.dtype == torch.float32
-                and not ref.requires_grad and src.shape == avg.shape == ref.shape
-                and 0 < src.numel() < 2**31 and src.data_ptr() != ref.data_ptr()
-                and src.is_contiguous() and avg.is_contiguous() and ref.is_contiguous()):
-            raise ValueError("Fused EMA needs distinct contiguous BF16 weights and a frozen BF16 teacher")
+    refs = [None] * len(sources) if targets is None else targets
+    for src, avg, ref in zip(sources, averages, refs, strict=True):
+        if not (device.type == "cuda" and src.device == avg.device == device
+                and src.dtype == torch.bfloat16 and avg.dtype == torch.float32
+                and src.shape == avg.shape and 0 < src.numel() < 2**31
+                and src.is_contiguous() and avg.is_contiguous()):
+            raise ValueError("Fused EMA needs contiguous BF16 weights and FP32 averages on CUDA")
+        if targets is not None and not (
+                ref.device == device and ref.dtype == torch.bfloat16 and not ref.requires_grad
+                and src.shape == ref.shape and src.data_ptr() != ref.data_ptr() and ref.is_contiguous()):
+            raise ValueError("Fused EMA needs a distinct contiguous frozen BF16 teacher")
     block = 1024
     weight = 1.0 - decay
     with torch.cuda.device(sources[0].device):
-        for src, avg, ref in zip(sources, averages, targets, strict=True):
+        for src, avg, ref in zip(sources, averages, refs, strict=True):
             n = src.numel()
             _average_kernel[(triton.cdiv(n, block),)](src, avg, ref, n, decay, weight, block_size=block)
     torch.autograd.graph.increment_version(averages)
-    torch.autograd.graph.increment_version(targets)
+    if targets is not None:
+        torch.autograd.graph.increment_version(targets)

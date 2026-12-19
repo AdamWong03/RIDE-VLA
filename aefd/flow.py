@@ -19,6 +19,8 @@ from openpi.models_pytorch.pi0_pytorch import PI0Pytorch, make_att_2d_masks
 from torch import nn
 from transformers.models.gemma import modeling_gemma
 
+from aefd.packed_attention import block_offsets, packed_attention
+
 
 def set_attention(model: PI0Pytorch, backend: str = "sdpa") -> None:
     """Pick HF's attention kernel for both towers.
@@ -103,7 +105,7 @@ def attention_forward(module, query: torch.Tensor, key: torch.Tensor, value: tor
 
 def joint_layers(model: PI0Pytorch, prefix: torch.Tensor, prefix_pad: torch.Tensor, prefix_att: torch.Tensor,
                  suffix: torch.Tensor, suffix_pad: torch.Tensor, suffix_att: torch.Tensor,
-                 adarms_cond: torch.Tensor) -> torch.Tensor:
+                 adarms_cond: torch.Tensor, *, packed: bool = False) -> torch.Tensor:
     """One joint prefix/suffix pass, exact openpi arithmetic with single-level checkpointing.
 
     Calling ``PaliGemmaWithExpertModel.forward`` inside ``model._apply_checkpoint`` double-checkpoints
@@ -115,8 +117,6 @@ def joint_layers(model: PI0Pytorch, prefix: torch.Tensor, prefix_pad: torch.Tens
     """
     towers = [model.paligemma_with_expert.paligemma.language_model, model.paligemma_with_expert.gemma_expert.model]
     pad_masks = torch.cat([prefix_pad, suffix_pad], dim=1)
-    att_masks = torch.cat([prefix_att, suffix_att], dim=1)
-    att_2d_masks_4d = model._prepare_attention_masks_4d(make_att_2d_masks(pad_masks, att_masks))
     position_ids = torch.cumsum(pad_masks, dim=1) - 1
     rotary = model.paligemma_with_expert.paligemma.model.language_model.rotary_emb
     head_dim = towers[0].layers[0].self_attn.head_dim
@@ -124,27 +124,37 @@ def joint_layers(model: PI0Pytorch, prefix: torch.Tensor, prefix_pad: torch.Tens
     sink = torch.zeros(position_ids.shape[0], position_ids.shape[1], head_dim,
                        device=prefix.device, dtype=query_dtype)
     cos, sin = rotary(sink, position_ids)
-    if getattr(towers[0].config, "_attn_implementation", "eager") == "sdpa":
-        att_2d_masks_4d = att_2d_masks_4d.to(dtype=query_dtype)
+    if packed:
+        mask = block_offsets(prefix_pad, suffix.shape[1])
+    else:
+        att_masks = torch.cat([prefix_att, suffix_att], dim=1)
+        mask = model._prepare_attention_masks_4d(make_att_2d_masks(pad_masks, att_masks))
+        if getattr(towers[0].config, "_attn_implementation", "eager") == "sdpa":
+            mask = mask.to(dtype=query_dtype)
     cond = [None, adarms_cond]
 
-    def layer_pair(layer_index: int, hidden_pair, attention_mask, positions, cond_pair):
+    def layer_pair(layer_index: int, hidden_pair, attention_mask, cond_pair):
         queries, keys, values, gates = [], [], [], []
         for index, hidden in enumerate(hidden_pair):
             layer = towers[index].layers[layer_index]
             hidden, gate = layer.input_layernorm(hidden, cond=cond_pair[index])
             gates.append(gate)
             shape = (*hidden.shape[:-1], -1, layer.self_attn.head_dim)
-            queries.append(layer.self_attn.q_proj(hidden).view(shape).transpose(1, 2))
-            keys.append(layer.self_attn.k_proj(hidden).view(shape).transpose(1, 2))
-            values.append(layer.self_attn.v_proj(hidden).view(shape).transpose(1, 2))
-        query, key, value = torch.cat(queries, dim=2), torch.cat(keys, dim=2), torch.cat(values, dim=2)
-
-        query, key = modeling_gemma.apply_rotary_pos_emb(query, key, cos, sin, unsqueeze_dim=1)
-
+            queries.append(layer.self_attn.q_proj(hidden).view(shape))
+            keys.append(layer.self_attn.k_proj(hidden).view(shape))
+            values.append(layer.self_attn.v_proj(hidden).view(shape))
         attention = towers[0].layers[layer_index].self_attn
-        out, _ = attention_forward(attention, query, key, value, attention_mask, attention.scaling)
-        out = out.reshape(query.shape[0], -1, query.shape[1] * attention.head_dim)
+        if packed:
+            query, key = modeling_gemma.apply_rotary_pos_emb(
+                torch.cat(queries, dim=1), torch.cat(keys, dim=1), cos, sin, unsqueeze_dim=2)
+            out = packed_attention(query, key, torch.cat(values, dim=1), attention_mask,
+                                   prefix.shape[1], attention.scaling)
+        else:
+            query, key, value = (torch.cat([x.transpose(1, 2) for x in pair], dim=2)
+                                 for pair in (queries, keys, values))
+            query, key = modeling_gemma.apply_rotary_pos_emb(query, key, cos, sin, unsqueeze_dim=1)
+            out, _ = attention_forward(attention, query, key, value, attention_mask, attention.scaling)
+        out = out.flatten(2)
 
         outputs, start = [], 0
         for index, (tower, hidden) in enumerate(zip(towers, hidden_pair, strict=True)):
@@ -174,17 +184,17 @@ def joint_layers(model: PI0Pytorch, prefix: torch.Tensor, prefix_pad: torch.Tens
     for layer_index in range(towers[0].config.num_hidden_layers):
         if checkpointing:
             hidden_pair = torch.utils.checkpoint.checkpoint(
-                layer_pair, layer_index, hidden_pair, att_2d_masks_4d, position_ids, cond,
+                layer_pair, layer_index, hidden_pair, mask, cond,
                 use_reentrant=False, preserve_rng_state=False)
         else:
-            hidden_pair = layer_pair(layer_index, hidden_pair, att_2d_masks_4d, position_ids, cond)
+            hidden_pair = layer_pair(layer_index, hidden_pair, mask, cond)
 
     suffix_out, _ = towers[1].norm(hidden_pair[1], cond=adarms_cond)
     return suffix_out
 
 
 def flow_pass(model: PI0Pytorch, observation, x_t: torch.Tensor, time: torch.Tensor, *,
-              image_keys: Sequence[str] | None = None, train: bool = False) -> torch.Tensor:
+              image_keys: Sequence[str] | None = None, train: bool = False, packed: bool = False) -> torch.Tensor:
     """v_theta(observation, x_t, time), ``(B, H, A)`` float32: openpi's ``forward`` without the loss.
 
     The arithmetic is openpi's -- same embeddings, same attention masks, same position ids, same
@@ -195,10 +205,11 @@ def flow_pass(model: PI0Pytorch, observation, x_t: torch.Tensor, time: torch.Ten
     ``preprocess`` is part of this call, so ``torch.compile`` sees the full forward path.
     """
     prepared = preprocess(model, observation, image_keys=image_keys, train=train)
-    return flow_core(model, prepared, x_t, time)
+    return flow_core(model, prepared, x_t, time, packed=packed)
 
 
-def flow_core(model: PI0Pytorch, prepared, x_t: torch.Tensor, time: torch.Tensor) -> torch.Tensor:
+def flow_core(model: PI0Pytorch, prepared, x_t: torch.Tensor, time: torch.Tensor, *,
+              packed: bool = False) -> torch.Tensor:
     """The joint pass on already-preprocessed inputs: embeddings, attention, layers, head."""
     images, img_masks, lang_tokens, lang_masks, state = prepared
     prefix, prefix_pad, prefix_att = model.embed_prefix(images, img_masks, lang_tokens, lang_masks)
@@ -212,7 +223,8 @@ def flow_core(model: PI0Pytorch, prepared, x_t: torch.Tensor, time: torch.Tensor
         prefix = prefix.to(dtype=torch.bfloat16)
         suffix = suffix.to(dtype=torch.bfloat16)
 
-    suffix_out = joint_layers(model, prefix, prefix_pad, prefix_att, suffix, suffix_pad, suffix_att, adarms_cond)
+    suffix_out = joint_layers(model, prefix, prefix_pad, prefix_att, suffix, suffix_pad, suffix_att,
+                              adarms_cond, packed=packed)
     # the head keeps the checkpoint's dtype (openpi's loader converts only the paligemma, so a
     # released checkpoint has it in float32); the loss wants float32
     head = model.action_out_proj.weight.dtype
@@ -229,14 +241,16 @@ class VelocityNet(nn.Module):
     tuple so dropping LIBERO's always-masked third camera slot needs zero host syncs or graph breaks.
     """
 
-    def __init__(self, model: PI0Pytorch, *, image_keys: Sequence[str] | None = None):
+    def __init__(self, model: PI0Pytorch, *, image_keys: Sequence[str] | None = None, packed: bool = False):
         super().__init__()
         self.model = model
         self.image_keys = tuple(image_keys) if image_keys is not None else None
+        self.packed = packed
 
     def forward(self, observation, x_t: torch.Tensor, time: torch.Tensor,
                 train: bool = False) -> torch.Tensor:
-        return flow_pass(self.model, observation, x_t, time, image_keys=self.image_keys, train=train)
+        return flow_pass(self.model, observation, x_t, time, image_keys=self.image_keys,
+                         train=train, packed=self.packed)
 
 
 def denoise_step(model: PI0Pytorch, prefix_pad_masks, past_key_values, x_t: torch.Tensor,

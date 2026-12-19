@@ -217,6 +217,28 @@ class LiberoSceneRenderer:
     def apply(self, perturbation: ScenePerturbation) -> ScenePerturbation:
         if self.applied is not None:
             raise RuntimeError("a perturbation is already applied; call restore() first")
+        self._apply_one(perturbation)
+        self.env.sim.forward()
+        self.applied = perturbation
+        return perturbation
+
+    def apply_scene(self, perturbations: Sequence[ScenePerturbation]) -> list[ScenePerturbation]:
+        """Apply several scene perturbations at once (the paired protocol's joint plan).
+
+        Each perturbation saves only its own attributes, so ``restore`` undoes the stack in
+        reverse order.  The robot and task objects are still protected: only the shared
+        background materials, lights and the agent-view camera are touched.
+        """
+        if self.applied is not None:
+            raise RuntimeError("a perturbation is already applied; call restore() first")
+        applied = list(perturbations)
+        for perturbation in applied:
+            self._apply_one(perturbation)
+        self.env.sim.forward()
+        self.applied = applied[-1] if applied else None
+        return applied
+
+    def _apply_one(self, perturbation: ScenePerturbation) -> None:
         params = perturbation.parameters
         if perturbation.category == "camera":
             self.save("cam_pos")
@@ -255,9 +277,6 @@ class LiberoSceneRenderer:
                 self.model.mat_rgba[material] = np.concatenate([rgb, rgba[3:4]])
         else:
             raise ValueError(f"unknown render category: {perturbation.category}")
-        self.env.sim.forward()
-        self.applied = perturbation
-        return perturbation
 
     def restore(self) -> None:
         for attribute, value in reversed(self.saved):
@@ -273,6 +292,10 @@ class LiberoSceneRenderer:
         self.restore()
 
     # -- render ------------------------------------------------------------
+    def observation(self, state: np.ndarray) -> dict:
+        """Regenerate camera and robot readings at the same simulator instant."""
+        return self.env.regenerate_obs_from_state(np.asarray(state, dtype=np.float64))
+
     def render(self, state: np.ndarray) -> dict[str, np.ndarray]:
         """Both camera views of ``state`` under whatever perturbation is applied.
 
@@ -280,7 +303,7 @@ class LiberoSceneRenderer:
         observation keys the recorded frames are stored under -- a pair is only usable if
         the two image sets are addressable by the same key.
         """
-        obs = self.env.regenerate_obs_from_state(np.asarray(state, dtype=np.float64))
+        obs = self.observation(state)
         out = {}
         for name in self.camera_keys:
             key = f"{name}_image"

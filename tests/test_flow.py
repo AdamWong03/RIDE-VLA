@@ -334,6 +334,25 @@ def test_static_image_keys_matches_full_pass_within_bf16_rounding(model):
     torch.testing.assert_close(trimmed, full, rtol=1e-2, atol=1e-2)
 
 
+def test_wrist_masked_image_keys_matches_a_zero_wrist_slot_with_mask_false(model):
+    """Dropping the wrist slot removes 256 tokens without changing the attention semantics."""
+    import dataclasses
+
+    from aefd.model import WRIST_MASKED_SLOTS, WRIST_SLOT
+
+    actions, noise, time = flow_batch(model)
+    x_t, _ = flow_terms(actions, noise, time)
+    obs = observation(seed=0)
+    masked = dataclasses.replace(
+        obs,
+        images=obs.images | {WRIST_SLOT: torch.zeros_like(obs.images[WRIST_SLOT])},
+        image_masks=obs.image_masks | {WRIST_SLOT: torch.zeros_like(obs.image_masks[WRIST_SLOT])})
+    with torch.no_grad():
+        full = flow_pass(model, masked, x_t, time, image_keys=CAMERA_SLOTS)
+        trimmed = flow_pass(model, obs, x_t, time, image_keys=WRIST_MASKED_SLOTS)
+    torch.testing.assert_close(trimmed, full, rtol=1e-2, atol=1e-2)
+
+
 def test_gradient_checkpointing_disable_skips_recomputation(trainable_model, monkeypatch):
     """``--no-grad-checkpoint`` must genuinely disable checkpointing even in ``train()`` mode."""
     import torch.utils.checkpoint as ckpt

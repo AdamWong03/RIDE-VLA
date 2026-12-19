@@ -11,11 +11,28 @@ from torch import nn
 
 from aefd.diagnostics import (
     PreparedBatch,
+    _grad_norm,
+    _paired_gradient_dot,
     gradient_geometry,
     preserved_rng,
     teacher_view_errors,
 )
 from aefd.objective import demo_row_loss, sd_row_loss
+
+
+@pytest.mark.parametrize("dtype", [torch.float32, torch.bfloat16])
+def test_chunked_dot_and_fp32_norm_preserve_gradient_storage(dtype):
+    model = nn.Linear(7, 5, dtype=dtype)
+    fm = torch.arange(35, dtype=dtype).view_as(model.weight)
+    sd = torch.arange(-15, 20, dtype=dtype).view_as(model.weight)
+    before = sd.clone()
+    model.weight.grad = sd
+    expected = torch.dot(fm.float().flatten(), sd.float().flatten())
+    assert _grad_norm(model.parameters()) == float(sd.float().square().sum().sqrt())
+    saved = {"weight": fm.clone(), "bias": torch.ones_like(model.bias)}
+    assert _paired_gradient_dot(model, saved, "cpu", chunk_elements=8) == float(expected)
+    assert torch.equal(model.weight.grad, before)
+    assert torch.equal(fm, saved["weight"])
 
 
 def prepared(value: float = 0.0) -> list[PreparedBatch]:

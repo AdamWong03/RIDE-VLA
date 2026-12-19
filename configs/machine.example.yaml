@@ -2,6 +2,7 @@
 init: /path/to/pi05_base_jax2pt
 norm_stats: /path/to/libero/norm_stats.json
 data: /path/to/pairs_v2
+paired_data: /path/to/pairs_fixed_v2/train
 paraphrase_file: data/paraphrases_libero_v1.json
 output_root: runs
 cache_root: runs/.cache

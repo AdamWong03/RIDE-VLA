@@ -22,6 +22,10 @@ defaults:
   # off by default; --grad-checkpoint trades speed for lower memory
   grad_checkpoint: false
   compile: true
+  # Used only with a fixed prompt bank and a teacher-free paired arm.
+  compact_vocab: true
+  packed_attention: true
+  paired_sync: reduce-scatter
   # Update the FP32 average and the active BF16 teacher together on CUDA.
   fused_ema: true
   diagnostics: true

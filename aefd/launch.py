@@ -11,12 +11,12 @@ from pathlib import Path
 import click
 import yaml
 
-from aefd.arms import ARMS, MAIN_ARM
+from aefd.arms import ARMS, MAIN_ARM, arm_spec
 
 REPO = Path(__file__).resolve().parents[1]
 TRAIN_CONFIG = REPO / "configs" / "train.yaml"
 MACHINE_CONFIG = REPO / "configs" / "machine.local.yaml"
-MACHINE_KEYS = ("init", "norm_stats", "data", "paraphrase_file", "output_root",
+MACHINE_KEYS = ("init", "norm_stats", "data", "paired_data", "paraphrase_file", "output_root",
                 "cache_root", "openpi_data_home", "gpus", "master_port", "env")
 
 
@@ -47,8 +47,26 @@ def build_settings(config_path: Path, arm: str, overrides: dict) -> dict:
     settings["arm"] = arm
     if settings.get("gpus") is None or int(settings["gpus"]) < 1:
         raise click.ClickException("--gpus must be a positive integer")
-    if arm == "augfm":
+    if settings.get("benchmark"):
+        settings.update(log_every=1, save_every=0, diagnostics=False)
+    spec = arm_spec(arm)
+    if not spec.needs_sd:
         settings["sd_lambda"] = 0.0
+    if not spec.online_aug:
+        settings["online_aug_prob"] = 0.0
+    if spec.fixed_pairing:
+        settings["paraphrase_prob"] = 1.0
+        if overrides.get("data") is None:
+            if settings.get("paired_data"):
+                settings["data"] = settings["paired_data"]
+            elif _path(settings["data"]).name == "pairs_v2":
+                parent = _path(settings["data"]).parent
+                for version in ("pairs_fixed_v2", "pairs_fixed_v1"):
+                    if (parent / version / "dev.json").is_file():
+                        settings["data"] = parent / version / "train"
+                        break
+    else:
+        settings.update(compact_vocab=False, packed_attention=False, paired_sync="ddp")
     return settings
 
 
@@ -131,6 +149,11 @@ def build_command(settings: dict) -> tuple[list[str], dict[str, str], Path]:
     ]
     train_args.append("--grad-checkpoint" if settings["grad_checkpoint"] else "--no-grad-checkpoint")
     train_args.append("--compile" if settings["compile"] else "--no-compile")
+    train_args.append("--compact-vocab" if settings["compact_vocab"] else "--no-compact-vocab")
+    train_args.append("--packed-attention" if settings["packed_attention"] else "--no-packed-attention")
+    train_args.extend(["--paired-sync", settings["paired_sync"]])
+    if settings.get("benchmark"):
+        train_args.append("--benchmark")
     train_args.append("--fused-ema" if settings["fused_ema"] else "--no-fused-ema")
     train_args.append("--diagnostics" if settings["diagnostics"] else "--no-diagnostics")
     command = [
@@ -171,6 +194,7 @@ def _tee(command: list[str], env: dict[str, str], out: Path) -> int:
 @click.option("--steps", type=int, default=None)
 @click.option("--batch", type=int, default=None)
 @click.option("--accum", type=int, default=None)
+@click.option("--workers", type=click.IntRange(min=0), default=None, help="DataLoader processes per rank.")
 @click.option("--lr", type=float, default=None)
 @click.option("--min-lr", type=float, default=None)
 @click.option("--warmup", type=int, default=None)
@@ -182,34 +206,49 @@ def _tee(command: list[str], env: dict[str, str], out: Path) -> int:
 @click.option("--tag", default=None)
 @click.option("--grad-checkpoint/--no-grad-checkpoint", default=None)
 @click.option("--compile/--no-compile", "compile_", default=None)
+@click.option("--compact-vocab/--no-compact-vocab", default=None)
+@click.option("--packed-attention/--no-packed-attention", default=None)
+@click.option("--paired-sync", type=click.Choice(["ddp", "all-gather", "reduce-scatter"]), default=None)
+@click.option("--benchmark", is_flag=True, help="Time training without diagnostics or checkpoints.")
 @click.option("--fused-ema/--no-fused-ema", default=None,
               help="Fuse FP32 EMA and BF16 teacher updates on CUDA (default on).")
 @click.option("--diagnostics/--no-diagnostics", default=None)
 @click.option("--dry-run", is_flag=True, help="Print the launch command and exit.")
 def main(arm, config_path, init, norm_stats, data, paraphrase_file, out, output_root, gpus,
-         steps, batch, accum, lr, min_lr, warmup, train_max_token_len, sd_start, sd_ramp,
-         sd_lambda, seed, tag, grad_checkpoint, compile_, fused_ema, diagnostics, dry_run):
-    """Train AEFD from pi05 Base. The default arm is aefd.
+         steps, batch, accum, workers, lr, min_lr, warmup, train_max_token_len, sd_start, sd_ramp,
+         sd_lambda, seed, tag, grad_checkpoint, compile_, compact_vocab, packed_attention,
+         paired_sync, benchmark, fused_ema, diagnostics, dry_run):
+    """Train a direct-from-Base arm. The default arm is aefd.
 
-    The augfm ablation removes distillation. The same_view ablation keeps the
-    EMA teacher and gives it the student's exact augmented observation.
+    Historical arms: augfm removes distillation, same_view keeps the EMA teacher and gives
+    it the student's exact augmented observation. The paired-protocol arms are clean_fm,
+    pert_fm, paired_fm, paired_mse and paired_msd; they use the wrists-masked fixed-pairing
+    data contract of the December 18 design.
     """
     overrides = {
         "init": init, "norm_stats": norm_stats, "data": data,
         "paraphrase_file": paraphrase_file, "out": out, "output_root": output_root,
-        "gpus": gpus, "steps": steps, "batch": batch, "accum": accum, "lr": lr, "min_lr": min_lr,
+        "gpus": gpus, "steps": steps, "batch": batch, "accum": accum, "workers": workers,
+        "lr": lr, "min_lr": min_lr,
         "warmup": warmup, "train_max_token_len": train_max_token_len,
         "sd_start": sd_start, "sd_ramp": sd_ramp, "sd_lambda": sd_lambda,
         "seed": seed, "tag": tag, "grad_checkpoint": grad_checkpoint, "compile": compile_,
+        "compact_vocab": compact_vocab, "paired_sync": paired_sync, "benchmark": benchmark,
+        "packed_attention": packed_attention,
         "fused_ema": fused_ema, "diagnostics": diagnostics,
     }
     settings = build_settings(config_path, arm, overrides)
     command, env, out_dir = build_command(settings)
     if dry_run:
-        click.echo(json.dumps({"command": command, "cwd": str(REPO), "out": str(out_dir),
-                               "env": {key: env[key] for key in ("AEFD_CACHE", "OPENPI_DATA_HOME",
-                                                                 "PYTHONPATH") if key in env}},
-                              indent=1))
+        preview = {"command": command, "cwd": str(REPO), "out": str(out_dir),
+                   "env": {key: env[key] for key in ("AEFD_CACHE", "OPENPI_DATA_HOME", "PYTHONPATH")
+                           if key in env}}
+        if arm_spec(arm).fixed_pairing:
+            cache = _path(settings["data"]).parent
+            if (cache / "dev.json").is_file() and not (cache / "train.json").is_file():
+                preview["warning"] = ("No train.json found. Legacy pairs_fixed_v1 lacks full XML replay and "
+                                      "same-frame state checks. Use pairs_fixed_v2/train for new comparisons.")
+        click.echo(json.dumps(preview, indent=1))
         return
     click.echo(f"arm={arm} out={out_dir} gpus={settings['gpus']}")
     code = _tee(command, env, out_dir)

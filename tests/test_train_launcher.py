@@ -9,6 +9,7 @@ import yaml
 from click.testing import CliRunner
 
 from aefd import launch
+from aefd.arms import arm_spec
 from aefd.train import parse_args
 
 
@@ -52,6 +53,42 @@ def use_fake_python(monkeypatch, path: Path) -> None:
     monkeypatch.setattr(launch.sys, "executable", str(path.parent / "record argv"))
 
 
+def test_paired_cache_resolution_preserves_explicit_overrides_and_historical_defaults(tmp_path):
+    path, _ = machine_file(tmp_path)
+    for version in ("pairs_fixed_v1", "pairs_fixed_v2"):
+        root = tmp_path / version
+        (root / "train").mkdir(parents=True)
+        (root / "dev.json").touch()
+        assert launch.build_settings(path, "paired_msd", {})["data"] == root / "train"
+    configured = str(tmp_path / "custom" / "train")
+    path, _ = machine_file(tmp_path, paired_data=configured)
+    assert launch.build_settings(path, "paired_mse", {})["data"] == configured
+    explicit = str(tmp_path / "other" / "train")
+    assert launch.build_settings(path, "clean_fm", {"data": explicit})["data"] == explicit
+    assert launch.build_settings(path, "augfm", {})["data"] == str(tmp_path / "pairs_v2")
+
+
+def test_benchmark_selects_distributed_path_and_disables_diagnostics_and_saves(tmp_path):
+    path, _ = machine_file(tmp_path)
+    for arm in ("paired_msd", "aefd"):
+        result = CliRunner().invoke(launch.main, [arm, "--config", str(path), "--benchmark", "--dry-run",
+                                                  "--no-compact-vocab", "--paired-sync", "reduce-scatter"])
+        assert result.exit_code == 0, result.output
+        cmd = json.loads(result.output)["command"]
+        assert cmd[cmd.index("--log-every") + 1] == "1"
+        assert cmd[cmd.index("--save-every") + 1] == "0"
+        assert "--no-diagnostics" in cmd
+        assert ("--packed-attention" in cmd) == (arm == "paired_msd")
+        assert cmd[cmd.index("--paired-sync") + 1] == ("reduce-scatter" if arm == "paired_msd" else "ddp")
+        args = parse_args(cmd[cmd.index("aefd.train") + 1:])
+        assert args.benchmark
+        assert args.log_every == 1
+        assert not args.diagnostics
+        assert args.save_every == 0
+        assert not args.compact_vocab
+        assert args.paired_sync == ("reduce-scatter" if arm == "paired_msd" else "ddp")
+
+
 def test_launcher_passes_the_contract_defaults_for_every_arm(tmp_path, monkeypatch):
     path, capture = machine_file(tmp_path)
     use_fake_python(monkeypatch, path)
@@ -64,12 +101,18 @@ def test_launcher_passes_the_contract_defaults_for_every_arm(tmp_path, monkeypat
         train_start = argv.index("aefd.train") + 1
         args = parse_args(argv[train_start:])
         assert args.arm == arm
+        assert args.compact_vocab == arm_spec(arm).fixed_pairing
+        assert args.packed_attention == arm_spec(arm).fixed_pairing
+        assert args.paired_sync == ("reduce-scatter" if arm_spec(arm).fixed_pairing else "ddp")
+        assert not args.benchmark
         assert args.fused_ema
         assert (args.steps, args.batch, args.accum) == (30_000, 64, 4)
         assert (args.lr, args.min_lr, args.warmup) == (5e-5, 3e-5, 1_000)
+        spec = arm_spec(arm)
         assert (args.sd_start, args.sd_ramp) == (2_000, 2_000)
-        assert args.sd_lambda == pytest.approx(0.0 if arm == "augfm" else 0.07)
-        assert (args.online_aug_prob, args.paraphrase_prob) == (0.6, 0.5)
+        assert args.sd_lambda == pytest.approx(0.07 if spec.needs_sd else 0.0)
+        assert args.online_aug_prob == pytest.approx(0.6 if spec.online_aug else 0.0)
+        assert args.paraphrase_prob == pytest.approx(0.5 if not spec.fixed_pairing else 1.0)
         assert (args.train_max_token_len, args.action_horizon, args.clip) == (48, 10, 1.0)
         assert (args.log_every, args.save_every, args.seed, args.workers) == (20, 10_000, 42, 6)
         assert args.compile
@@ -95,7 +138,8 @@ def test_default_launch_is_aefd_and_ablation_names_are_explicit(tmp_path):
     separate = runner.invoke(launch.main, [*option, "--no-fused-ema"])
     assert separate.exit_code == 0, separate.output
     assert "--no-fused-ema" in json.loads(separate.output)["command"]
-    assert launch.ARMS == ("aefd", "augfm", "same_view")
+    assert launch.ARMS == ("aefd", "augfm", "same_view", "clean_fm", "pert_fm",
+                           "paired_fm", "paired_mse", "paired_msd")
     assert runner.invoke(launch.main, ["ecsd", *option]).exit_code != 0
 
 
@@ -105,12 +149,13 @@ def test_cli_overrides_need_no_environment_prefix(tmp_path, monkeypatch):
     result = CliRunner().invoke(
         launch.main, ["aefd", "--config", str(path), "--seed", "43", "--tag", "_s43",
                       "--steps", "100", "--sd-start", "10", "--batch", "8", "--accum", "1", "--gpus", "2",
-                      "--grad-checkpoint"])
+                      "--grad-checkpoint", "--workers", "0"])
     assert result.exit_code == 0, result.output
     argv = recorded_args(capture)
     args = parse_args(argv[argv.index("aefd.train") + 1:])
     assert (args.seed, args.steps, args.batch, args.accum) == (43, 100, 8, 1)
     assert args.grad_checkpoint is True
+    assert args.workers == 0
     assert Path(args.out).name == "direct_base_aefd_s43"
     assert argv[argv.index("--nproc-per-node") + 1] == "2"
 
@@ -128,6 +173,21 @@ def test_dry_run_exposes_the_exact_command_without_starting(tmp_path, monkeypatc
     assert command[-1] == "--diagnostics"
     assert payload["env"]["AEFD_CACHE"].endswith("direct-base-same_view")
     assert not Path(f"{capture}.argv").exists()
+
+
+def test_dry_run_discloses_legacy_paired_cache_fallback(tmp_path):
+    config, _ = machine_file(tmp_path)
+    for name in ("pairs_fixed_v1", "pairs_fixed_v2"):
+        root = tmp_path / name
+        (root / "train").mkdir(parents=True)
+        (root / "dev.json").touch()
+        if name.endswith("v2"):
+            (root / "train.json").touch()
+        result = CliRunner().invoke(launch.main, ["paired_msd", "--config", str(config), "--dry-run"])
+        assert result.exit_code == 0, result.output
+        preview = json.loads(result.output)
+        assert str(root / "train") in preview["command"]
+        assert ("warning" in preview) == name.endswith("v1")
 
 
 def test_invalid_config_stops_before_launch(tmp_path):

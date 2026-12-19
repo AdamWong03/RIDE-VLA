@@ -1,7 +1,15 @@
-"""AEFD from pi05 Base with perturbed-only student data and two matched ablations.
+"""Train the direct-from-Base arms from pi05 Base.
 
-L = mean_32(FM) + lambda(u) * mean_7(SD).  The teacher is a full-model FP32 EMA of the student;
-lambda is 0 for updates 1..2000, ramps to 0.07 over updates 2001..4000, then stays fixed.
+Historical arms (``aefd``, ``augfm``, ``same_view``) keep the single perturbed student and the
+optional full-model FP32 EMA teacher:
+
+    L = mean_32(FM) + lambda(u) * mean_7(SD).
+
+The paired-protocol arms (``clean_fm``, ``pert_fm``, ``paired_fm``, ``paired_mse``,
+``paired_msd``) supervise the clean and perturbed views of one physical state with the online
+model, no EMA teacher, one batched forward per pair and the wrist-masked fixed-parity data
+contract; see ``aefd/arms.py`` and the December 18 design document.  For the SD arms lambda is
+0 for updates 1..2000, ramps to 0.07 over updates 2001..4000, then stays fixed.
 """
 from __future__ import annotations
 
@@ -9,6 +17,7 @@ import argparse
 import contextlib
 import copy
 import datetime
+import functools
 import hashlib
 import json
 import logging
@@ -23,11 +32,12 @@ import numpy as np
 import torch
 import torch.distributed as dist
 
-from aefd.arms import ARMS, MAIN_ARM, SD_VIEW
+from aefd.arms import ARMS, MAIN_ARM, SD_VIEW, arm_spec
 from aefd.checkpoint import save_ema, save_student
-from aefd.data.pairset import PairedDataset, collate
+from aefd.data.paired_protocol import LEGACY
+from aefd.data.pairset import CAMERAS, WRIST_MASKED_CAMERAS, PairedDataset, collate
 from aefd.data.space import DatasetSpace
-from aefd.diagnostics import run_diagnostics
+from aefd.diagnostics import run_diagnostics, run_paired_diagnostics
 from aefd.ema import ModelEMA
 from aefd.flow import VelocityNet
 from aefd.model import (
@@ -35,6 +45,8 @@ from aefd.model import (
     CAMERA_SLOTS,
     Inputs,
     build_model,
+    camera_keys,
+    compact_prompt_embeddings,
     freeze_unused_parameters,
     load_norm_stats,
     model_config,
@@ -42,20 +54,23 @@ from aefd.model import (
 from aefd.objective import (  # noqa: F401  (re-exported for tests and tools)
     AEFD_CAMERAS,
     DirectTerms,
+    PairedTerms,
     demo_row_loss,
     direct_step,
     flow_terms,
+    paired_step,
     reference_observation,
     sd_row_loss,
     student_observation,
     total_row_loss,
 )
-from aefd.optim import MasterWeightAdamW, clip_grad_norm_fp32
+from aefd.optim import FlatShards, MasterWeightAdamW, clip_grad_norm_fp32
 
 LOG = logging.getLogger("aefd.train")
 
 #: full-model FP32 EMA decay, one update per optimizer step
 EMA_DECAY = 0.999
+WEIGHT_DECAY = 1e-10
 #: default SD schedule: updates 1..2000 FM-only, then a 2000-step ramp to 0.07
 SD_START = 2_000
 SD_RAMP = 2_000
@@ -77,10 +92,12 @@ def parse_args(argv: Sequence[str] | None = None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter,
                                 allow_abbrev=False)
     p.add_argument("--arm", choices=ARMS, default=MAIN_ARM,
-                   help="aefd (default), augfm without distillation, or same_view with a matched teacher input")
+                   help="historical aefd/augfm/same_view arms, or the paired-protocol arms "
+                        "clean_fm, pert_fm, paired_fm, paired_mse, paired_msd")
     p.add_argument("--init", required=True, type=Path, help="released pi05_base_jax2pt checkpoint directory")
     p.add_argument("--norm-stats", required=True, type=Path, help="LIBERO norm_stats.json")
-    p.add_argument("--data", required=True, type=Path, help="corrected pairs_v2 cache")
+    p.add_argument("--data", required=True, type=Path,
+                   help="pairs_fixed_v2/train for paired arms or pairs_v2 for historical arms")
     p.add_argument("--paraphrase-file", required=True, type=Path, help="verified paraphrase bank")
     p.add_argument("--out", required=True, type=Path)
     p.add_argument("--steps", type=int, default=30_000)
@@ -105,10 +122,18 @@ def parse_args(argv: Sequence[str] | None = None):
     p.add_argument("--workers", type=int, default=6)
     p.add_argument("--grad-checkpoint", action=argparse.BooleanOptionalAction, default=False)
     p.add_argument("--compile", action=argparse.BooleanOptionalAction, default=True)
+    p.add_argument("--compact-vocab", action=argparse.BooleanOptionalAction, default=True,
+                   help="Train only reachable embedding rows for fixed pairs and export the full vocabulary")
+    p.add_argument("--packed-attention", action=argparse.BooleanOptionalAction, default=True,
+                   help="Use variable-length FlashAttention for fixed pairs on Ampere or newer CUDA GPUs")
+    p.add_argument("--paired-sync", choices=("ddp", "all-gather", "reduce-scatter"), default="reduce-scatter",
+                   help="Gradient and weight synchronization for distributed fixed pairs")
+    p.add_argument("--benchmark", action="store_true",
+                   help="Log timings every update and skip diagnostics and all checkpoint writes")
     p.add_argument("--fused-ema", action=argparse.BooleanOptionalAction, default=True,
-                   help="Fuse FP32 EMA and BF16 teacher updates on supported CUDA devices")
+                   help="Fuse the FP32 EMA update and optional BF16 teacher copy on CUDA")
     p.add_argument("--diagnostics", action=argparse.BooleanOptionalAction, default=True,
-                   help="log teacher view errors and SD/FM gradient geometry at activation/full weight")
+                   help="log view errors, paired sampled-action errors and SD/FM gradient geometry")
     args = p.parse_args(argv)
 
     if Path(args.init).resolve().name != "pi05_base_jax2pt":
@@ -119,6 +144,8 @@ def parse_args(argv: Sequence[str] | None = None):
         p.error("--steps must be positive")
     if args.batch <= 0 or args.accum <= 0:
         p.error("--batch and --accum must be positive")
+    if args.workers < 0:
+        p.error("--workers must be nonnegative")
     if args.log_every < 1:
         p.error("--log-every must be positive")
     if args.save_every < 0:
@@ -139,7 +166,16 @@ def parse_args(argv: Sequence[str] | None = None):
         value = getattr(args, name)
         if not math.isfinite(value) or not 0.0 <= value <= 1.0:
             p.error(f"--{name.replace('_', '-')} must be in [0, 1]")
-    if args.arm == "augfm":
+    spec = arm_spec(args.arm)
+    args.compact_vocab = args.compact_vocab and spec.fixed_pairing and not spec.uses_teacher
+    if not spec.fixed_pairing:
+        args.paired_sync = "ddp"
+        args.packed_attention = False
+    if args.benchmark:
+        args.log_every = 1
+        args.save_every = 0
+        args.diagnostics = False
+    if not spec.needs_sd:
         args.sd_lambda = 0.0
     else:
         if not math.isfinite(args.sd_lambda) or args.sd_lambda <= 0:
@@ -148,6 +184,12 @@ def parse_args(argv: Sequence[str] | None = None):
             p.error("--sd-start must be inside the run")
         if args.sd_ramp < 1:
             p.error("--sd-ramp must be at least 1 update")
+    # Paired-protocol arms have a fixed data contract: no online photometric augmentation
+    # (it would re-randomise the fixed observation pair) and a fixed paraphrase per demo.
+    if not spec.online_aug:
+        args.online_aug_prob = 0.0
+    if spec.fixed_pairing:
+        args.paraphrase_prob = 1.0
     return args
 
 
@@ -197,16 +239,31 @@ def no_sync(ddp_net):
     return ddp_net.no_sync() if ddp_net is not None else contextlib.nullcontext()
 
 
+def _prepare_accumulation_buckets(ddp_net) -> None:
+    """Move DDP's one-time bucket reorder ahead of Adam's lazy moment allocation.
+
+    With retained gradient views, both bucket layouts coexist during the
+    reorder. PyTorch normally does this on the next forward, when the FP32
+    moments already occupy device memory. Alternate reducers can omit it.
+    """
+    if getattr(ddp_net, "_use_python_reducer", False):
+        return
+    rebuild = getattr(getattr(ddp_net, "reducer", None), "_rebuild_buckets", None)
+    if callable(rebuild) and rebuild():
+        ddp_net._has_rebuilt_buckets = True
+
+
 def build_reference_model(student):
     """Copy Base before enabling student checkpointing. No second load or random draw."""
     return copy.deepcopy(student).requires_grad_(False).eval()
 
 
 def optimizer_ema_step(optim, ema: ModelEMA, decay: float, reference_model=None,
-                       reference_synced: bool = False, *, fused_ema: bool = False, mark=None) -> None:
+                       reference_synced: bool = False, *, fused_ema: bool = False,
+                       keep_grad_buffers: bool = False, mark=None) -> None:
     """Advance the EMA only after the optimizer has synchronized the student weights."""
     optim.step(mark=mark)
-    optim.zero_grad(set_to_none=True)
+    optim.zero_grad(set_to_none=not keep_grad_buffers)
     ema.update(decay, reference=reference_model if reference_synced else None, fused=fused_ema)
     if mark is not None:
         mark("zero_and_ema")
@@ -259,22 +316,23 @@ def _seed_worker(_worker_id: int) -> None:
         info.dataset.reseed(int(info.seed) % (2**63 - 1))
 
 
-def _tensor_collate(samples):
+def _tensor_collate(samples, *, pack_views: bool = False):
     """Keep the dataset NumPy-only, then expose the stacked arrays to DataLoader pinning."""
     if torch.utils.data.get_worker_info() is not None:
         # NumPy IPC packed the old arrays in C order. Stack directly into a shared tensor
         # with the same strides so the GPU augmentation keeps its reduction order.
-        return collate(samples, stack=torch.utils.data.default_collate)
-    batch = collate(samples)
+        return collate(samples, stack=torch.utils.data.default_collate, pack_views=pack_views)
+    batch = collate(samples, pack_views=pack_views)
     return {key: torch.from_numpy(value) if isinstance(value, np.ndarray) else value
             for key, value in batch.items()}
 
 
-def paired_loader(dataset: PairedDataset, batch: int, *, workers: int, seed: int):
+def paired_loader(dataset: PairedDataset, batch: int, *, workers: int, seed: int, pack_views: bool = False):
     generator = torch.Generator().manual_seed(seed)
     sampler = torch.utils.data.RandomSampler(dataset, replacement=True, num_samples=2**62, generator=generator)
     loader = torch.utils.data.DataLoader(
-        dataset, batch_size=batch, sampler=sampler, num_workers=workers, collate_fn=_tensor_collate,
+        dataset, batch_size=batch, sampler=sampler, num_workers=workers,
+        collate_fn=functools.partial(_tensor_collate, pack_views=pack_views),
         pin_memory=True, drop_last=True, persistent_workers=workers > 0,
         worker_init_fn=_seed_worker if workers > 0 else None, generator=generator)
     return iter(loader)
@@ -356,8 +414,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     if config.discrete_state_input:
         raise SystemExit("direct-from-Base pins pi05_libero: discrete state input must be off")
     norm_stats = load_norm_stats(args.norm_stats)
+    spec = arm_spec(args.arm)
     inputs = Inputs(norm_stats=norm_stats, action_dim=config.action_dim,
-                    max_token_len=args.train_max_token_len, discrete_state=False, reject_truncation=True)
+                    max_token_len=args.train_max_token_len, discrete_state=False,
+                    wrist_mask=spec.wrist_mask, reject_truncation=True)
     space = DatasetSpace.from_norm_stats(norm_stats)
     init_identity = checkpoint_identity(args.init)
     paraphrases = load_paraphrases(args.paraphrase_file)
@@ -370,25 +430,35 @@ def main(argv: Sequence[str] | None = None) -> int:
                 json.dump(vars(args), stream, indent=1, default=str)
         except FileExistsError as exc:
             raise SystemExit(f"existing run at {out}; choose a fresh --out or --tag") from exc
+    camera_names = WRIST_MASKED_CAMERAS if spec.wrist_mask else CAMERAS
     dataset = PairedDataset(
         args.data, space=space, horizon=args.action_horizon, seed=args.seed * 1000 + rank,
         max_resident=128, max_bytes=1 * 2**30, paraphrases=paraphrases,
-        paraphrase_prob=args.paraphrase_prob, include_clean=args.arm == MAIN_ARM)
+        paraphrase_prob=args.paraphrase_prob, include_clean=spec.needs_clean,
+        include_perturbed="perturbed" in spec.views, fixed_pairing=spec.fixed_pairing,
+        strict_training=spec.fixed_pairing, camera_names=camera_names)
+    if is_main and spec.fixed_pairing and dataset.manifest_identity["data_protocol"] == LEGACY:
+        LOG.warning("Legacy pairs_fixed_v1 uses the original state arrays and lacks full scene XML replay "
+                    "and camera/visibility audits. Use pairs_fixed_v2/train for new comparisons.")
     if args.batch % world:
         raise SystemExit(f"--batch {args.batch} is not divisible by world size {world}")
     micro_batch = args.batch // world
-    batches = paired_loader(dataset, micro_batch, workers=args.workers, seed=args.seed * 1000 + rank)
+    batches = paired_loader(dataset, micro_batch, workers=args.workers, seed=args.seed * 1000 + rank,
+                            pack_views=spec.two_view)
     diagnostic_batches = None
     diagnostic_steps: set[int] = set()
-    if args.diagnostics and args.arm != "augfm":
-        diagnostic_dataset = PairedDataset(
-            args.data, space=space, horizon=args.action_horizon,
-            seed=args.seed * 104729 + 7919 + rank, max_resident=32, max_bytes=1 * 2**30,
-            paraphrases=paraphrases, paraphrase_prob=args.paraphrase_prob, include_clean=args.arm == MAIN_ARM)
+    if args.diagnostics and (spec.uses_teacher or spec.fixed_pairing):
+        # Reuse the immutable index instead of opening every NPZ a second time per rank.
+        # Reseeding replaces both samplers, keeping diagnostic draws independent.
+        diagnostic_dataset = copy.copy(dataset)
+        diagnostic_dataset.reseed(args.seed * 104729 + 7919 + rank)
         diagnostic_batches = paired_loader(diagnostic_dataset, micro_batch, workers=0,
-                                           seed=args.seed * 104729 + rank + 1)
-        diagnostic_steps = {update for update in (args.sd_start + 1, args.sd_start + args.sd_ramp)
-                            if 1 <= update <= args.steps}
+                                           seed=args.seed * 104729 + rank + 1, pack_views=spec.two_view)
+        if spec.needs_sd:
+            diagnostic_steps = {update for update in (args.sd_start + 1, args.sd_start + args.sd_ramp)
+                                if 1 <= update <= args.steps}
+        elif spec.fixed_pairing:
+            diagnostic_steps = {args.steps}
     if is_main:
         LOG.info("data: %s", json.dumps(dataset.cache_summary() | {
             "paraphrase_prob": args.paraphrase_prob, "online_aug_prob": args.online_aug_prob}))
@@ -396,25 +466,53 @@ def main(argv: Sequence[str] | None = None) -> int:
     student = build_model(config, args.init, device)
     reference_model = None
     reference_net = None
-    if args.arm != "augfm":
+    if spec.uses_teacher:
         reference_model = build_reference_model(student)
         reference_net = VelocityNet(reference_model, image_keys=CAMERA_SLOTS).eval()
 
     if args.grad_checkpoint:
         student.gradient_checkpointing_enable()
     frozen_unused = freeze_unused_parameters(student)
+    if args.compact_vocab:
+        inputs = compact_prompt_embeddings(student, inputs, paraphrases,
+                                           max_lr=args.lr, weight_decay=WEIGHT_DECAY)
+    packed = (args.packed_attention and device.type == "cuda" and torch.cuda.get_device_capability(device)[0] >= 8
+              and torch.backends.cuda.is_flash_attention_available() and torch.backends.cuda.flash_sdp_enabled()
+              and config.pi05)
+    if packed:
+        inputs = inputs.with_packed_prompts(paraphrases)
+        if is_main:
+            LOG.info("Packed attention, static text width %d", inputs.packed_token_len)
+    elif args.packed_attention and is_main:
+        LOG.warning("Packed attention unavailable on this device, using SDPA")
+    vocabulary = getattr(student, "_training_vocabulary", None)
+    if is_main and vocabulary is not None:
+        LOG.info("Training %d/%d embedding rows, retaining the full checkpoint vocabulary",
+                 len(vocabulary.rows), len(vocabulary.full))
     parameter_report = trainable_parameter_report(student, frozen_unused)
 
-    ema = ModelEMA(student)
-    fused_ema = args.fused_ema and reference_model is not None and device.type == "cuda"
-    student_net = VelocityNet(student, image_keys=CAMERA_SLOTS)
+    sync = args.paired_sync if world > 1 else "ddp"
+    reduce_scatter = sync == "reduce-scatter"
+    flat = None
+    if sync != "ddp":
+        flat = FlatShards(student.parameters(), reduce_scatter=reduce_scatter)
+        if is_main:
+            LOG.info("%s, %.3f GiB per rank shard", sync, flat.weights[0].nbytes / 2**30)
+    # Paired arms only read the EMA at export. After weight sync each rank can
+    # advance its own FP32 shard from the same BF16 student as the full EMA.
+    ema = ModelEMA(student, shard=spec.fixed_pairing and not spec.uses_teacher)
+    fused_ema = args.fused_ema and device.type == "cuda" and (spec.fixed_pairing or spec.uses_teacher)
+    student_net = VelocityNet(student, image_keys=camera_keys(spec.wrist_mask), packed=packed)
     net = student_net
     ddp_net = None
-    if world > 1:
+    if world > 1 and not reduce_scatter:
         ddp_net = ddp(net, args.accum == 1, {
             "device_ids": [device.index] if device.type == "cuda" else None,
             "gradient_as_bucket_view": True, "bucket_cap_mb": 100})
         net = ddp_net
+    # no_sync() microbatches accumulate outside the reducer. Keep their
+    # existing bucket views or a second full gradient set is allocated.
+    paired_ddp = spec.fixed_pairing and ddp_net is not None
     if args.compile:
         net = torch.compile(net, mode="default", dynamic=False)
         if reference_net is not None:
@@ -422,30 +520,48 @@ def main(argv: Sequence[str] | None = None) -> int:
     net.train()
 
     optim = MasterWeightAdamW(student.parameters(), lr=args.lr, betas=(0.9, 0.95), eps=1e-8,
-                              weight_decay=1e-10)
+                              flat_shards=flat,
+                              weight_decay=WEIGHT_DECAY, max_buffer_bytes=512 * 2**20 if spec.fixed_pairing else None)
+    objective = (spec.name if spec.fixed_pairing
+                 else ("fm_only" if args.arm == "augfm" else "sd"))
+    sd_schedule = (None if not spec.needs_sd else {
+        "start_update": args.sd_start + 1, "ramp_updates": args.sd_ramp, "lambda": args.sd_lambda})
     meta = {
-        "objective": "fm_only" if args.arm == "augfm" else "sd",
+        "objective": objective,
         "arm": args.arm,
+        "views": list(spec.views),
+        "paired_loss": spec.paired_loss,
+        "reference_teacher": spec.teacher,
+        "wrist_mask": spec.wrist_mask,
+        "fixed_pairing": spec.fixed_pairing,
         "sd_view": SD_VIEW[args.arm],
-        "sd_schedule": None if args.arm == "augfm" else {
-            "start_update": args.sd_start + 1, "ramp_updates": args.sd_ramp, "lambda": args.sd_lambda},
+        "sd_schedule": sd_schedule,
         "camera_slots_replaced": list(AEFD_CAMERAS) if args.arm == MAIN_ARM else [],
         "init": init_identity,
         "norm_stats": str(Path(args.norm_stats).resolve()),
         "data": str(Path(args.data).resolve()),
         "paraphrase_file": str(Path(args.paraphrase_file).resolve()),
         "seed": args.seed,
+        "world_size": world,
         "train_max_token_len": args.train_max_token_len,
         "ema_decay": EMA_DECAY,
+        "ema_shards": ema.world,
         "ema_dtype": "fp32",
         "ema_cadence": "every_optimizer_update",
-        "fused_reference_enabled": fused_ema,
+        "fused_ema_enabled": fused_ema,
+        "fused_reference_enabled": fused_ema and spec.uses_teacher,
         "freeze_expert": False,
         "frozen_unused_parameters": frozen_unused,
         "trainable_parameters": parameter_report,
+        "training_embedding_rows": len(vocabulary.rows) if vocabulary is not None else None,
+        "paired_sync": sync,
+        "packed_attention": packed,
+        "training_text_width": inputs.packed_token_len or inputs.max_token_len,
         "online_aug_prob": args.online_aug_prob,
         "paraphrase_prob": args.paraphrase_prob,
-        "clean_fm_prob": 0.0,
+        "clean_fm_prob": float("clean" in spec.views),
+        "clean_fm_weight": float("clean" in spec.views) / len(spec.views),
+        "paired_distance_mask": "recorded_steps_first_7" if spec.fixed_pairing else None,
         "optimizer_precision": "fp32_master",
         "input_contract": {
             "discrete_state": False,
@@ -455,22 +571,40 @@ def main(argv: Sequence[str] | None = None) -> int:
             "action_dim": config.action_dim,
             "real_action_dim": ACTION_DIM_REAL,
             "max_token_len": config.max_token_len,
+            "wrist_mask": spec.wrist_mask,
         },
         "args": vars(args),
     }
+    if spec.fixed_pairing:
+        meta.update(dataset.manifest_identity,
+                    paraphrase_file_sha256=hashlib.sha256(args.paraphrase_file.read_bytes()).hexdigest())
 
     metrics_file = (out / "metrics.jsonl").open("a", buffering=1) if is_main else None
-    started = time.time()
+    started = run_started = time.perf_counter()
+    diagnostic_forwards = 0
     window_steps = 0
     window_fm = torch.zeros((), device=device)
     window_sd = torch.zeros((), device=device)
     window_rows = torch.zeros((), device=device)
+    window_views = torch.zeros((), device=device)
     window_ref = torch.zeros((), device=device)
+    pair_names = ("fm_clean", "fm_perturbed", "gap", "w_sum", "w_sq", "w_zero", "w_one",
+                  "w_interior", "w_active", "gap_active", "gap_interior")
+    window_pair = {name: torch.zeros((), device=device) for name in pair_names}
     window_clip = 0.0
     reference_forwards_total = 0
     reference_synced = reference_model is None
     was_active = False
-    timing = device.type == "cuda" and os.environ.get("AEFD_TIMING") == "1"
+    timing = device.type == "cuda" and (args.benchmark or os.environ.get("AEFD_TIMING") == "1")
+
+    def save(update: int, name: str) -> None:
+        info = meta | {"step": update}
+        if is_main:
+            save_student(student, out, name, norm_stats, info | {"weights": "student"})
+        if is_main or ema.world > 1:
+            save_ema(ema, student, out, f"{name}_ema", norm_stats, info)
+        if is_main:
+            LOG.info("saved %s and %s", out / name, out / f"{name}_ema")
 
     try:
         for step in range(args.steps):
@@ -500,34 +634,93 @@ def main(argv: Sequence[str] | None = None) -> int:
                     mark.next_host_ms += 1000 * (time.perf_counter() - before_next)
                     mark("next_gap")
                 with no_sync(None if micro == args.accum - 1 else ddp_net):
-                    terms = direct_step(
-                        net, reference_net, student, inputs, batch, device, arm=args.arm,
-                        weight=weight if active else 0.0, online_aug_prob=args.online_aug_prob, mark=mark)
-                    micro_loss = terms.demo_row.mean() / args.accum
-                    if terms.reference_forward:
-                        micro_loss = micro_loss + weight * terms.sd_row.mean() / args.accum
-                        step_ref += 1
+                    if spec.fixed_pairing:
+                        terms = paired_step(
+                            net, student, inputs, batch, device, views=spec.views,
+                            paired_loss=spec.paired_loss, weight=weight if active else 0.0, mark=mark)
+                        micro_loss = terms.fm_row.mean() / args.accum
+                        if spec.paired_loss is not None and active:
+                            micro_loss = micro_loss + weight * terms.sd_row.mean() / args.accum
+                    else:
+                        terms = direct_step(
+                            net, reference_net, student, inputs, batch, device, arm=args.arm,
+                            weight=weight if active else 0.0, online_aug_prob=args.online_aug_prob,
+                            mark=mark)
+                        micro_loss = terms.demo_row.mean() / args.accum
+                        if terms.reference_forward:
+                            micro_loss = micro_loss + weight * terms.sd_row.mean() / args.accum
                     micro_loss.backward()
                 if mark is not None:
                     mark("loss_backward_sync" if micro == args.accum - 1 else "loss_backward_local")
-                fm_sum += terms.demo_row.detach().float().sum()
-                sd_sum += terms.sd_row.detach().float().sum()
-                rows += terms.demo_row.numel()
+                if spec.fixed_pairing:
+                    count = terms.fm_row.numel()
+                    fm_sum += terms.fm_row.detach().float().sum()
+                    sd_sum += terms.sd_row.detach().float().sum()
+                    window_pair["fm_clean"].add_(terms.clean_row.detach().float().sum())
+                    window_pair["fm_perturbed"].add_(terms.perturbed_row.detach().float().sum())
+                    window_pair["gap"].add_(terms.gap_row.detach().float().sum())
+                    rows += count
+                    window_views += count * terms.views
+                    if spec.paired_loss == "msd" and active:
+                        w = terms.weight_row.detach()
+                        on = terms.active_row
+                        on_float = on.float()
+                        interior = on & (w > 0) & (w < 1)
+                        gap = terms.gap_row.detach()
+                        window_pair["w_active"].add_(on_float.sum())
+                        window_pair["w_sum"].add_((w * on_float).sum())
+                        window_pair["w_sq"].add_((w * w * on_float).sum())
+                        window_pair["w_zero"].add_(((w == 0) & on).float().sum())
+                        window_pair["w_one"].add_(((w == 1) & on).float().sum())
+                        window_pair["w_interior"].add_(interior.float().sum())
+                        window_pair["gap_active"].add_((gap * on_float).sum())
+                        window_pair["gap_interior"].add_((gap * interior.float()).sum())
+                else:
+                    fm_sum += terms.demo_row.detach().float().sum()
+                    sd_sum += terms.sd_row.detach().float().sum()
+                    rows += terms.demo_row.numel()
+                    window_views += terms.demo_row.numel()
+                    if terms.reference_forward:
+                        step_ref += 1
 
             if mark is not None:
                 mark("bookkeeping")
-            clip_norm = clip_grad_norm_fp32(student.parameters(), max_norm=args.clip)
+            if step == 0 and paired_ddp and args.accum > 1:
+                _prepare_accumulation_buckets(ddp_net)
+            if reduce_scatter:
+                flat.average_gradients()
+                if mark is not None:
+                    mark("reduce_scatter")
+                clip_norm = flat.clip_grad_norm(args.clip)
+            else:
+                clip_norm = clip_grad_norm_fp32(student.parameters(), max_norm=args.clip)
             if mark is not None:
                 mark("clip")
+            diagnostic_due = step + 1 in diagnostic_steps
+            keep_grads = ((paired_ddp and (args.accum > 1 or diagnostic_due))
+                          or (reduce_scatter and args.accum > 1))
             optimizer_ema_step(optim, ema, EMA_DECAY, reference_model, reference_synced,
-                               fused_ema=fused_ema, mark=mark)
+                               fused_ema=fused_ema and reference_synced, mark=mark,
+                               keep_grad_buffers=keep_grads)
             diagnostic = None
-            if (step + 1) in diagnostic_steps:
-                diagnostic = run_diagnostics(
-                    student=student, student_net=student_net, reference_net=reference_net,
-                    model=student, inputs=inputs, batches=diagnostic_batches, device=device,
-                    world=world, accum=args.accum, arm=args.arm, weight=weight,
-                    online_aug_prob=args.online_aug_prob)
+            if diagnostic_due:
+                if spec.fixed_pairing:
+                    diagnostic = run_paired_diagnostics(
+                        student=student, student_net=student_net, model=student, inputs=inputs,
+                        batches=diagnostic_batches, device=device, world=world, accum=args.accum,
+                        views=spec.views, paired_loss=spec.paired_loss, weight=weight,
+                        gradient_net=net if ddp_net is None else None)
+                    # Per microbatch: velocity, Euler samples, FM gradient, optional SD gradient.
+                    passes = 2 + diagnostic["sampled"]["num_steps"] + int(spec.needs_sd and active)
+                    diagnostic_forwards += passes * args.accum * world
+                    if reduce_scatter:
+                        flat.reset_gradients()
+                else:
+                    diagnostic = run_diagnostics(
+                        student=student, student_net=student_net, reference_net=reference_net,
+                        model=student, inputs=inputs, batches=diagnostic_batches, device=device,
+                        world=world, accum=args.accum, arm=args.arm, weight=weight,
+                        online_aug_prob=args.online_aug_prob)
                 if mark is not None:
                     mark("diagnostic")
             window_fm += fm_sum
@@ -539,20 +732,21 @@ def main(argv: Sequence[str] | None = None) -> int:
             reference_forwards_total += step_ref * world
 
             was_active = active
+            should_save = args.save_every and (step + 1) % args.save_every == 0 and step + 1 < args.steps
             if not should_log:
-                if args.save_every and is_main and (step + 1) % args.save_every == 0 and step + 1 < args.steps:
-                    save_student(student, out, f"step_{step + 1}", norm_stats,
-                                 meta | {"step": step + 1, "weights": "student"})
-                    save_ema(ema, student, out, f"step_{step + 1}_ema", norm_stats,
-                             meta | {"step": step + 1})
+                if should_save:
+                    save(step + 1, f"step_{step + 1}")
                 continue
 
-            stats = torch.stack([window_fm, window_sd, window_rows, window_ref])
+            stats = torch.stack([window_fm, window_sd, window_rows, window_views, window_ref,
+                                 *(window_pair[name] for name in pair_names)])
             if dist.is_initialized():
                 dist.all_reduce(stats)
+            stats = stats.cpu()
             fm_value = float(stats[0] / stats[2]) if float(stats[2]) else 0.0
             sd_value = float(stats[1] / stats[2]) if float(stats[2]) else 0.0
-            global_ref = int(float(stats[3]))
+            global_ref = int(float(stats[4]))
+            now = time.perf_counter()
             record = {
                 "step": step + 1,
                 "lr": lr_at(step, args),
@@ -566,8 +760,44 @@ def main(argv: Sequence[str] | None = None) -> int:
                 "ema_updates": ema.updates,
                 "ema_decay": EMA_DECAY,
                 "grad_norm": window_clip / max(1, window_steps),
-                "step_s": (time.time() - started) / max(1, window_steps),
+                "step_s": (now - started) / max(1, window_steps),
             }
+            if spec.fixed_pairing:
+                values = dict(zip(pair_names, stats[5:].tolist(), strict=True))
+                total_rows = float(stats[2])
+                microbatches = (step + 1) * args.accum
+                record |= {
+                    "objective": objective,
+                    "pairs": int(total_rows),
+                    "supervised_views": int(float(stats[3])),
+                    "pairs_per_second": args.batch * args.accum / record["step_s"],
+                    "views_per_second": args.batch * args.accum * len(spec.views) / record["step_s"],
+                    "pairs_total": microbatches * args.batch,
+                    "supervised_views_total": microbatches * args.batch * len(spec.views),
+                    "training_forwards_total": microbatches * world,
+                    "diagnostic_forwards_total": diagnostic_forwards,
+                    "elapsed_wall_s": now - run_started,
+                    "rank_seconds": (now - run_started) * world,
+                    "fm_clean": values["fm_clean"] / total_rows if total_rows else 0.0,
+                    "fm_perturbed": values["fm_perturbed"] / total_rows if total_rows else 0.0,
+                    "sd_gap": values["gap"] / total_rows if total_rows else 0.0,
+                }
+                if spec.paired_loss == "msd":
+                    on = values["w_active"]
+                    record["sd_active_rows"] = int(on)
+                    if on > 0:
+                        mean = values["w_sum"] / on
+                        variance = max(values["w_sq"] / on - mean * mean, 0.0)
+                        record |= {
+                            "sd_weight_mean": mean,
+                            "sd_weight_std": variance ** 0.5,
+                            "sd_weight_zero_share": values["w_zero"] / on,
+                            "sd_weight_one_share": values["w_one"] / on,
+                            "sd_weight_interior_share": values["w_interior"] / on,
+                            "sd_gap_interior_share": (
+                                values["gap_interior"] / values["gap_active"]
+                                if values["gap_active"] > 0 else 0.0),
+                        }
             if mark is None:
                 record["rng_fingerprints"] = rank_fingerprints()
             else:
@@ -587,22 +817,19 @@ def main(argv: Sequence[str] | None = None) -> int:
             window_fm.zero_()
             window_sd.zero_()
             window_rows.zero_()
+            window_views.zero_()
             window_ref.zero_()
+            for value in window_pair.values():
+                value.zero_()
             window_clip = 0.0
             window_steps = 0
-            started = time.time()
+            started = time.perf_counter()
 
-            if args.save_every and is_main and (step + 1) % args.save_every == 0 and step + 1 < args.steps:
-                save_student(student, out, f"step_{step + 1}", norm_stats,
-                             meta | {"step": step + 1, "weights": "student"})
-                save_ema(ema, student, out, f"step_{step + 1}_ema", norm_stats,
-                         meta | {"step": step + 1})
+            if should_save:
+                save(step + 1, f"step_{step + 1}")
 
-        if is_main:
-            student_path = save_student(student, out, "final", norm_stats,
-                                        meta | {"step": args.steps, "weights": "student"})
-            ema_path = save_ema(ema, student, out, "final_ema", norm_stats, meta | {"step": args.steps})
-            LOG.info("saved %s and %s", student_path, ema_path)
+        if not args.benchmark:
+            save(args.steps, "final")
         if dist.is_initialized():
             dist.barrier()
     finally:

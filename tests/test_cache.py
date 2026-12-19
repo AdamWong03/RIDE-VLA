@@ -6,6 +6,7 @@ is validated here by a round trip through `write_episode`/`read_episode`.
 """
 from __future__ import annotations
 
+import weakref
 from dataclasses import dataclass
 
 import numpy as np
@@ -142,6 +143,74 @@ def test_cached_jpeg_rejects_truncated_offsets(tmp_path):
     np.savez(path, **payload)
     with pytest.raises(ValueError, match="invalid JPEG stream"):
         EpisodeCache(tmp_path).get(path)
+
+
+@pytest.mark.parametrize(("clean", "perturbed"), [(True, False), (False, True), (True, True)])
+def test_fixed_cache_reopens_only_selected_jpegs_without_an_open_mapping(
+        tmp_path, monkeypatch, clean, perturbed):
+    demo = make_demo(size=24)
+    demo.states = np.arange(24, dtype=np.float64).reshape(12, 2)
+    path = write_episode(tmp_path, demo, 0)
+    other = write_episode(tmp_path, make_demo(seed=2), 1)
+    cache = EpisodeCache(tmp_path, max_resident=1, include_clean=clean,
+                         include_perturbed=perturbed, camera_names=CAMS[:1], retain_index=True)
+    expected = read_episode(path)
+    episode = cache.get(path)
+    assert set(episode.images) == ({CAMS[0]} if clean else set())
+    assert all(set(v["images"]) == ({CAMS[0]} if perturbed else set()) for v in episode.variants)
+    mapping = weakref.ref((episode.images if clean else episode.variants[0]["images"])[CAMS[0]].blob.base.obj)
+    del episode
+    cache.get(other)
+    assert mapping() is None
+
+    def unexpected_read(*args, **kwargs):
+        pytest.fail("reopening an indexed episode should not parse the NPZ again")
+
+    monkeypatch.setattr(np, "load", unexpected_read)
+    reopened = cache.get(path)
+    assert cache.get(path) is reopened
+    assert reopened.seed == expected.seed
+    np.testing.assert_array_equal(reopened.proprio, expected.proprio)
+    np.testing.assert_array_equal(reopened.actions, expected.actions)
+    np.testing.assert_array_equal(reopened.states, expected.states)
+    assert [v["perturbation"] for v in reopened.variants] == [v["perturbation"] for v in expected.variants]
+    for views, full, enabled in [(reopened.images, expected.images, clean), *[
+        (v["images"], ref["images"], perturbed)
+        for v, ref in zip(reopened.variants, expected.variants, strict=True)
+    ]]:
+        assert set(views) == ({CAMS[0]} if enabled else set())
+        if enabled:
+            assert not views[CAMS[0]].blob.flags.writeable
+            np.testing.assert_array_equal(views[CAMS[0]].blob, full[CAMS[0]].blob)
+            np.testing.assert_array_equal(views[CAMS[0]].frame(3), full[CAMS[0]].frame(3))
+
+
+@pytest.mark.parametrize("compressed", [True, False])
+def test_retained_index_falls_back_to_reader_for_raw_or_deflated_members(tmp_path, compressed):
+    path = write_episode(tmp_path, make_demo(), 0, quality=95 if compressed else 0)
+    if compressed:
+        with np.load(path, allow_pickle=False) as archive:
+            payload = dict(archive)
+        np.savez_compressed(path, **payload)
+    other = write_episode(tmp_path, make_demo(seed=2), 1)
+    cache = EpisodeCache(tmp_path, max_resident=1, retain_index=True)
+    expected = cache.get(path).images[CAMS[0]].frame(0)
+    cache.get(other)
+    assert not cache._indices
+    np.testing.assert_array_equal(cache.get(path).images[CAMS[0]].frame(0), expected)
+
+
+def test_retained_index_is_bounded_and_charged_to_worker_budget(tmp_path):
+    paths = [write_episode(tmp_path, make_demo(seed=i), i) for i in range(6)]
+    cache = EpisodeCache(tmp_path, max_resident=1, max_bytes=80_000, retain_index=True)
+    for path in paths * 2:
+        cache.get(path)
+        assert cache._index_bytes == sum(index.nbytes for index in cache._indices.values())
+        assert cache._index_bytes <= cache._index_budget
+        assert cache._index_bytes + cache.resident_bytes <= cache.max_bytes
+    assert 0 < len(cache._indices) < len(paths) - 1
+    assert paths[-2] in cache._indices
+    assert paths[-1] not in cache._indices
 
 
 def test_only_accepted_episodes_are_in_the_cache(tmp_path):

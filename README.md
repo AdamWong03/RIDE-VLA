@@ -30,6 +30,40 @@ The default schedule uses 30k updates, global microbatch 64 × accumulation 4 at
 (effective batch 256, 7.68M rows), LR 5e-5 → 3e-5 with 1k warmup, online augmentation
 probability 0.6 and paraphrase probability 0.5.
 
+### Paired-protocol arms
+
+Five arms of the [December 18 design](docs/experiments/2026-12-18-demonstration-guided-mutual-self-distillation.md)
+use the online model without an EMA teacher. They are `clean_fm` (A), `pert_fm` (B),
+`paired_fm` (C), `paired_mse` (D) and `paired_msd` (E). Each keeps the wrist masked and
+uses a fixed instruction per demonstration and view.
+
+Paired training uses a compact set of embedding rows, variable-length FlashAttention
+on supported GPUs and sharded gradient reduction across ranks. Both student and EMA
+exports retain the full vocabulary. For a short speed test with no checkpoint writes,
+see the [training benchmark](docs/AEFD.md#paired-training-performance).
+
+On 8 × A100 80 GB, use `--gpus 8 --batch 128 --accum 2` for 16 pairs per GPU and
+256 pairs per update. A [42-update comparison](docs/experiments/2026-12-18-paired-performance.md)
+with the original paired trainer measured 148.3 to 183.7 pairs/s after warmup.
+Keep the microbatch the same across the arms you compare. The default remains
+`--batch 64 --accum 4`.
+
+With `DATA_ROOT` and `LIBERO_HOME` configured, `GPUS=1 bash scripts/build_paired.sh` builds
+`$DATA_ROOT/pairs_fixed_v2`. Set `paired_data` in the machine profile to its `train/` directory
+or pass `--data` explicitly. Use matching `final_ema` checkpoints and a fresh output directory
+per arm and policy noise seed.
+
+```bash
+PAIRS_FIXED="$DATA_ROOT/pairs_fixed_v2"
+python -m aefd.launch paired_msd --data "$PAIRS_FIXED/train" --dry-run
+python -m aefd.eval.paired_libero --ckpt "$CHECKPOINT" --dev-manifest "$PAIRS_FIXED/dev.json" --out "$RESULTS"
+python -m aefd.eval.compare_paired "$RESULTS_C" "$RESULTS_D" "$RESULTS_E" --out contrast.json
+```
+
+For cache compatibility, repeated noise seeds and the common valid evaluation set, see the
+[paired protocol](docs/AEFD.md#paired-protocol-arms-december-18-design) and
+[performance measurements](docs/experiments/2026-12-18-paired-performance.md).
+
 ## Quick start
 
 Configure the machine paths and child environment once in a local YAML profile.
@@ -45,7 +79,7 @@ Select an ablation explicitly with `python -m aefd.launch augfm` or
 `python -m aefd.launch same_view`. Each writes to a separate output directory.
 
 Experiment defaults are in `configs/train.yaml`. CLI overrides include `--steps`, `--batch`,
-`--gpus`, `--out` and `--no-compile`. Outputs go to `runs/direct_base_<arm><tag>` with
+`--accum`, `--workers` per rank, `--gpus`, `--out` and `--no-compile`. Outputs go to `runs/direct_base_<arm><tag>` with
 `args.json`, `metrics.jsonl`, student and EMA checkpoints and `aefd.json` metadata.
 The loader transfers uint8 pixels in pinned batches. On supported CUDA devices the
 active EMA teacher updates in one pass. Use `--no-fused-ema` for separate updates.
@@ -102,7 +136,7 @@ See [performance options](docs/AEFD.md#performance-options) and the
 | `aefd/optim.py` | FP32 master-weight AdamW with rank sharding, gradient clipping |
 | `aefd/checkpoint.py` | OpenPI-compatible student/EMA checkpoint export |
 | `aefd/model.py`, `aefd/flow.py` | shared model, input normalisation, augmentation and flow pass |
-| `aefd/data/` | matched-view pair cache, verification and loaders |
-| `aefd/eval/` | EGL-guarded evaluation client and resumable work queue |
+| `aefd/data/` | matched-view pair cache, verification and loaders; `paired_cache.py` builds the strict paired cache |
+| `aefd/eval/` | EGL-guarded evaluation client and resumable work queue; `paired_libero.py` runs the paired PSR evaluation |
 | `tools/` | alignment, stream and numerical checks; checkpoint conversion |
 | `tests/` | unit, launcher, device and regression tests |

@@ -34,8 +34,17 @@ from aefd.flow import (  # noqa: F401  (re-exported)
 
 #: the two cameras of a §6 batch, in the slots openpi's pi05_libero fills (`agentview`, then wrist)
 CAMERA_SLOTS = ("base_0_rgb", "left_wrist_0_rgb")
+#: the wrist slot the paired protocol arms clear and mask (docs/experiments/2026-12-18-...)
+WRIST_SLOT = CAMERA_SLOTS[1]
+#: the slot set a wrist-masked arm keeps; equivalent to a zero wrist image with mask False
+WRIST_MASKED_SLOTS = (CAMERA_SLOTS[0],)
 #: LIBERO's unused third camera slot: openpi feeds it a zero image with mask False, AEFD never fills it
 PAD_SLOT = "right_wrist_0_rgb"
+
+
+def camera_keys(wrist_mask: bool) -> tuple[str, ...]:
+    """The image keys ``preprocess`` should read for this wrist setting."""
+    return WRIST_MASKED_SLOTS if wrist_mask else CAMERA_SLOTS
 #: real action width: a §6 chunk is (H, 7), the model's action width is 32 (openpi pads with zeros)
 ACTION_DIM_REAL = 7
 #: the two views of a §6 batch
@@ -294,6 +303,28 @@ def online_augmentation(clean: torch.Tensor, prompts: Sequence[str], prob: float
                         replay_seed=int(torch.randint(2**63 - 1, (), device="cpu")) if replay else None)
 
 
+@jax.tree_util.register_dataclass
+@dataclasses.dataclass(frozen=True)
+class _TorchObservation(_model.Observation[torch.Tensor]):
+    """OpenPI observation with fixed PyTorch field checks for the LIBERO batch.
+
+    OpenPI's generic jaxtyping constructor inspects the Python stack and compiles
+    a type checker on every call. These tensors already have known dtypes and
+    layouts. Validate the batch dimensions locally, without changing OpenPI's
+    global type checking or its pytree interface.
+    """
+
+    def __post_init__(self):
+        rows = self.state.shape[0]
+        if self.state.ndim != 2 or self.tokenized_prompt.ndim != 2 or self.tokenized_prompt.shape[0] != rows:
+            raise ValueError("state and prompt must be matrices with the same batch size")
+        if self.tokenized_prompt_mask.shape != self.tokenized_prompt.shape:
+            raise ValueError("prompt and token mask shapes differ")
+        for key, pixels in self.images.items():
+            if pixels.ndim != 4 or pixels.shape[:2] != (rows, 3) or self.image_masks[key].shape != (rows,):
+                raise ValueError(f"expected [B, 3, H, W] pixels and [B] mask for {key}")
+
+
 @dataclasses.dataclass(frozen=True)
 class Inputs:
     """A §6 batch dict as openpi model inputs.
@@ -310,8 +341,46 @@ class Inputs:
     #: pi0.5 carries proprioception as discrete tokens inside the prompt ("Task: ..., State: ...").
     #: Must match the checkpoint's input contract; pi0.5 has no other state input path.
     discrete_state: bool = True
+    #: wrist-masked protocol: the wrist slot is zeroed and marked invalid (training and eval)
+    wrist_mask: bool = False
     #: training-only guard: raise rather than silently truncate a prompt at a short token limit
     reject_truncation: bool = False
+    #: Closed prompt bank only. Remap before H2D, including padded positions.
+    token_lookup: np.ndarray | None = dataclasses.field(default=None, repr=False, compare=False)
+    packed_token_len: int | None = None
+
+    def _raw_pixels(self, value) -> torch.Tensor:
+        if not isinstance(value, torch.Tensor):
+            value = torch.as_tensor(np.asarray(value))
+        # A wrist-masked input never carries the wrist plane past the host; a two-camera batch
+        # still works, the second plane is simply never copied to the device.
+        if self.wrist_mask and value.ndim == 5 and value.shape[1] > 1:
+            value = value[:, :1]
+        return value
+
+    def _view_pixels(self, value, device) -> torch.Tensor:
+        return device_tensor(self._raw_pixels(value), device, torch.float32).div_(127.5).sub_(1.0)
+
+    def _images(self, pixels: torch.Tensor):
+        """Per-slot images and masks from ``(rows, cameras, 3, H, W)`` pixels in ``[-1, 1]``."""
+        rows = pixels.shape[0]
+        base = pixels[:, 0]
+        images = {CAMERA_SLOTS[0]: base}
+        masks = {CAMERA_SLOTS[0]: torch.ones(rows, dtype=torch.bool, device=pixels.device)}
+        if self.wrist_mask:
+            # A zero wrist image with mask False is the paired protocol's cleared input; the
+            # wrist-masked VelocityNet also drops the slot from preprocessing entirely.
+            images[WRIST_SLOT] = torch.zeros_like(base)
+            masks[WRIST_SLOT] = torch.zeros(rows, dtype=torch.bool, device=pixels.device)
+        else:
+            if pixels.shape[1] < len(CAMERA_SLOTS):
+                raise ValueError(
+                    f"wrist inputs are enabled but the batch carries {pixels.shape[1]} camera(s)")
+            images[WRIST_SLOT] = pixels[:, 1]
+            masks[WRIST_SLOT] = torch.ones(rows, dtype=torch.bool, device=pixels.device)
+        images[PAD_SLOT] = torch.zeros_like(base)
+        masks[PAD_SLOT] = torch.zeros(rows, dtype=torch.bool, device=pixels.device)
+        return images, masks
 
     def observation(self, batch: dict, *, image_key: str, device,
                     augment: Augmentation | None = None) -> _model.Observation:
@@ -320,24 +389,39 @@ class Inputs:
         ``augment`` is ``None`` for every evaluation and clean-reference call, which leaves those
         inputs bit-for-bit what they were before online augmentation existed.
         """
-        pixels = device_tensor(batch[image_key], device, torch.float32).div_(127.5).sub_(1.0)
+        pixels = self._view_pixels(batch[image_key], device)
         if augment is not None:
             pixels = augment(pixels)
-        rows = pixels.shape[0]
-        images = {slot: pixels[:, index] for index, slot in enumerate(CAMERA_SLOTS)}
-        images[PAD_SLOT] = torch.zeros_like(images[CAMERA_SLOTS[0]])
-        masks = {slot: torch.ones(rows, dtype=torch.bool, device=device) for slot in CAMERA_SLOTS}
-        masks[PAD_SLOT] = torch.zeros(rows, dtype=torch.bool, device=device)
+        images, masks = self._images(pixels)
         normalised = self.normalised_state(batch["state"], device)
         tokens, token_mask = self.prompt(batch["prompt"], device,
                                          normalised.cpu().numpy() if self.discrete_state else None)
-        return _model.Observation.from_dict({
-            "image": images,
-            "image_mask": masks,
-            "state": pad_to_action_width(normalised, self.action_dim),
-            "tokenized_prompt": tokens,
-            "tokenized_prompt_mask": token_mask,
-        })
+        return _TorchObservation(images=images, image_masks=masks,
+                                 state=pad_to_action_width(normalised, self.action_dim),
+                                 tokenized_prompt=tokens, tokenized_prompt_mask=token_mask)
+
+    def paired_observation(self, batch: dict, *, device) -> _model.Observation:
+        """Both branches as one ``(2 * B,)`` observation: clean rows first, perturbed rows second.
+
+        The two rows of a pair share the normalised state tensor and padded action-width layout,
+        each encodes its own instruction (canonical for clean, the fixed paraphrase for
+        perturbed) and each carries its own images.  One host-to-device copy and one
+        normalisation kernel cover both branches, which is what lets the whole pair run as one
+        batched model forward.
+        """
+        if "images_paired" in batch:
+            pixels = self._view_pixels(batch["images_paired"], device)
+        else:
+            raw = torch.cat((self._raw_pixels(batch[CLEAN]), self._raw_pixels(batch[PERTURBED])), dim=0)
+            pixels = self._view_pixels(raw, device)
+        images, masks = self._images(pixels)
+        normalised = self.normalised_state(batch["state"], device)
+        states = pad_to_action_width(normalised, self.action_dim).repeat(2, 1)
+        tokens, token_mask = self._paired_prompt(
+            batch["prompt"], batch["prompt_perturbed"], device,
+            normalised.cpu().numpy() if self.discrete_state else None)
+        return _TorchObservation(images=images, image_masks=masks, state=states,
+                                 tokenized_prompt=tokens, tokenized_prompt_mask=token_mask)
 
     def actions(self, batch: dict, device) -> torch.Tensor:
         """``(B, H, 7)`` q99-normalised §6 actions as ``(B, H, action_dim)`` float32."""
@@ -355,6 +439,34 @@ class Inputs:
         """The normalised state, padded to the model's action width."""
         return pad_to_action_width(self.normalised_state(state, device), self.action_dim)
 
+    def _prompt_arrays(self, prompts, states=None, *, check_limit=True) -> tuple[np.ndarray, np.ndarray]:
+        # A completely full mask can be an exact fit. Ask for one extra
+        # position so truncation is distinguishable without a second encode.
+        tokenizer = make_tokenizer(self.max_token_len + int(self.reject_truncation))
+        if states is None:
+            tokens, masks = zip(*[_tokenize_cached(tokenizer, prompt) for prompt in prompts], strict=True)
+        else:
+            pairs = [tokenizer.tokenize(prompt, state)
+                     for prompt, state in zip(prompts, states, strict=True)]
+            tokens, masks = zip(*pairs, strict=True)
+        ids, valid = np.stack(tokens), np.stack(masks)
+        if self.reject_truncation:
+            if check_limit and valid[:, self.max_token_len:].any():
+                raise ValueError(f"prompt exceeds the {self.max_token_len}-token training limit")
+            ids, valid = ids[:, :self.max_token_len], valid[:, :self.max_token_len]
+        if self.packed_token_len is not None:
+            width = self.packed_token_len
+            if valid[:, width:].any() or (valid[:, 1:] & ~valid[:, :-1]).any():
+                raise ValueError("packed attention requires right-padded prompts within the fixed bank width")
+            ids, valid = ids[:, :width], valid[:, :width]
+        if self.token_lookup is not None:
+            if ids.min() < 0 or ids.max() >= len(self.token_lookup):
+                raise ValueError("token outside the pretrained vocabulary")
+            ids = self.token_lookup[ids]
+            if ids.min() < 0:
+                raise ValueError("token outside the fixed training prompt bank")
+        return np.ascontiguousarray(ids), np.ascontiguousarray(valid)
+
     def prompt(self, prompts, device, states=None) -> tuple[torch.Tensor, torch.Tensor]:
         """openpi's ``TokenizePrompt``.
 
@@ -362,17 +474,82 @@ class Inputs:
         ``discrete_state`` is set: the tokenizer then writes ``Task: ..., State: <8 numbers>;`` into
         the prompt, which is what pi0.5's discrete-state format is.
         """
-        tokenizer = make_tokenizer(self.max_token_len)
-        if states is None:
-            tokens, masks = zip(*[_tokenize_cached(tokenizer, prompt) for prompt in prompts], strict=True)
-        else:
-            pairs = [tokenizer.tokenize(prompt, state)
-                     for prompt, state in zip(prompts, states, strict=True)]
-            tokens, masks = zip(*pairs, strict=True)
-        if self.reject_truncation and any(bool(np.asarray(mask).all()) for mask in masks):
-            raise ValueError(f"prompt exceeds the {self.max_token_len}-token training limit")
-        return (device_tensor(np.stack(tokens), device, torch.int64),
-                device_tensor(np.stack(masks), device, torch.bool))
+        tokens, masks = self._prompt_arrays(prompts, states)
+        return (device_tensor(tokens, device, torch.int64),
+                device_tensor(masks, device, torch.bool))
+
+    def _paired_prompt(self, canonical, paraphrased, device, states=None):
+        """Canonical prompt rows followed by paraphrased rows, in one host-to-device copy."""
+        if len(canonical) != len(paraphrased):
+            raise ValueError("each clean prompt requires a perturbed prompt")
+        paired_states = None if states is None else [*states, *states]
+        return self.prompt([*canonical, *paraphrased], device, paired_states)
+
+    def bank_arrays(self, bank: dict[str, list[str]]) -> tuple[np.ndarray, np.ndarray]:
+        # Unused rewrites are allowed. Enforce the truncation guard on actual
+        # sampled training and diagnostic prompts, just as in dense training.
+        prompts = [*bank, *(text for rewrites in bank.values() for text in rewrites)]
+        return self._prompt_arrays(prompts, check_limit=False)
+
+    def with_packed_prompts(self, bank: dict[str, list[str]]) -> Inputs:
+        """Trim only all-padding columns, keeping one static width for every rank."""
+        _, mask = self.bank_arrays(bank)
+        width = (int(mask.sum(axis=1).max()) + 15) // 16 * 16
+        return dataclasses.replace(self, packed_token_len=min(width, self.max_token_len))
+
+
+@dataclasses.dataclass(eq=False)
+class TrainingVocabulary:
+    """The action loss only uses the tied embedding as a lookup, never for logits.
+
+    Keep the full pretrained table outside parameters and buffers so DDP doesn't
+    reduce or broadcast it. The exporter replaces the active rows on each save.
+    """
+
+    full: torch.Tensor
+    rows: torch.Tensor
+    weight: torch.nn.Parameter
+
+    @torch.no_grad()
+    def expand(self, values: torch.Tensor) -> torch.Tensor:
+        return self.full.index_copy_(0, self.rows, values.to(self.full))
+
+
+def compact_prompt_embeddings(model, inputs: Inputs, bank: dict[str, list[str]], *,
+                              max_lr: float, weight_decay: float) -> Inputs:
+    """Use all reachable rows, preserving their order, gradients and Adam history.
+
+    Only valid from Base with a fixed bank and no discrete state. Unused rows
+    have zero moments and the AdamW decay multiplier must round to one in FP32.
+    """
+    if inputs.discrete_state or not bank or np.float32(1 - max_lr * weight_decay) != 1:
+        return inputs
+    if inputs.token_lookup is not None or hasattr(model, "_training_vocabulary"):
+        raise ValueError("prompt vocabulary already compacted")
+    pali = model.paligemma_with_expert.paligemma
+    embedding = pali.language_model.embed_tokens
+    head = pali.lm_head
+    if head.weight is not embedding.weight or head.bias is not None or not embedding.weight.requires_grad:
+        return inputs
+    ids, _ = inputs.bank_arrays(bank)
+    if embedding.padding_idx is not None:
+        ids = np.append(ids, embedding.padding_idx)
+    active = np.unique(ids)
+    full = embedding.weight.detach()
+    if active[0] < 0 or active[-1] >= len(full):
+        raise ValueError("prompt bank exceeds pretrained vocabulary")
+    if len(active) == len(full):
+        return inputs
+    lookup = np.full(len(full), -1, dtype=np.int64)
+    lookup[active] = np.arange(len(active))
+    rows = torch.as_tensor(active, dtype=torch.long, device=full.device)
+    weight = torch.nn.Parameter(full.index_select(0, rows))
+    embedding.weight = head.weight = weight
+    embedding.num_embeddings = head.out_features = len(active)
+    if embedding.padding_idx is not None:
+        embedding.padding_idx = int(lookup[embedding.padding_idx])
+    model._training_vocabulary = TrainingVocabulary(full, rows, weight)
+    return dataclasses.replace(inputs, token_lookup=lookup)
 
 
 def repeat_observation(observation: _model.Observation, count: int) -> _model.Observation:

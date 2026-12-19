@@ -10,11 +10,12 @@ from __future__ import annotations
 import contextlib
 import copy
 import functools
-import math
 import pathlib
 
 import numpy as np
 
+from aefd.data.space import quat2axisangle as quat2axisangle
+from aefd.data.space import robot_state
 from aefd.eval.sensors import advance_noise
 
 #: The evaluation stack is pinned so that one variable stays fixed across runs. It is *not* what
@@ -54,29 +55,13 @@ def max_steps_for(suite: str) -> int:
     return STEP_BUDGET[suite]
 
 
-def quat2axisangle(quat: np.ndarray) -> np.ndarray:
-    """robosuite's ``quat2axisangle``, as copied by openpi."""
-    quat = np.array(quat, dtype=np.float64)
-    quat[3] = float(np.clip(quat[3], -1.0, 1.0))
-    den = np.sqrt(1.0 - quat[3] * quat[3])
-    if math.isclose(den, 0.0):
-        return np.zeros(3)
-    return (quat[:3] * 2.0 * math.acos(quat[3])) / den
-
-
-def robot_state(obs: dict) -> np.ndarray:
-    """The 8 numbers pi05_libero was trained on, from a LIBERO observation."""
-    return np.concatenate(
-        (obs["robot0_eef_pos"], quat2axisangle(obs["robot0_eef_quat"]), obs["robot0_gripper_qpos"])
-    ).astype(np.float32)
-
-
-def policy_images(obs: dict) -> np.ndarray:
-    """``(2, 3, 224, 224)`` uint8, the §6 camera order and the 180-degree rotation."""
+def policy_images(obs: dict, *, wrist_mask: bool = False) -> np.ndarray:
+    """Rotate and resize the external camera and, when enabled, the wrist camera."""
     from openpi_client import image_tools
 
     frames = []
-    for key in ("agentview_image", "robot0_eye_in_hand_image"):
+    keys = ("agentview_image",) if wrist_mask else ("agentview_image", "robot0_eye_in_hand_image")
+    for key in keys:
         rotated = np.ascontiguousarray(obs[key][::-1, ::-1])
         resized = image_tools.convert_to_uint8(image_tools.resize_with_pad(rotated, RESIZE, RESIZE))
         frames.append(np.transpose(resized, (2, 0, 1)))
@@ -148,13 +133,17 @@ def patch_robosuite_render_context(render_context_cls=None) -> None:
 
 def can_hold_rgb(env) -> bool:
     """Standard LIBERO and the five LIBERO-plus sensor transforms."""
-    return 0 <= getattr(env, "noise", 0) <= 50
+    observables = getattr(getattr(env, "env", None), "_observables", {})
+    return "agentview_image" in observables and 0 <= getattr(env, "noise", 0) <= 50
 
 
 @contextlib.contextmanager
 def hold_rgb(env):
     """Retain only the unconsumed RGB between decisions. Keep the native sensor clock."""
-    sensors = [env.env._observables[k] for k in ("agentview_image", "robot0_eye_in_hand_image")]
+    observables = env.env._observables
+    sensors = [observables["agentview_image"]]
+    if "robot0_eye_in_hand_image" in observables:
+        sensors.append(observables["robot0_eye_in_hand_image"])
     saved = [(s, s._sensor) for s in sensors]
     noise = getattr(env, "noise", 0)
     try:
@@ -207,7 +196,8 @@ def fast_simulation():
         compile_model.cache_clear()
 
 
-def make_env(bddl_file: str | pathlib.Path, seed: int = 7, horizon: int | None = None):
+def make_env(bddl_file: str | pathlib.Path, seed: int = 7, horizon: int | None = None, *,
+             wrist_mask: bool = False):
     """``OffScreenRenderEnv`` for one task file, seeded like the official client.
 
     ``horizon`` is the episode length the environment enforces on itself -- it counts from
@@ -240,6 +230,8 @@ def make_env(bddl_file: str | pathlib.Path, seed: int = 7, horizon: int | None =
 
     patch_robosuite_render_context()
     kwargs = {} if horizon is None else {"horizon": horizon}
+    if wrist_mask:
+        kwargs["camera_names"] = ["agentview"]
     env = OffScreenRenderEnv(bddl_file_name=str(bddl_file),
                              camera_heights=ENV_RESOLUTION, camera_widths=ENV_RESOLUTION, **kwargs)
     env.seed(seed)

@@ -328,11 +328,12 @@ def checkpoint_stats(ckpt: str | Path) -> Path:
 
 def make_policy(model, norm_stats: dict, args):
     """``policy(queries) -> (B, H, 7)``: one forward for every environment that needs a chunk."""
-    from aefd.model import CAMERA_SLOTS, Inputs, sample_actions
+    from aefd.model import Inputs, camera_keys, sample_actions
 
+    wrist_mask = bool(getattr(args, "wrist_mask", False))
     inputs = Inputs(norm_stats=norm_stats, action_dim=model.config.action_dim,
                     max_token_len=args.max_token_len,
-                    discrete_state=bool(args.discrete_state))
+                    discrete_state=bool(args.discrete_state), wrist_mask=wrist_mask)
 
     sampler = None
     if getattr(args, "graph_batches", None):
@@ -344,7 +345,7 @@ def make_policy(model, norm_stats: dict, args):
         batch = policy_batch(queries)
         observation = inputs.observation(batch, image_key="images_perturbed", device="cuda")
         chunks = sample_actions(model, observation, seeds=1, num_steps=args.flow_steps,
-                                image_keys=CAMERA_SLOTS, sampler=sampler)
+                                image_keys=camera_keys(wrist_mask), sampler=sampler)
         return unnormalize_actions(chunks[:, 0].cpu().numpy(), norm_stats)
 
     return policy
@@ -424,7 +425,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     return args
 
 
-def resolve_performance_options(args) -> None:
+def resolve_performance_options(args, *, default_graph_batches=DEFAULT_GRAPH_BATCHES) -> None:
     """Resolve each phase independently, keeping an existing queue's execution settings."""
     if getattr(args, "graph_batches", None) is not None and getattr(args, "fast_sim", None) is not None:
         return
@@ -434,7 +435,7 @@ def resolve_performance_options(args) -> None:
         if path.is_file():
             previous = json.loads(path.read_text())
     if getattr(args, "graph_batches", None) is None:
-        default = list(DEFAULT_GRAPH_BATCHES) if args.flow_steps == 10 else []
+        default = list(default_graph_batches) if args.flow_steps == 10 else []
         args.graph_batches = default if previous is None else previous.get("graph_batches", [])
     if getattr(args, "fast_sim", None) is None:
         args.fast_sim = True if previous is None else previous.get("fast_sim", False)
@@ -458,6 +459,9 @@ def resolve_input_contract(args) -> None:
         if name not in contract:
             raise ValueError(f"{meta_path}: input_contract has no {name}")
         setattr(args, name, contract[name])
+    # Checkpoints written before the wrist-masked protocol have no key and were trained with
+    # both cameras; a recorded boolean is honoured unchanged, never overridden on the CLI.
+    args.wrist_mask = bool(contract.get("wrist_mask", False))
     resolve_performance_options(args)
 
 
@@ -466,7 +470,8 @@ def resolve_input_contract(args) -> None:
 #: legitimately disagree on which instances they take and how many run at once. Guarding those
 #: made every suite after the first refuse to start with "evaluation protocol changed", which is a
 #: sharding pattern, not a protocol change.
-PROTOCOL_KEYS = ("discrete_state", "action_horizon", "max_token_len", "flow_steps", "replan_steps")
+PROTOCOL_KEYS = ("discrete_state", "action_horizon", "max_token_len", "wrist_mask",
+                 "flow_steps", "replan_steps")
 
 
 def recorded_path(value) -> str:
@@ -516,6 +521,7 @@ def record_protocol(args) -> None:
         previous = json.loads(path.read_text())
         previous.setdefault("graph_batches", [])  # previous evaluations ran without graphs
         previous.setdefault("fast_sim", False)
+        previous.setdefault("wrist_mask", False)  # previous checkpoints kept both cameras
         recorded = {key: previous.get(key) for key in protocol}
         if recorded != protocol:
             raise ValueError("evaluation protocol changed; use a new --out directory")

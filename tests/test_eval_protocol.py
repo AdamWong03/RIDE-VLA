@@ -164,3 +164,28 @@ def test_cluster_passthrough_phase_env_and_dry_run(tmp_path):
     assert cluster.main(["--ckpt", str(tmp_path / "ckpt"), "--bench", "libero_plus",
                          "--suites", "libero_goal", "--out", str(dry_out), "--dry-run"]) == 0
     assert not (dry_out / "config").exists()
+
+
+def test_wrist_mask_is_read_from_the_checkpoint_contract(tmp_path):
+    args = arguments(tmp_path)
+    args.wrist_mask = None
+    resolve_input_contract(args)
+    assert args.wrist_mask is False  # checkpoints before the paired protocol keep both cameras
+    meta = json.loads((tmp_path / "ckpt/aefd.json").read_text())
+    meta["input_contract"]["wrist_mask"] = True
+    (tmp_path / "ckpt/aefd.json").write_text(json.dumps(meta))
+    args.wrist_mask = None
+    resolve_input_contract(args)
+    assert args.wrist_mask is True
+
+
+def test_protocol_records_the_wrist_mask_flag(tmp_path):
+    args = arguments(tmp_path)
+    resolve_input_contract(args)
+    args.wrist_mask = True
+    record_protocol(args)
+    protocol = json.loads((tmp_path / "eval/protocol.json").read_text())
+    assert protocol["wrist_mask"] is True
+    args.wrist_mask = False
+    with pytest.raises(ValueError, match="protocol changed"):
+        record_protocol(args)

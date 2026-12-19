@@ -13,8 +13,10 @@ from torch import nn
 
 from aefd.ema import ModelEMA
 from aefd.model import CAMERA_SLOTS, PAD_SLOT, Inputs
+from aefd.optim import MasterWeightAdamW
 from aefd.train import (
     AEFD_CAMERAS,
+    _prepare_accumulation_buckets,
     build_reference_model,
     direct_step,
     optimizer_ema_step,
@@ -28,6 +30,16 @@ from aefd.train import (
 class TextEncoder:
     def encode(self, text, *, add_bos=False):
         return ([1] if add_bos else []) + list(text.encode())
+
+
+def test_accumulation_skips_alternate_reducers():
+    def unexpected_rebuild():
+        raise AssertionError("the Python reducer has no native buckets to rebuild")
+
+    _prepare_accumulation_buckets(SimpleNamespace())
+    _prepare_accumulation_buckets(SimpleNamespace(reducer=SimpleNamespace()))
+    _prepare_accumulation_buckets(SimpleNamespace(
+        _use_python_reducer=True, reducer=SimpleNamespace(_rebuild_buckets=unexpected_rebuild)))
 
 
 def make_inputs() -> Inputs:
@@ -129,6 +141,7 @@ def test_parser_pins_the_direct_base_contract_and_refuses_legacy_modes():
                 argv_for("aefd", **{"--task-warmup": "10000"}),
                 argv_for("aefd", **{"--sd-start": "30000"}),
                 argv_for("aefd", **{"--sd-ramp": "0"}),
+                argv_for("aefd", **{"--workers": "-1"}),
                 ["--arm", "aefd"]):
         with pytest.raises(SystemExit):
             parse_args(bad)
@@ -252,6 +265,19 @@ def test_optimizer_then_ema_then_reference_copy_order(fused):
     assert events == ["optim_step", "zero_grad", ("ema_update", 0.999, None, fused)]
 
 
+def test_optimizer_can_retain_zeroed_gradients_for_paired_diagnostics():
+    student = nn.Linear(4, 2)
+    optimizer = MasterWeightAdamW(student.parameters(), lr=0.1)
+    ema = ModelEMA(student)
+    student(torch.ones(1, 4)).sum().backward()
+    grad = student.weight.grad
+    optimizer_ema_step(optimizer, ema, 0.9, keep_grad_buffers=True)
+    assert student.weight.grad is grad
+    assert torch.count_nonzero(grad) == 0
+    optimizer_ema_step(optimizer, ema, 0.9)
+    assert student.weight.grad is None
+
+
 def test_reference_is_copied_only_once_the_ema_has_reached_the_activation_step():
     student = nn.Linear(2, 2)
     ema = ModelEMA(student)
@@ -308,3 +334,51 @@ def test_sd_loss_ignores_non_action_channel_differences():
     reference = torch.zeros(2, 4, 32)
     reference[..., 7:] = 100.0
     assert torch.equal(sd_row_loss(student, reference), torch.zeros(2))
+
+
+# --------------------------------------------------------------------------- paired arms
+
+def test_parser_forces_the_paired_protocol_contract_onto_new_arms():
+    for arm in ("clean_fm", "pert_fm", "paired_fm", "paired_mse", "paired_msd"):
+        args = parse_args(argv_for(arm))
+        assert args.arm == arm
+        assert args.online_aug_prob == 0.0
+        assert args.paraphrase_prob == 1.0
+    assert parse_args(argv_for("paired_msd")).sd_lambda == pytest.approx(0.07)
+    assert parse_args(argv_for("paired_mse")).sd_lambda == pytest.approx(0.07)
+    for arm in ("clean_fm", "pert_fm", "paired_fm"):
+        assert parse_args(argv_for(arm)).sd_lambda == 0.0
+    # the historical arms keep their defaults
+    assert parse_args(argv_for("aefd")).online_aug_prob == 0.6
+    assert parse_args(argv_for("aefd")).paraphrase_prob == 0.5
+    with pytest.raises(SystemExit):
+        parse_args(argv_for("paired_msd", **{"--sd-lambda": "0"}))
+
+
+def test_paired_fm_and_msd_step_gradients_reach_the_shared_model():
+    inputs = make_inputs()
+    inputs = Inputs(inputs.norm_stats, action_dim=32, max_token_len=200, discrete_state=False,
+                    wrist_mask=True)
+    raw = batch(rows=2)
+    raw["images_clean"] = raw["images_clean"][:, :1]
+    raw["images_perturbed"] = raw["images_perturbed"][:, :1]
+
+    class TwoView(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.weight = nn.Parameter(torch.tensor(0.5))
+
+        def forward(self, observation, x_t, time):
+            feature = observation.images[CAMERA_SLOTS[0]].mean(dim=(1, 2, 3)).unsqueeze(-1)
+            return x_t + self.weight * feature.unsqueeze(-1)
+
+    from aefd.objective import paired_step
+
+    for loss in ("mse", "msd"):
+        model = TwoView()
+        terms = paired_step(model, FakeModel(), inputs, raw, "cpu",
+                            views=("clean", "perturbed"), paired_loss=loss, weight=0.07)
+        (terms.fm_row.mean() + 0.07 * terms.sd_row.mean()).backward()
+        assert model.weight.grad is not None
+        assert torch.isfinite(model.weight.grad)
+        assert model.weight.grad != 0

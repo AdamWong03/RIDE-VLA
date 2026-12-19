@@ -113,6 +113,8 @@ class SameStateEpisode:
     actions: np.ndarray
     images: dict[str, np.ndarray] = field(default_factory=dict)
     perturbed_variants: list[dict] = field(default_factory=list)
+    #: flattened MuJoCo states, stored only when the consumer needs init states (dev pairs)
+    states: np.ndarray | None = None
 
 
 # ---------------------------------------------------------------- HDF5 arrays
@@ -193,14 +195,16 @@ def resolve_bddl_file(hdf5: Path) -> Path:
         f"{hdf5} records {recorded!r}, but {', '.join(str(candidate) for candidate in candidates)} missing")
 
 
-def build_env(bddl_file: Path, resolution: int):
+def build_env(bddl_file: Path, resolution: int, *, wrist_mask: bool = False, reset: bool = True):
     """One offline-render LIBERO env, sized to the training resolution."""
     from libero.libero.envs import OffScreenRenderEnv
 
-    env = OffScreenRenderEnv(bddl_file_name=str(bddl_file),
+    cameras = {"camera_names": ["agentview"]} if wrist_mask else {}
+    env = OffScreenRenderEnv(bddl_file_name=str(bddl_file), **cameras,
                              camera_heights=int(resolution),
                              camera_widths=int(resolution))
-    env.reset()
+    if reset:
+        env.reset()
     return env
 
 

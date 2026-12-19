@@ -15,18 +15,21 @@ branches disagree is fixed here, once, by construction rather than checked downs
   carries a 180-degree difference larger than the perturbation it is meant to teach;
 * the action chunk is read once, at ``t``, and stored once: there is no per-branch action.
 
-The variant is drawn per access, so the same frame is served under a different perturbation in the
-next epoch -- otherwise a small cache teaches a fixed set of ``K`` images. Every draw is counted
-through :meth:`aefd.data.pairs.PairedPerturbationSampler.note_prepaired`, so
-``perturb_effective_rate`` describes the pairs that were really served.
+Historical arms draw the variant per access. The fixed protocol keeps one variant
+and paraphrase per demonstration. Both paths count served samples through
+:meth:`aefd.data.pairs.PairedPerturbationSampler.note_prepaired`.
 
 Nothing here imports torch, MuJoCo or h5py: a DataLoader worker in the training process reads
 numpy arrays and decodes JPEGs.
 """
 from __future__ import annotations
 
+import copy
+import zlib
 from collections.abc import Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -34,11 +37,14 @@ import numpy as np
 from PIL import Image
 
 from aefd.data.cache import CachedEpisode, EpisodeCache, FrameSource
+from aefd.data.paired_protocol import fixed_paraphrase, training_validator
 from aefd.data.pairs import PairedPerturbationSampler
 from aefd.data.space import DatasetSpace
 
 #: Camera order of a pair (§6), named by the observation keys the cache stores.
 CAMERAS = ("agentview_image", "robot0_eye_in_hand_image")
+#: The wrist-masked paired protocol reads only the external camera plane.
+WRIST_MASKED_CAMERAS = CAMERAS[:1]
 
 #: Side of the square every camera is resized to; the policy's patch grid assumes it.
 FRAME_SIDE = 224
@@ -84,7 +90,7 @@ def has_frames(names: set[str], prefix: str, camera: str) -> bool:
     return f"{prefix}img_{camera}" in names or f"{prefix}img_{camera}blob" in names
 
 
-def read_header(path: Path) -> EpisodeHeader:
+def read_header(path: Path, *, cameras: Sequence[str] = CAMERAS, validate=None) -> EpisodeHeader:
     """Read only what indexing needs, and refuse a cache that cannot serve a pair.
 
     The camera keys and the presence of at least one variant are checked here, once, because a
@@ -95,9 +101,11 @@ def read_header(path: Path) -> EpisodeHeader:
         names = set(handle.files)
         frames = int(handle["proprio"].shape[0])
         variants = int(handle["n_variants"])
+        if validate is not None:
+            validate(path, handle, variants, frames)
         missing = [
             camera
-            for camera in CAMERAS
+            for camera in cameras
             if not has_frames(names, "", camera) or not has_frames(names, "var0_", camera)
         ]
     if frames < 1:
@@ -114,11 +122,12 @@ def episode_index(path: Path) -> int:
     return int(Path(path).stem.split("__")[-1])
 
 
-def cameras(images: Mapping[str, FrameSource], frame: int, size: int) -> np.ndarray:
-    """``(2, 3, size, size)`` uint8, camera-major, both cameras of one frame of one episode."""
+def cameras(images: Mapping[str, FrameSource], frame: int, size: int,
+            camera_names: Sequence[str] = CAMERAS) -> np.ndarray:
+    """``(len(camera_names), 3, size, size)`` uint8, camera-major, one frame of one episode."""
     planes = [
         preprocess_frame(images[camera].frame(frame), size).transpose(2, 0, 1)
-        for camera in CAMERAS
+        for camera in camera_names
     ]
     return np.stack(planes)
 
@@ -141,7 +150,7 @@ def action_chunk(actions: np.ndarray, frame: int, horizon: int) -> np.ndarray:
 
 
 class PairedDataset:
-    """``(frame, variant)`` pairs over a cache built by `aefd.data.render_cache`.
+    """``(frame, variant)`` pairs from the historical or fixed-pair cache.
 
     ``__getitem__`` returns the §6 sample contract::
 
@@ -149,19 +158,21 @@ class PairedDataset:
         images_perturbed  (2, 3, 224, 224) uint8   the same frame under the drawn variant
         state             (8,)             float32 raw simulator proprioception
         actions           (horizon, 7)     float32 q99-normalised on all seven channels
+        valid_steps       int                      recorded steps before tail padding (fixed pairs)
         prompt            str                      the task instruction (canonical)
         prompt_perturbed  str                      the instruction the perturbed branch may use
         meta              dict                     suite, task, episode, frame, category, severity
 
-    Set ``include_clean=False`` to omit images_clean on arms that never consume the nominal
-    view. Header checks and all sampling decisions remain identical across arms.
+    The two include flags omit unused image streams before loading and decoding.
+    Wrist-masked arms read one camera per requested view.
+    Header checks and all sampling decisions remain identical across arms.
 
     ``space`` normalises action labels only. State stays raw until ``Inputs.observation``,
     exactly as in evaluation; normalising it here would apply the quantile transform twice.
 
-    ``prompt`` is never rewritten. A verified paraphrase is drawn into ``prompt_perturbed``
-    only; the direct-from-Base trainer feeds the student's ``prompt_perturbed`` tokens to both
-    the student and the reference so the branches see identical instructions.
+    Fixed pairs use the canonical ``prompt`` for clean inputs and a deterministic
+    ``prompt_perturbed`` for perturbed inputs. Historical teacher arms share the
+    student's prompt with their reference.
     """
 
     def __init__(
@@ -177,17 +188,39 @@ class PairedDataset:
         paraphrases: Mapping[str, Sequence[str]] | None = None,
         paraphrase_prob: float = 0.0,
         include_clean: bool = True,
+        include_perturbed: bool = True,
+        fixed_pairing: bool = False,
+        strict_training: bool = False,
+        camera_names: Sequence[str] = CAMERAS,
     ) -> None:
         if not 0.0 <= paraphrase_prob <= 1.0:
             raise ValueError(f"paraphrase_prob must be in [0, 1], got {paraphrase_prob}")
         self.paraphrases = paraphrases
         self.paraphrase_prob = float(paraphrase_prob)
+        self.fixed_pairing = bool(fixed_pairing)
+        self.camera_names = tuple(camera_names)
         self.cache = EpisodeCache(Path(root), max_resident=max_resident, max_bytes=max_bytes,
-                                  include_clean=include_clean)
+                                  include_clean=include_clean, include_perturbed=include_perturbed,
+                                  camera_names=self.camera_names, retain_index=self.fixed_pairing)
         self.space = space
         self.horizon = int(horizon)
         self.image_size = int(image_size)
-        self.install(list(self.cache.paths), [read_header(path) for path in self.cache.paths], int(seed))
+        paths = list(self.cache.paths)
+        validate = None
+        self.manifest_identity: dict[str, str] = {}
+        if strict_training:
+            if not fixed_pairing or self.camera_names != WRIST_MASKED_CAMERAS:
+                raise ValueError("strict training requires fixed pairs and a masked wrist")
+            validate, self.manifest_identity = training_validator(Path(root), paths, paraphrases)
+        read = partial(read_header, cameras=self.camera_names, validate=validate)
+        if self.fixed_pairing and len(paths) >= 64:
+            # Overlap the many small reads on shared storage. map preserves
+            # the sorted episode order, and the pool exits before workers fork.
+            with ThreadPoolExecutor(max_workers=4) as pool:
+                headers = list(pool.map(read, paths))
+        else:
+            headers = [read(path) for path in paths]
+        self.install(paths, headers, int(seed))
 
     # -- index -------------------------------------------------------------
     def install(self, paths: list[Path], headers: list[EpisodeHeader], seed: int) -> None:
@@ -214,24 +247,41 @@ class PairedDataset:
     def __len__(self) -> int:
         return len(self.entries)
 
+    def variant_index(self, position: int, count: int) -> int:
+        """Fixed per-demonstration variant choice of the paired protocol.
+
+        The index depends only on the demonstration's file name, never on the access order or
+        the dataset seed: every training and evaluation access of one demonstration serves the
+        same perturbed version, which is what the strict paired protocol requires.
+        """
+        digest = zlib.crc32(f"{self.paths[position].name}:variant".encode())
+        return int(digest % count)
+
     def __getitem__(self, index: int) -> dict[str, Any]:
         position, frame = self.entries[index]
         episode: CachedEpisode = self.cache.get(self.paths[position])
-        variant = episode.variants[int(self.rng.integers(0, len(episode.variants)))]
+        if self.fixed_pairing:
+            variant = episode.variants[self.variant_index(position, len(episode.variants))]
+        else:
+            variant = episode.variants[int(self.rng.integers(0, len(episode.variants)))]
         perturbation = variant["perturbation"]
         category = str(perturbation["category"])
         severity = str(perturbation.get("severity", "unknown"))
         self.sampler.note_prepaired(category, severity)
-        clean = {"images_clean": cameras(episode.images, frame, self.image_size)} if self.cache.include_clean else {}
+        images = {}
+        if self.cache.include_clean:
+            images["images_clean"] = cameras(episode.images, frame, self.image_size, self.camera_names)
+        if self.cache.include_perturbed:
+            images["images_perturbed"] = cameras(variant["images"], frame, self.image_size, self.camera_names)
         return {
-            **clean,
-            "images_perturbed": cameras(variant["images"], frame, self.image_size),
+            **images,
+            **({"valid_steps": min(self.horizon, episode.length - frame)} if self.fixed_pairing else {}),
             "state": np.asarray(episode.proprio[frame], dtype=np.float32),
             "actions": np.asarray(
                 self.space.action(action_chunk(episode.actions, frame, self.horizon)), dtype=np.float32
             ),
             "prompt": episode.task,
-            "prompt_perturbed": self.paraphrase(episode.task),
+            "prompt_perturbed": self.paraphrase(episode.task, position),
             "meta": {
                 "suite": episode.suite,
                 "task": episode.task,
@@ -243,15 +293,22 @@ class PairedDataset:
         }
 
     # -- language ----------------------------------------------------------
-    def paraphrase(self, task: str) -> str:
-        """``task`` or one of its verified rewrites, drawn from this worker's own stream.
+    def paraphrase(self, task: str, position: int | None = None) -> str:
+        """``task`` or one of its verified rewrites.
 
-        The rewrite is only ever stored under ``prompt_perturbed``; nothing here touches
-        ``prompt``, which stays the canonical instruction for callers that need it. A task the
-        bank does not cover keeps the canonical instruction.
+        In the default mode the choice is drawn from this worker's own stream. With
+        ``fixed_pairing`` each demonstration keeps one deterministic rewrite (the paired
+        protocol's "fixed paraphrase"), independent of access order and dataset seed, and
+        falls back to the canonical instruction only when the bank has no rewrite for the
+        task. The rewrite is only ever stored under ``prompt_perturbed``; nothing here touches
+        ``prompt``.
         """
         options = None if self.paraphrases is None else self.paraphrases.get(task)
-        if not options or self.rng.random() >= self.paraphrase_prob:
+        if not options:
+            return task
+        if self.fixed_pairing:
+            return fixed_paraphrase(task, options, self.paths[position].name)
+        if self.rng.random() >= self.paraphrase_prob:
             return task
         return str(options[int(self.rng.integers(0, len(options)))])
 
@@ -275,15 +332,9 @@ class PairedDataset:
     def view(self, positions: np.ndarray, seed: int) -> PairedDataset:
         """A second view over the parent's cache: same resident episodes, new index and stream."""
         chosen = sorted(int(position) for position in positions)
-        view = PairedDataset.__new__(PairedDataset)
-        view.cache = self.cache
-        view.space = self.space
-        view.horizon = self.horizon
-        view.image_size = self.image_size
-        # ``__new__`` skips ``__init__``: without these two lines a split would silently drop the
-        # bank and serve the canonical instruction on every perturbed row
-        view.paraphrases = self.paraphrases
-        view.paraphrase_prob = self.paraphrase_prob
+        # Preserve all source settings and provenance. install() replaces the
+        # index and both random streams without reopening any files.
+        view = copy.copy(self)
         view.install([self.paths[i] for i in chosen], [self.headers[i] for i in chosen], seed)
         return view
 
@@ -310,17 +361,36 @@ class PairedDataset:
         }
 
 
-def collate(samples: Sequence[Mapping[str, Any]], *, stack=np.stack) -> dict[str, Any]:
-    """Stack a list of samples into the §6 batch: arrays first, the prompts/``meta`` as lists."""
+def collate(samples: Sequence[Mapping[str, Any]], *, stack=np.stack, pack_views: bool = False) -> dict[str, Any]:
+    """Optionally stack clean then perturbed rows together before DataLoader pins the batch."""
     if not samples:
         raise ValueError("cannot collate an empty sample list")
-    has_clean = "images_clean" in samples[0]
-    if any(("images_clean" in sample) != has_clean for sample in samples):
-        raise ValueError("cannot mix samples with and without nominal images")
-    clean = {"images_clean": stack([sample["images_clean"] for sample in samples])} if has_clean else {}
+    keys = ("images_clean", "images_perturbed")
+    views = [key for key in keys if key in samples[0]]
+    if any((key in sample) != (key in views) for sample in samples for key in keys):
+        raise ValueError("cannot mix samples with different image views")
+    if pack_views:
+        if len(views) != 2:
+            raise ValueError("packing requires both image views")
+        # The old torch.cat and the worker's shared tensor both produce C order.
+        # np.stack can preserve the transposed camera strides, changing BF16
+        # convolution results when diagnostics or training run without workers.
+        planes = [sample[key] for key in views for sample in samples]
+        images = {"images_paired": np.asarray(planes, order="C") if stack is np.stack else stack(planes)}
+    else:
+        images = {key: stack([sample[key] for sample in samples]) for key in views}
+    # Keep LeRobot's repeated last action for the 32-D FM loss. The paired
+    # distances and diagnostics use only recorded timesteps. A full batch
+    # needs no mask transfer and retains the original fast mean reduction.
+    horizon = samples[0]["actions"].shape[0]
+    lengths = [sample.get("valid_steps", horizon) for sample in samples]
+    masks = {}
+    if min(lengths) < horizon:
+        steps = np.arange(horizon)[:, None]
+        masks["action_mask"] = stack([steps < count for count in lengths])
     return {
-        **clean,
-        "images_perturbed": stack([sample["images_perturbed"] for sample in samples]),
+        **images,
+        **masks,
         "state": stack([sample["state"] for sample in samples]),
         "actions": stack([sample["actions"] for sample in samples]),
         "prompt": [str(sample["prompt"]) for sample in samples],

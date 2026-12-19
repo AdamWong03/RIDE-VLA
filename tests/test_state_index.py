@@ -36,6 +36,7 @@ from aefd.data.index import (  # noqa: E402
     motion_energy,
     pair_demos_with_episodes,
     read_env_args,
+    read_lerobot_episode_arrays,
     read_lerobot_episodes,
     read_states,
     resolve_hdf5_path,
@@ -330,6 +331,41 @@ def test_episodes_are_filtered_by_task_and_ordered(tmp_path):
     assert [e.episode_index for e in episodes] == [1, 2, 3]
     assert [e.episode_index for e in episodes_for_task(episodes, TASK)] == [2, 3]
     assert episodes_for_task(episodes, "nope") == []
+
+
+@pytest.mark.parametrize("invalid", [None, "episode_index", "frame_index", "timestamp", "action"])
+def test_local_pairing_reads_only_selected_parquet_and_verifies_frame_order(tmp_path, invalid):
+    pa = pytest.importorskip("pyarrow")
+    pq = pytest.importorskip("pyarrow.parquet")
+    meta = tmp_path / "meta"
+    meta.mkdir()
+    (meta / "info.json").write_text(json.dumps({
+        "data_path": "data/{episode_chunk:03d}/episode_{episode_index:06d}.parquet",
+        "chunks_size": 3, "fps": 20,
+    }))
+    # Episode 0 is on another rank. Its file is deliberately absent.
+    (meta / "episodes.jsonl").write_text("\n".join(
+        json.dumps({"episode_index": i, "tasks": [TASK], "length": 3}) for i in (0, 4)))
+    target = tmp_path / "data/001/episode_000004.parquet"
+    target.parent.mkdir(parents=True)
+    state = np.arange(24, dtype=np.float32).reshape(3, 8)
+    action = np.arange(21, dtype=np.float32).reshape(3, 7)
+    data = {
+        "episode_index": [4, 4, 4], "frame_index": [0, 1, 2], "timestamp": [0.0, 0.05, 0.1],
+        "observation.state": pa.array(state.tolist(), type=pa.list_(pa.float32(), 8)), "action": action.tolist(),
+    }
+    if invalid:
+        data[invalid] = [[1.0]] * 3 if invalid == "action" else [0, 2, 1]
+    pq.write_table(pa.table(data), target, row_group_size=2)
+    selected = read_lerobot_episodes(tmp_path)[1:]
+    if invalid:
+        with pytest.raises(ValueError, match="indices|timestamps|action"):
+            read_lerobot_episode_arrays(tmp_path, selected)
+        return
+    states, actions = read_lerobot_episode_arrays(tmp_path, selected)
+    assert set(states) == set(actions) == {4}
+    np.testing.assert_array_equal(states[4], state)
+    np.testing.assert_array_equal(actions[4], action)
 
 
 def test_pairing_accepts_equal_lengths_and_rejects_a_mismatch():
