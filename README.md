@@ -37,6 +37,11 @@ use the online model without an EMA teacher. They are `clean_fm` (A), `pert_fm` 
 `paired_fm` (C), `paired_mse` (D) and `paired_msd` (E). Each keeps the wrist masked and
 uses a fixed instruction per demonstration and view.
 
+The [30k EMA results](docs/experiments/2026-12-20-paired-libero/results.md) cover
+10,030 LIBERO-Plus instances and 2,000 LIBERO trials for D and E. The
+[comparison with the two-camera baselines](docs/experiments/2026-12-20-paired-libero.md)
+breaks down the drop by task and tests how camera motion and blur affect the predicted actions.
+
 Paired training uses a compact set of embedding rows, variable-length FlashAttention
 on supported GPUs and sharded gradient reduction across ranks. Both student and EMA
 exports retain the full vocabulary. For a short speed test with no checkpoint writes,

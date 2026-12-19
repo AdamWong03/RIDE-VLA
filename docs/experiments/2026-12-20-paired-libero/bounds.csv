@@ -1,0 +1,134 @@
+group,total,AugFM_min,AugFM_max,AEFD_min,AEFD_max,E_min,E_max,D_min,D_max
+Camera Viewpoints:KITCHEN_SCENE3_turn_on_the_stove_and_put_the_moka_pot_on_it,47,47,47,46,47,7,11,14,18
+Camera Viewpoints:KITCHEN_SCENE4_put_the_black_bowl_in_the_bottom_drawer_of_the_cabinet_and_close_it,48,47,47,45,47,2,2,6,6
+Camera Viewpoints:KITCHEN_SCENE6_put_the_yellow_and_white_mug_in_the_microwave_and_close_it,40,38,39,36,37,7,7,11,11
+Camera Viewpoints:KITCHEN_SCENE8_put_both_moka_pots_on_the_stove,43,11,13,21,24,1,1,3,3
+Camera Viewpoints:LIVING_ROOM_SCENE1_put_both_the_alphabet_soup_and_the_cream_cheese_box_in_the_basket,50,47,50,45,49,6,6,7,9
+Camera Viewpoints:LIVING_ROOM_SCENE2_put_both_the_alphabet_soup_and_the_tomato_sauce_in_the_basket,20,18,18,19,20,6,8,10,12
+Camera Viewpoints:LIVING_ROOM_SCENE2_put_both_the_cream_cheese_box_and_the_butter_in_the_basket,32,32,32,31,32,6,12,3,9
+Camera Viewpoints:LIVING_ROOM_SCENE5_put_the_white_mug_on_the_left_plate_and_put_the_yellow_and_white_mug_on_the_right_plate,47,37,39,39,42,2,2,1,3
+Camera Viewpoints:LIVING_ROOM_SCENE6_put_the_white_mug_on_the_plate_and_put_the_chocolate_pudding_to_the_right_of_the_plate,46,35,38,33,36,2,3,3,7
+Camera Viewpoints:STUDY_SCENE1_pick_up_the_book_and_place_it_in_the_back_compartment_of_the_caddy,46,43,46,43,46,11,12,8,12
+Camera Viewpoints:open_the_middle_drawer_of_the_cabinet,21,21,21,21,21,8,8,3,3
+Camera Viewpoints:open_the_top_drawer_and_put_the_bowl_inside,48,46,46,39,39,6,10,8,12
+Camera Viewpoints:pick_up_the_alphabet_soup_and_place_it_in_the_basket,21,21,21,21,21,7,8,6,8
+Camera Viewpoints:pick_up_the_bbq_sauce_and_place_it_in_the_basket,47,47,47,44,45,19,22,17,21
+Camera Viewpoints:pick_up_the_black_bowl_between_the_plate_and_the_ramekin_and_place_it_on_the_plate,6,6,6,6,6,4,6,5,6
+Camera Viewpoints:pick_up_the_black_bowl_from_table_center_and_place_it_on_the_plate,35,35,35,35,35,11,16,11,16
+Camera Viewpoints:pick_up_the_black_bowl_in_the_top_drawer_of_the_wooden_cabinet_and_place_it_on_the_plate,48,46,46,44,45,9,12,9,12
+Camera Viewpoints:pick_up_the_black_bowl_next_to_the_cookie_box_and_place_it_on_the_plate,42,42,42,42,42,10,12,11,13
+Camera Viewpoints:pick_up_the_black_bowl_next_to_the_plate_and_place_it_on_the_plate,33,33,33,32,33,7,10,5,8
+Camera Viewpoints:pick_up_the_black_bowl_next_to_the_ramekin_and_place_it_on_the_plate,37,36,36,37,37,14,17,16,18
+Camera Viewpoints:pick_up_the_black_bowl_on_the_cookie_box_and_place_it_on_the_plate,49,49,49,49,49,17,21,22,26
+Camera Viewpoints:pick_up_the_black_bowl_on_the_ramekin_and_place_it_on_the_plate,46,46,46,44,45,15,19,15,19
+Camera Viewpoints:pick_up_the_black_bowl_on_the_stove_and_place_it_on_the_plate,43,42,42,42,43,18,19,12,13
+Camera Viewpoints:pick_up_the_black_bowl_on_the_wooden_cabinet_and_place_it_on_the_plate,37,37,37,37,37,15,18,11,14
+Camera Viewpoints:pick_up_the_butter_and_place_it_in_the_basket,49,49,49,46,48,24,28,18,23
+Camera Viewpoints:pick_up_the_chocolate_pudding_and_place_it_in_the_basket,41,41,41,41,41,12,18,14,19
+Camera Viewpoints:pick_up_the_cream_cheese_and_place_it_in_the_basket,20,20,20,20,20,11,15,3,8
+Camera Viewpoints:pick_up_the_ketchup_and_place_it_in_the_basket,47,47,47,47,47,11,12,10,11
+Camera Viewpoints:pick_up_the_milk_and_place_it_in_the_basket,48,48,48,48,48,14,19,20,25
+Camera Viewpoints:pick_up_the_orange_juice_and_place_it_in_the_basket,26,26,26,26,26,13,17,11,14
+Camera Viewpoints:pick_up_the_salad_dressing_and_place_it_in_the_basket,47,47,47,46,47,22,27,13,19
+Camera Viewpoints:pick_up_the_tomato_sauce_and_place_it_in_the_basket,50,46,46,42,44,9,10,7,9
+Camera Viewpoints:push_the_plate_to_the_front_of_the_stove,49,32,32,31,32,17,18,17,18
+Camera Viewpoints:put_the_bowl_on_the_plate,31,31,31,31,31,14,20,10,19
+Camera Viewpoints:put_the_bowl_on_the_stove,32,32,32,32,32,26,26,25,25
+Camera Viewpoints:put_the_bowl_on_top_of_the_cabinet,50,50,50,49,50,19,21,12,14
+Camera Viewpoints:put_the_cream_cheese_in_the_bowl,49,49,49,49,49,14,15,9,10
+Camera Viewpoints:put_the_wine_bottle_on_the_rack,42,40,40,42,42,28,31,24,28
+Camera Viewpoints:put_the_wine_bottle_on_top_of_the_cabinet,40,40,40,40,40,12,15,13,16
+Camera Viewpoints:turn_on_the_stove,46,46,46,46,46,27,31,19,25
+Sensor Noise:KITCHEN_SCENE3_turn_on_the_stove_and_put_the_moka_pot_on_it,48,48,48,47,48,11,16,9,14
+Sensor Noise:KITCHEN_SCENE4_put_the_black_bowl_in_the_bottom_drawer_of_the_cabinet_and_close_it,48,43,44,41,42,13,17,13,17
+Sensor Noise:KITCHEN_SCENE6_put_the_yellow_and_white_mug_in_the_microwave_and_close_it,49,34,38,38,42,7,8,10,11
+Sensor Noise:KITCHEN_SCENE8_put_both_moka_pots_on_the_stove,46,15,20,19,24,10,12,8,9
+Sensor Noise:LIVING_ROOM_SCENE1_put_both_the_alphabet_soup_and_the_cream_cheese_box_in_the_basket,39,38,39,37,39,3,5,4,4
+Sensor Noise:LIVING_ROOM_SCENE2_put_both_the_alphabet_soup_and_the_tomato_sauce_in_the_basket,46,46,46,46,46,14,14,17,17
+Sensor Noise:LIVING_ROOM_SCENE2_put_both_the_cream_cheese_box_and_the_butter_in_the_basket,35,33,33,33,34,6,8,4,6
+Sensor Noise:LIVING_ROOM_SCENE5_put_the_white_mug_on_the_left_plate_and_put_the_yellow_and_white_mug_on_the_right_plate,48,38,40,27,29,10,12,17,19
+Sensor Noise:LIVING_ROOM_SCENE6_put_the_white_mug_on_the_plate_and_put_the_chocolate_pudding_to_the_right_of_the_plate,44,43,43,39,40,9,12,7,10
+Sensor Noise:STUDY_SCENE1_pick_up_the_book_and_place_it_in_the_back_compartment_of_the_caddy,46,44,45,45,46,13,16,14,18
+Sensor Noise:open_the_middle_drawer_of_the_cabinet,42,42,42,42,42,1,1,11,11
+Sensor Noise:open_the_top_drawer_and_put_the_bowl_inside,41,38,38,33,35,12,15,13,16
+Sensor Noise:pick_up_the_alphabet_soup_and_place_it_in_the_basket,42,39,39,42,42,9,11,13,15
+Sensor Noise:pick_up_the_bbq_sauce_and_place_it_in_the_basket,41,40,40,41,41,17,25,17,25
+Sensor Noise:pick_up_the_black_bowl_between_the_plate_and_the_ramekin_and_place_it_on_the_plate,32,32,32,32,32,14,18,17,21
+Sensor Noise:pick_up_the_black_bowl_from_table_center_and_place_it_on_the_plate,35,35,35,35,35,15,19,14,17
+Sensor Noise:pick_up_the_black_bowl_in_the_top_drawer_of_the_wooden_cabinet_and_place_it_on_the_plate,40,25,31,35,37,11,17,10,16
+Sensor Noise:pick_up_the_black_bowl_next_to_the_cookie_box_and_place_it_on_the_plate,34,33,33,33,34,15,21,18,22
+Sensor Noise:pick_up_the_black_bowl_next_to_the_plate_and_place_it_on_the_plate,28,28,28,28,28,7,13,5,11
+Sensor Noise:pick_up_the_black_bowl_next_to_the_ramekin_and_place_it_on_the_plate,34,34,34,32,32,7,11,7,11
+Sensor Noise:pick_up_the_black_bowl_on_the_cookie_box_and_place_it_on_the_plate,31,29,31,30,31,10,17,12,17
+Sensor Noise:pick_up_the_black_bowl_on_the_ramekin_and_place_it_on_the_plate,37,27,31,33,35,11,17,13,20
+Sensor Noise:pick_up_the_black_bowl_on_the_stove_and_place_it_on_the_plate,41,37,37,38,38,11,16,14,17
+Sensor Noise:pick_up_the_black_bowl_on_the_wooden_cabinet_and_place_it_on_the_plate,39,39,39,39,39,7,11,8,12
+Sensor Noise:pick_up_the_butter_and_place_it_in_the_basket,44,44,44,40,42,17,23,16,22
+Sensor Noise:pick_up_the_chocolate_pudding_and_place_it_in_the_basket,42,42,42,42,42,11,19,13,20
+Sensor Noise:pick_up_the_cream_cheese_and_place_it_in_the_basket,44,44,44,44,44,21,25,17,21
+Sensor Noise:pick_up_the_ketchup_and_place_it_in_the_basket,43,43,43,38,40,10,16,11,17
+Sensor Noise:pick_up_the_milk_and_place_it_in_the_basket,39,39,39,38,39,9,18,10,18
+Sensor Noise:pick_up_the_orange_juice_and_place_it_in_the_basket,41,41,41,41,41,17,20,16,19
+Sensor Noise:pick_up_the_salad_dressing_and_place_it_in_the_basket,42,42,42,42,42,14,20,20,26
+Sensor Noise:pick_up_the_tomato_sauce_and_place_it_in_the_basket,44,44,44,37,40,6,10,6,10
+Sensor Noise:push_the_plate_to_the_front_of_the_stove,33,19,23,15,19,11,18,18,24
+Sensor Noise:put_the_bowl_on_the_plate,32,32,32,32,32,8,15,10,18
+Sensor Noise:put_the_bowl_on_the_stove,29,29,29,29,29,11,12,15,16
+Sensor Noise:put_the_bowl_on_top_of_the_cabinet,46,45,46,43,46,17,23,14,20
+Sensor Noise:put_the_cream_cheese_in_the_bowl,47,44,47,44,47,15,22,25,31
+Sensor Noise:put_the_wine_bottle_on_the_rack,42,40,40,40,40,10,14,12,17
+Sensor Noise:put_the_wine_bottle_on_top_of_the_cabinet,38,38,38,38,38,8,10,5,7
+Sensor Noise:turn_on_the_stove,29,29,29,29,29,5,12,7,14
+both:KITCHEN_SCENE3_turn_on_the_stove_and_put_the_moka_pot_on_it,95,95,95,93,95,18,27,23,32
+both:KITCHEN_SCENE4_put_the_black_bowl_in_the_bottom_drawer_of_the_cabinet_and_close_it,96,90,91,86,89,15,19,19,23
+both:KITCHEN_SCENE6_put_the_yellow_and_white_mug_in_the_microwave_and_close_it,89,72,77,74,79,14,15,21,22
+both:KITCHEN_SCENE8_put_both_moka_pots_on_the_stove,89,26,33,40,48,11,13,11,12
+both:LIVING_ROOM_SCENE1_put_both_the_alphabet_soup_and_the_cream_cheese_box_in_the_basket,89,85,89,82,88,9,11,11,13
+both:LIVING_ROOM_SCENE2_put_both_the_alphabet_soup_and_the_tomato_sauce_in_the_basket,66,64,64,65,66,20,22,27,29
+both:LIVING_ROOM_SCENE2_put_both_the_cream_cheese_box_and_the_butter_in_the_basket,67,65,65,64,66,12,20,7,15
+both:LIVING_ROOM_SCENE5_put_the_white_mug_on_the_left_plate_and_put_the_yellow_and_white_mug_on_the_right_plate,95,75,79,66,71,12,14,18,22
+both:LIVING_ROOM_SCENE6_put_the_white_mug_on_the_plate_and_put_the_chocolate_pudding_to_the_right_of_the_plate,90,78,81,72,76,11,15,10,17
+both:STUDY_SCENE1_pick_up_the_book_and_place_it_in_the_back_compartment_of_the_caddy,92,87,91,88,92,24,28,22,30
+both:open_the_middle_drawer_of_the_cabinet,63,63,63,63,63,9,9,14,14
+both:open_the_top_drawer_and_put_the_bowl_inside,89,84,84,72,74,18,25,21,28
+both:pick_up_the_alphabet_soup_and_place_it_in_the_basket,63,60,60,63,63,16,19,19,23
+both:pick_up_the_bbq_sauce_and_place_it_in_the_basket,88,87,87,85,86,36,47,34,46
+both:pick_up_the_black_bowl_between_the_plate_and_the_ramekin_and_place_it_on_the_plate,38,38,38,38,38,18,24,22,27
+both:pick_up_the_black_bowl_from_table_center_and_place_it_on_the_plate,70,70,70,70,70,26,35,25,33
+both:pick_up_the_black_bowl_in_the_top_drawer_of_the_wooden_cabinet_and_place_it_on_the_plate,88,71,77,79,82,20,29,19,28
+both:pick_up_the_black_bowl_next_to_the_cookie_box_and_place_it_on_the_plate,76,75,75,75,76,25,33,29,35
+both:pick_up_the_black_bowl_next_to_the_plate_and_place_it_on_the_plate,61,61,61,60,61,14,23,10,19
+both:pick_up_the_black_bowl_next_to_the_ramekin_and_place_it_on_the_plate,71,70,70,69,69,21,28,23,29
+both:pick_up_the_black_bowl_on_the_cookie_box_and_place_it_on_the_plate,80,78,80,79,80,27,38,34,43
+both:pick_up_the_black_bowl_on_the_ramekin_and_place_it_on_the_plate,83,73,77,77,80,26,36,28,39
+both:pick_up_the_black_bowl_on_the_stove_and_place_it_on_the_plate,84,79,79,80,81,29,35,26,30
+both:pick_up_the_black_bowl_on_the_wooden_cabinet_and_place_it_on_the_plate,76,76,76,76,76,22,29,19,26
+both:pick_up_the_butter_and_place_it_in_the_basket,93,93,93,86,90,41,51,34,45
+both:pick_up_the_chocolate_pudding_and_place_it_in_the_basket,83,83,83,83,83,23,37,27,39
+both:pick_up_the_cream_cheese_and_place_it_in_the_basket,64,64,64,64,64,32,40,20,29
+both:pick_up_the_ketchup_and_place_it_in_the_basket,90,90,90,85,87,21,28,21,28
+both:pick_up_the_milk_and_place_it_in_the_basket,87,87,87,86,87,23,37,30,43
+both:pick_up_the_orange_juice_and_place_it_in_the_basket,67,67,67,67,67,30,37,27,33
+both:pick_up_the_salad_dressing_and_place_it_in_the_basket,89,89,89,88,89,36,47,33,45
+both:pick_up_the_tomato_sauce_and_place_it_in_the_basket,94,90,90,79,84,15,20,13,19
+both:push_the_plate_to_the_front_of_the_stove,82,51,55,46,51,28,36,35,42
+both:put_the_bowl_on_the_plate,63,63,63,63,63,22,35,20,37
+both:put_the_bowl_on_the_stove,61,61,61,61,61,37,38,40,41
+both:put_the_bowl_on_top_of_the_cabinet,96,95,96,92,96,36,44,26,34
+both:put_the_cream_cheese_in_the_bowl,96,93,96,93,96,29,37,34,41
+both:put_the_wine_bottle_on_the_rack,84,80,80,82,82,38,45,36,45
+both:put_the_wine_bottle_on_top_of_the_cabinet,78,78,78,78,78,20,25,18,23
+both:turn_on_the_stove,75,75,75,75,75,32,43,26,39
+cam_distance,313,295,309,281,307,83,183,70,176
+cam_distance_gt150,197,181,193,170,191,46,105,37,104
+cam_distance_le150,116,114,116,111,116,37,78,33,72
+cam_larger,661,607,618,585,601,90,164,84,159
+cam_orbit,992,917,936,911,936,178,304,148,283
+cam_reduced,938,895,906,903,919,370,444,343,418
+cam_rotation,294,275,293,277,294,100,223,105,225
+noise_fog,272,248,271,239,270,50,209,58,206
+noise_gaussian,341,288,329,294,328,7,131,12,149
+noise_glass,364,326,355,309,352,31,205,53,220
+noise_motion,336,296,333,299,333,61,230,69,237
+noise_non_gaussian,1260,1163,1204,1151,1185,390,514,424,561
+noise_zoom,288,250,283,249,283,5,129,12,140
