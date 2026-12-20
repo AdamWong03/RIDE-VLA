@@ -275,6 +275,31 @@ def augment_perturbed_images(pixels: torch.Tensor, *, apply_mask: torch.Tensor,
     return torch.where(apply_mask.view(shape), x, pixels)
 
 
+def color_jitter_images(pixels: torch.Tensor, *, generator: torch.Generator | None = None) -> torch.Tensor:
+    """Independent per-row RGB color jitter on ``(B, 3, H, W)`` pixels in ``[-1, 1]``.
+
+    The v3 paired protocol applies this to every row of both branches separately:
+    brightness +/-0.3, contrast +/-0.4, saturation +/-0.5, no gamma, noise,
+    crop, rotation or sensor transform.  Each row (and therefore each view of a
+    pair) draws its own three factors; no host sync or value-dependent branch.
+    """
+    if pixels.ndim != 4 or pixels.shape[1] != 3:
+        raise ValueError(f"color jitter requires [N, 3, H, W] pixels, got {tuple(pixels.shape)}")
+    shape = (pixels.shape[0], 1, 1, 1)
+    device = pixels.device
+    brightness = _uniform(shape, BRIGHTNESS, device=device, generator=generator)
+    contrast = _uniform(shape, CONTRAST, device=device, generator=generator)
+    saturation = _uniform(shape, SATURATION, device=device, generator=generator)
+    x = (pixels + 1.0) / 2.0
+    x = x * brightness
+    mean = x.mean(dim=(2, 3), keepdim=True)
+    x = (x - mean) * contrast + mean
+    x = x.clamp(0.0, 1.0)
+    gray = x.mean(dim=1, keepdim=True)
+    x = gray + (x - gray) * saturation
+    return (x.clamp(0.0, 1.0) * 2.0 - 1.0).to(dtype=pixels.dtype)
+
+
 @dataclasses.dataclass(frozen=True)
 class Augmentation:
     """Row masks and an optional per-microbatch seed for replaying the same pixels in calibration."""
@@ -423,6 +448,36 @@ class Inputs:
         return _TorchObservation(images=images, image_masks=masks, state=states,
                                  tokenized_prompt=tokens, tokenized_prompt_mask=token_mask)
 
+    def paired_camera_observation(self, batch: dict, *, device, color_jitter: bool = True,
+                                  generator: torch.Generator | None = None) -> _model.Observation:
+        """V3 observations share one sampled instruction and draw independent color jitter.
+
+        Clean rows come first and perturbed rows second (the paired loader's order).
+        The instruction is always built from ``batch["prompt"]`` twice, never from
+        ``prompt_perturbed``, so a v3 pair cannot drift onto two instructions even
+        if a caller supplies a different second prompt.  Color jitter runs once over
+        all ``2B`` rows, giving every view its own three random factors.
+        """
+        if "images_paired" in batch:
+            pixels = self._view_pixels(batch["images_paired"], device)
+        else:
+            raw = torch.cat((self._raw_pixels(batch[CLEAN]), self._raw_pixels(batch[PERTURBED])), dim=0)
+            pixels = self._view_pixels(raw, device)
+        if pixels.ndim != 5 or pixels.shape[1] != 1 or not self.wrist_mask:
+            raise ValueError("v3 requires wrist-masked [2B, 1, 3, H, W] images")
+        if color_jitter:
+            # Remove the camera axis before drawing [2B, 1, 1, 1] factors.
+            # Broadcasting those over 5-D pixels would mix the views.
+            pixels = color_jitter_images(pixels[:, 0], generator=generator).unsqueeze(1)
+        images, masks = self._images(pixels)
+        normalised = self.normalised_state(batch["state"], device)
+        states = pad_to_action_width(normalised, self.action_dim).repeat(2, 1)
+        tokens, token_mask = self.prompt(
+            batch["prompt"], device, normalised.cpu().numpy() if self.discrete_state else None)
+        tokens, token_mask = tokens.repeat(2, 1), token_mask.repeat(2, 1)
+        return _TorchObservation(images=images, image_masks=masks, state=states,
+                                 tokenized_prompt=tokens, tokenized_prompt_mask=token_mask)
+
     def actions(self, batch: dict, device) -> torch.Tensor:
         """``(B, H, 7)`` q99-normalised §6 actions as ``(B, H, action_dim)`` float32."""
         return pad_to_action_width(device_tensor(batch["actions"], device, torch.float32), self.action_dim)
@@ -485,11 +540,11 @@ class Inputs:
         paired_states = None if states is None else [*states, *states]
         return self.prompt([*canonical, *paraphrased], device, paired_states)
 
-    def bank_arrays(self, bank: dict[str, list[str]]) -> tuple[np.ndarray, np.ndarray]:
+    def bank_arrays(self, bank: dict[str, list[str]], *, check_limit: bool = False) -> tuple[np.ndarray, np.ndarray]:
         # Unused rewrites are allowed. Enforce the truncation guard on actual
         # sampled training and diagnostic prompts, just as in dense training.
         prompts = [*bank, *(text for rewrites in bank.values() for text in rewrites)]
-        return self._prompt_arrays(prompts, check_limit=False)
+        return self._prompt_arrays(prompts, check_limit=check_limit)
 
     def with_packed_prompts(self, bank: dict[str, list[str]]) -> Inputs:
         """Trim only all-padding columns, keeping one static width for every rank."""

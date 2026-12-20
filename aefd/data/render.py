@@ -238,6 +238,39 @@ class LiberoSceneRenderer:
         self.applied = applied[-1] if applied else None
         return applied
 
+    def apply_camera_pose(self, position: np.ndarray, quaternion: np.ndarray,
+                          *, camera: str = "agentview") -> None:
+        """Set one camera's absolute world pose and restore it with :meth:`restore`.
+
+        The v3 paired-camera builder computes an absolute target pose from the demo's
+        nominal pose; this writes it into the same saved model arrays the relative
+        ``camera`` perturbation uses, so one restore path covers both protocols.
+        """
+        if self.applied is not None:
+            raise RuntimeError("a perturbation is already applied; call restore() first")
+        cam_id = self.camera_ids.get(camera)
+        if cam_id is None:
+            raise KeyError(f"camera {camera!r} not in renderer cameras {sorted(self.camera_ids)}")
+        position = np.asarray(position, dtype=np.float64)
+        quaternion = np.asarray(quaternion, dtype=np.float64)
+        if position.shape != (3,) or quaternion.shape != (4,) or not np.isfinite(position).all():
+            raise ValueError(f"invalid absolute camera pose: {position} / {quaternion}")
+        norm = float(np.linalg.norm(quaternion))
+        if not np.isfinite(norm) or norm < 1e-12:
+            raise ValueError(f"invalid camera quaternion: {quaternion}")
+        self.save("cam_pos")
+        self.save("cam_quat")
+        self.model.cam_pos[cam_id] = position
+        self.model.cam_quat[cam_id] = quaternion / norm
+        self.env.sim.forward()
+        self.applied = ScenePerturbation(
+            category="camera", severity="absolute",
+            parameters={"camera": camera, "position": position.tolist(),
+                        "quat": (quaternion / norm).tolist()},
+        )
+
+    set_camera_pose = apply_camera_pose
+
     def _apply_one(self, perturbation: ScenePerturbation) -> None:
         params = perturbation.parameters
         if perturbation.category == "camera":

@@ -21,9 +21,13 @@ from aefd.objective import (
     demo_row_loss,
     flow_terms,
     mutual_sd_terms,
+    mutual_sd_v3_terms,
+    paired_mse_rows_v3,
     reference_observation,
+    sample_v3_flow,
     sd_row_loss,
     student_observation,
+    symmetric_sd_v3,
 )
 from aefd.optim import _partition_parameters
 
@@ -489,3 +493,260 @@ def run_paired_diagnostics(*, student, student_net, model, inputs, batches, devi
             student.zero_grad(set_to_none=True)
             raise
     return {"views": report, "sampled": sample, "gradient": geometry}
+
+
+# --------------------------------------------------------------------------- paired camera v3
+
+@dataclasses.dataclass(frozen=True)
+class PreparedPairV3:
+    """One v3 microbatch: K flow samples, the shared explicit observation and mask."""
+
+    x_t: torch.Tensor
+    u_t: torch.Tensor
+    time: torch.Tensor
+    actions: torch.Tensor
+    observation: object
+    views: tuple[str, ...]
+    mask: torch.Tensor | None
+    samples: int
+    time_beta: tuple[float, float]
+    shrink: float
+
+
+def prepare_paired_batch_v3(batches, *, accum: int, model, inputs, device,
+                            views: tuple[str, ...], samples: int = 2,
+                            time_beta: tuple[float, float] = (2.0, 3.0),
+                            shrink: float = 0.5) -> list[PreparedPairV3]:
+    prepared = []
+    for _ in range(accum):
+        batch = next(batches)
+        actions = inputs.actions(batch, device)
+        rows = actions.shape[0]
+        noise, time = sample_v3_flow(rows, tuple(actions.shape[1:]), model, device,
+                                     samples=samples, time_beta=time_beta)
+        t = time[..., None, None].to(dtype=actions.dtype)
+        x_t = t * noise.to(dtype=actions.dtype) + (1.0 - t) * actions.unsqueeze(0)
+        u_t = noise.to(dtype=actions.dtype) - actions.unsqueeze(0)
+        observation = inputs.paired_camera_observation(batch, device=device)
+        prepared.append(PreparedPairV3(
+            x_t=x_t, u_t=u_t, time=time, actions=actions, observation=observation,
+            views=tuple(views), mask=action_mask(batch, device), samples=int(samples),
+            time_beta=tuple(time_beta), shrink=float(shrink)))
+    return prepared
+
+
+def _pair_outputs_v3(net, item: PreparedPairV3):
+    """``(K, B, H, A)`` clean and perturbed velocities."""
+    rows = item.actions.shape[0]
+    x_views = torch.cat((item.x_t, item.x_t), dim=1)
+    t_views = torch.cat((item.time, item.time), dim=1)
+    outputs = net(item.observation, x_views, t_views)
+    if outputs.ndim != 4 or outputs.shape[0] != item.samples or outputs.shape[1] != 2 * rows:
+        raise ValueError(f"v3 forward must return [K,2B,H,A], got {tuple(outputs.shape)}")
+    return outputs[:, :rows], outputs[:, rows:]
+
+
+def _v3_time_bins(samples: np.ndarray) -> list[dict]:
+    """Per-draw projection and shared pair weight in five equal time intervals."""
+    time, active, alpha, weight = samples.T
+    groups = np.minimum((time * 5).astype(int), 4)
+    report = []
+    for index in range(5):
+        selected = groups == index
+        valid = selected & (active > 0.5)
+        total, count = int(selected.sum()), int(valid.sum())
+        report.append({
+            "t_min": index / 5, "t_max": (index + 1) / 5, "samples": total, "active": count,
+            "active_fraction": count / total if total else None,
+            "alpha_k_mean": float(alpha[valid].mean()) if count else None,
+            "weight_mean": float(weight[valid].mean()) if count else None,
+        })
+    return report
+
+
+@torch.no_grad()
+def paired_view_errors_v3(student_net, prepared: list[PreparedPairV3], *, device,
+                          world: int = 1) -> dict:
+    """v3 FM errors, unweighted gap, raw alpha and shrunk weight distributions."""
+    sums = {name: torch.zeros((), device=device) for name in ("clean", "perturbed")}
+    rows = 0
+    pairs, draws = [], []
+    for item in prepared:
+        clean, perturbed = _pair_outputs_v3(student_net, item)
+        rows += item.actions.shape[0]
+        sums["clean"] += paired_mse_rows_v3(clean, item.u_t, mask=item.mask).mean(dim=0).sum()
+        sums["perturbed"] += paired_mse_rows_v3(perturbed, item.u_t, mask=item.mask).mean(dim=0).sum()
+        terms = mutual_sd_v3_terms(clean, perturbed, item.u_t, mask=item.mask, shrink=item.shrink)
+        pairs.append(torch.stack((terms.gap_row, terms.alpha_row, terms.weight_row, terms.active_samples,
+                                  terms.both_active_row, terms.direction_agree_row), dim=-1))
+        draws.append(torch.stack((item.time, terms.active_k, terms.alpha_k,
+                                  terms.weight_row.expand_as(item.time)), dim=-1).flatten(0, 1))
+    values = _gather_scalars(sums, device, world)
+    rows *= world
+    report = {
+        "rows": rows,
+        "scope": "training_distribution_diagnostic",
+        "loss": "mse7_velocity",
+        "clean_mse7": float(values["clean"] / max(1, rows)),
+        "perturbed_mse7": float(values["perturbed"] / max(1, rows)),
+    }
+    if pairs:
+        gap, alpha, weight, active_count, both, agree = _gather_arrays(torch.cat(pairs), world).T
+        active = active_count > 0
+        report["time_bins"] = _v3_time_bins(_gather_arrays(torch.cat(draws), world))
+        samples = prepared[0].samples
+        report["gap_mse7"] = float(gap.mean()) if gap.size else 0.0
+        report["active_rows"] = int(active.sum())
+        report["active_samples"] = int(active_count.sum())
+        report["active_sample_fraction"] = (
+            float(active_count.sum()) / (rows * samples) if rows and samples else 0.0)
+        report["both_active_rows"] = int(both.sum())
+        report["direction_agree_rate"] = float(agree.sum() / both.sum()) if both.sum() > 0 else 0.0
+        if active.any():
+            active_weight = weight[active]
+            active_alpha = alpha[active]
+            active_gap = gap[active]
+            interior = (active_weight > 0.0) & (active_weight < 1.0)
+            total_gap = float(active_gap.sum())
+            report |= {
+                "alpha_mean": float(active_alpha.mean()),
+                "alpha_std": float(active_alpha.std()),
+                "alpha_p10": float(np.quantile(active_alpha, 0.1)),
+                "alpha_p50": float(np.quantile(active_alpha, 0.5)),
+                "alpha_p90": float(np.quantile(active_alpha, 0.9)),
+                "alpha_zero_share": float((active_alpha == 0.0).mean()),
+                "alpha_one_share": float((active_alpha == 1.0).mean()),
+                "weight_mean": float(active_weight.mean()),
+                "weight_std": float(active_weight.std()),
+                "weight_p10": float(np.quantile(active_weight, 0.1)),
+                "weight_p50": float(np.quantile(active_weight, 0.5)),
+                "weight_p90": float(np.quantile(active_weight, 0.9)),
+                "weight_zero_share": float((active_weight == 0.0).mean()),
+                "weight_one_share": float((active_weight == 1.0).mean()),
+                "weight_interior_share": float(interior.mean()),
+                "gap_interior_share": (float(active_gap[interior].sum()) / total_gap
+                                       if total_gap > 0.0 else 0.0),
+            }
+    return report
+
+
+@torch.inference_mode()
+def sampled_action_errors_v3(student_net, prepared: list[PreparedPairV3], *, num_steps: int = 10,
+                             action_stats=None, device, world: int = 1) -> dict:
+    """Euler-sample both v3 views from one shared start noise and score physical chunks."""
+    sums = {f"{name}_sampled_mse{channels}": torch.zeros((), device=device)
+            for name in ("clean", "perturbed") for channels in (6, 7)}
+    scale = 1.0
+    if action_stats is not None:
+        def stat(name):
+            value = getattr(action_stats, name, None)
+            if value is None:
+                value = action_stats[name]
+            return torch.as_tensor(np.asarray(value)[:7], device=device, dtype=torch.float32)
+
+        scale = (stat("q99") - stat("q01")) * 0.5
+    dt = -1.0 / num_steps
+    for item in prepared:
+        rows = item.actions.shape[0]
+        x = torch.randn(item.actions.shape, dtype=torch.float32, device=device)
+        time = torch.ones((rows,), dtype=torch.float32, device=device)
+        x_in = x.repeat(2, 1, 1)
+        for _ in range(num_steps):
+            t_in = time.repeat(2)
+            velocity = student_net(item.observation, x_in, t_in)
+            x_in = x_in + dt * velocity
+            time = time + dt
+        clean = x_in[:rows, :5, :7].float() * scale
+        perturbed = x_in[rows:, :5, :7].float() * scale
+        target = item.actions[:, :5, :7].float() * scale
+        mask = None if item.mask is None else item.mask[:, :5]
+        for name, value in (("clean", clean), ("perturbed", perturbed)):
+            for channels in (6, 7):
+                sums[f"{name}_sampled_mse{channels}"] += bidirectional_mse_row(
+                    value, target, mask=mask, channels=channels).sum()
+    values = _gather_scalars(sums, device, world)
+    total = sum(item.actions.shape[0] for item in prepared) * world
+    return {"num_steps": num_steps, "scope": "training_distribution_diagnostic", "rows": total,
+            **{name: value / max(1, total) for name, value in values.items()}}
+
+
+def paired_gradient_geometry_v3(student, student_net, prepared: list[PreparedPairV3], *,
+                                paired_loss: str | None, weight: float, device,
+                                world: int) -> dict:
+    """v3 raw FM and auxiliary gradient norms, ratio and cosine on one effective batch."""
+    parameters = [parameter for parameter in student.parameters() if parameter.requires_grad]
+    microbatches = len(prepared)
+    distributed = world > 1 and dist.is_initialized()
+    reuse = distributed and any(p.grad is not None for p in parameters)
+    student.zero_grad(set_to_none=not reuse)
+    for item in prepared:
+        clean, perturbed = _pair_outputs_v3(student_net, item)
+        clean_row = demo_row_loss(clean, item.u_t).mean(0)
+        perturbed_row = demo_row_loss(perturbed, item.u_t).mean(0)
+        loss = 0.5 * (clean_row.mean() + perturbed_row.mean())
+        (loss / microbatches).backward()
+    _average_gradients(parameters, world)
+    fm_norm = _grad_norm(parameters)
+    compare = paired_loss is not None and weight > 0.0
+    sd_norm, dot_value = 0.0, 0.0
+    if compare:
+        shards = world if distributed else 1
+        fm_grads = _paired_gradient_snapshot(student, shards)
+        student.zero_grad(set_to_none=not reuse)
+        for item in prepared:
+            clean, perturbed = _pair_outputs_v3(student_net, item)
+            if paired_loss == "mse":
+                loss = symmetric_sd_v3(paired_mse_rows_v3(clean, perturbed, mask=item.mask)).mean()
+            elif paired_loss == "msd":
+                loss = mutual_sd_v3_terms(clean, perturbed, item.u_t, mask=item.mask,
+                                          shrink=item.shrink).sd_row.mean()
+            else:
+                raise ValueError(f"unknown paired loss {paired_loss!r}")
+            (loss / microbatches).backward()
+        _average_gradients(parameters, world)
+        sd_norm = _grad_norm(parameters)
+        dot_value = _paired_gradient_dot(student, fm_grads, device, world=shards)
+    student.zero_grad(set_to_none=not (reuse and microbatches > 1))
+
+    defined = paired_loss is not None and fm_norm > 0.0 and sd_norm > 0.0
+    cosine = dot_value / (fm_norm * sd_norm) if defined else None
+    return {
+        "multiplier": weight,
+        "grad_norm_fm": fm_norm,
+        "grad_norm_sd_raw": sd_norm,
+        "grad_norm_sd_weighted": weight * sd_norm,
+        "ratio_sd_raw_over_fm": sd_norm / fm_norm if fm_norm > 0.0 else None,
+        "ratio_sd_weighted_over_fm": weight * sd_norm / fm_norm if fm_norm > 0.0 else None,
+        "cosine": cosine,
+        "cosine_defined": defined,
+        "gradient_scope": "all_trainable_parameters",
+        "reduction": "cross_rank_mean_before_norm_and_cosine",
+        "scope": "training_distribution_diagnostic",
+        "rows": sum(item.actions.shape[0] for item in prepared) * world,
+    }
+
+
+def run_paired_diagnostics_v3(*, student, student_net, model, inputs, batches, device, world,
+                              accum: int, views: tuple[str, ...], paired_loss: str | None,
+                              weight: float, samples: int = 2,
+                              time_beta: tuple[float, float] = (2.0, 3.0),
+                              shrink: float = 0.5, gradient_net=None) -> dict:
+    """v3 paired-arm diagnostics on one independent effective batch without touching the RNG."""
+    with preserved_rng():
+        try:
+            prepared = prepare_paired_batch_v3(
+                batches, accum=accum, model=model, inputs=inputs, device=device,
+                views=views, samples=samples, time_beta=time_beta, shrink=shrink)
+            report = paired_view_errors_v3(student_net, prepared, device=device, world=world)
+            sample = sampled_action_errors_v3(
+                student_net, prepared, num_steps=10,
+                action_stats=inputs.norm_stats.get("actions"), device=device, world=world)
+            net = student_net if gradient_net is None else gradient_net
+            geometry = paired_gradient_geometry_v3(
+                student, net, prepared, paired_loss=paired_loss, weight=weight,
+                device=device, world=world)
+        except BaseException:
+            student.zero_grad(set_to_none=True)
+            raise
+    return {"views": report, "sampled": sample, "gradient": geometry,
+            "flow_samples": int(samples), "time_beta": list(time_beta)}

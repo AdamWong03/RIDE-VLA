@@ -10,6 +10,10 @@ The paired-protocol arms (``clean_fm``, ``pert_fm``, ``paired_fm``, ``paired_mse
 model, no EMA teacher, one batched forward per pair and the wrist-masked fixed-parity data
 contract; see ``aefd/arms.py`` and the December 18 design document.  For the SD arms lambda is
 0 for updates 1..2000, ramps to 0.07 over updates 2001..4000, then stays fixed.
+
+The three paired *_v3 arms share a per-pair instruction draw, independent
+sensor and color augmentation, and K=2 flows per camera pair. Their D/E
+coefficient ramps from update 1 to 0.10 at update 500.
 """
 from __future__ import annotations
 
@@ -24,7 +28,9 @@ import logging
 import math
 import os
 import random
+import sys
 import time
+from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 
@@ -32,12 +38,13 @@ import numpy as np
 import torch
 import torch.distributed as dist
 
-from aefd.arms import ARMS, MAIN_ARM, SD_VIEW, arm_spec
+from aefd.arms import ARMS, MAIN_ARM, SD_VIEW, V3_DEFAULTS, arm_spec
 from aefd.checkpoint import save_ema, save_student
-from aefd.data.paired_protocol import LEGACY
+from aefd.data.paired_protocol import LEGACY, PROTOCOL, PROTOCOL_V3
 from aefd.data.pairset import CAMERAS, WRIST_MASKED_CAMERAS, PairedDataset, collate
+from aefd.data.sensor_v3 import SENSOR_OPS, sensor_config
 from aefd.data.space import DatasetSpace
-from aefd.diagnostics import run_diagnostics, run_paired_diagnostics
+from aefd.diagnostics import run_diagnostics, run_paired_diagnostics, run_paired_diagnostics_v3
 from aefd.ema import ModelEMA
 from aefd.flow import VelocityNet
 from aefd.model import (
@@ -55,10 +62,12 @@ from aefd.objective import (  # noqa: F401  (re-exported for tests and tools)
     AEFD_CAMERAS,
     DirectTerms,
     PairedTerms,
+    PairedTermsV3,
     demo_row_loss,
     direct_step,
     flow_terms,
     paired_step,
+    paired_step_v3,
     reference_observation,
     sd_row_loss,
     student_observation,
@@ -88,16 +97,25 @@ def is_expert_param(name: str) -> bool:
 
 # --------------------------------------------------------------------------- arguments
 
+def _requested_arm(argv: Sequence[str] | None) -> str:
+    raw = list(sys.argv[1:] if argv is None else argv)
+    for index, token in enumerate(raw):
+        if token == "--arm" and index + 1 < len(raw):
+            return raw[index + 1]
+        if token.startswith("--arm="):
+            return token.split("=", 1)[1]
+    return MAIN_ARM
+
+
 def parse_args(argv: Sequence[str] | None = None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter,
                                 allow_abbrev=False)
     p.add_argument("--arm", choices=ARMS, default=MAIN_ARM,
-                   help="historical aefd/augfm/same_view arms, or the paired-protocol arms "
-                        "clean_fm, pert_fm, paired_fm, paired_mse, paired_msd")
+                   help="Training arm, including paired_fm_v3, paired_mse_v3 and paired_msd_v3")
     p.add_argument("--init", required=True, type=Path, help="released pi05_base_jax2pt checkpoint directory")
     p.add_argument("--norm-stats", required=True, type=Path, help="LIBERO norm_stats.json")
     p.add_argument("--data", required=True, type=Path,
-                   help="pairs_fixed_v2/train for paired arms or pairs_v2 for historical arms")
+                   help="pairs_camera_v3_min10/train, pairs_fixed_v2/train or historical pairs_v2")
     p.add_argument("--paraphrase-file", required=True, type=Path, help="verified paraphrase bank")
     p.add_argument("--out", required=True, type=Path)
     p.add_argument("--steps", type=int, default=30_000)
@@ -110,6 +128,8 @@ def parse_args(argv: Sequence[str] | None = None):
     p.add_argument("--action-horizon", type=int, default=10)
     p.add_argument("--online-aug-prob", type=float, default=0.6)
     p.add_argument("--paraphrase-prob", type=float, default=0.5)
+    p.add_argument("--sensor-aug-prob", type=float, default=0.0,
+                   help="v3 only: independently draw one sensor operation per view with this probability")
     p.add_argument("--train-max-token-len", type=int, default=TRAIN_TOKEN_LIMIT,
                    help="static padded prompt length used during training; evaluation keeps max_token_len")
     p.add_argument("--sd-start", type=int, default=SD_START,
@@ -134,6 +154,14 @@ def parse_args(argv: Sequence[str] | None = None):
                    help="Fuse the FP32 EMA update and optional BF16 teacher copy on CUDA")
     p.add_argument("--diagnostics", action=argparse.BooleanOptionalAction, default=True,
                    help="log view errors, paired sampled-action errors and SD/FM gradient geometry")
+    requested = _requested_arm(argv)
+    try:
+        default_spec = arm_spec(requested)
+    except ValueError:
+        default_spec = arm_spec(MAIN_ARM)
+    if default_spec.is_v3:
+        valid = {action.dest for action in p._actions}
+        p.set_defaults(**{key: value for key, value in V3_DEFAULTS.items() if key in valid})
     args = p.parse_args(argv)
 
     if Path(args.init).resolve().name != "pi05_base_jax2pt":
@@ -162,11 +190,13 @@ def parse_args(argv: Sequence[str] | None = None):
         p.error("--action-horizon must be positive")
     if not 1 <= args.train_max_token_len <= 200:
         p.error("--train-max-token-len must be in [1, 200]")
-    for name in ("online_aug_prob", "paraphrase_prob"):
+    for name in ("online_aug_prob", "paraphrase_prob", "sensor_aug_prob"):
         value = getattr(args, name)
         if not math.isfinite(value) or not 0.0 <= value <= 1.0:
             p.error(f"--{name.replace('_', '-')} must be in [0, 1]")
     spec = arm_spec(args.arm)
+    if args.sensor_aug_prob and not spec.is_v3:
+        p.error("--sensor-aug-prob requires a paired v3 arm")
     args.compact_vocab = args.compact_vocab and spec.fixed_pairing and not spec.uses_teacher
     if not spec.fixed_pairing:
         args.paired_sync = "ddp"
@@ -184,11 +214,12 @@ def parse_args(argv: Sequence[str] | None = None):
             p.error("--sd-start must be inside the run")
         if args.sd_ramp < 1:
             p.error("--sd-ramp must be at least 1 update")
-    # Paired-protocol arms have a fixed data contract: no online photometric augmentation
-    # (it would re-randomise the fixed observation pair) and a fixed paraphrase per demo.
+    # Paired-protocol arms have a fixed data contract: no historical online photometric
+    # augmentation. V3 independently augments both views and shares one
+    # instruction draw. V2 fixes a perturbed-side paraphrase per demonstration.
     if not spec.online_aug:
         args.online_aug_prob = 0.0
-    if spec.fixed_pairing:
+    if spec.fixed_pairing and not spec.shared_prompt:
         args.paraphrase_prob = 1.0
     return args
 
@@ -207,9 +238,13 @@ def sd_weight(step: int, *, lam: float, start: int, ramp: int) -> float:
 
 
 def lr_at(step: int, args) -> float:
-    if step < args.warmup:
-        return args.lr * (step + 1) / (args.warmup + 1)
-    progress = min(1.0, (step - args.warmup) / max(1, args.steps - args.warmup))
+    # v3 specifies one-based update numbers for the peak and final LR.
+    # Historical arms retain their original zero-based schedule.
+    offset = int(arm_spec(getattr(args, "arm", MAIN_ARM)).is_v3)
+    peak = max(0, args.warmup - offset)
+    if step < peak:
+        return args.lr * (step + 1) / (peak + 1)
+    progress = min(1.0, (step - peak) / max(1, args.steps - offset - peak))
     return args.min_lr + (args.lr - args.min_lr) * 0.5 * (1 + math.cos(math.pi * progress))
 
 
@@ -289,6 +324,19 @@ def checkpoint_identity(path: Path) -> dict:
         elif isinstance(source, str):
             identity["source"] = source
     return identity
+
+
+def training_fingerprints(norm_stats: Path) -> dict[str, str]:
+    """Include uncommitted Python changes in the training source fingerprint."""
+    package = Path(__file__).resolve().parent
+    digest = hashlib.sha256()
+    for path in sorted(package.rglob("*.py")):
+        digest.update(path.relative_to(package).as_posix().encode() + b"\0")
+        digest.update(hashlib.sha256(path.read_bytes()).digest())
+    stats = Path(norm_stats)
+    file = (stats if stats.is_dir() else stats.parent) / "norm_stats.json"
+    return {"aefd_source_sha256": digest.hexdigest(),
+            "norm_stats_sha256": hashlib.sha256(file.read_bytes()).hexdigest()}
 
 
 def trainable_parameter_report(model, frozen_unused: list[str] | tuple[str, ...] = ()) -> dict[str, int]:
@@ -421,7 +469,6 @@ def main(argv: Sequence[str] | None = None) -> int:
     space = DatasetSpace.from_norm_stats(norm_stats)
     init_identity = checkpoint_identity(args.init)
     paraphrases = load_paraphrases(args.paraphrase_file)
-
     out = Path(args.out)
     if is_main:
         out.mkdir(parents=True, exist_ok=True)
@@ -434,9 +481,19 @@ def main(argv: Sequence[str] | None = None) -> int:
     dataset = PairedDataset(
         args.data, space=space, horizon=args.action_horizon, seed=args.seed * 1000 + rank,
         max_resident=128, max_bytes=1 * 2**30, paraphrases=paraphrases,
-        paraphrase_prob=args.paraphrase_prob, include_clean=spec.needs_clean,
+        paraphrase_prob=args.paraphrase_prob, sensor_aug_prob=args.sensor_aug_prob,
+        include_clean=spec.needs_clean,
         include_perturbed="perturbed" in spec.views, fixed_pairing=spec.fixed_pairing,
-        strict_training=spec.fixed_pairing, camera_names=camera_names)
+        strict_training=spec.fixed_pairing, camera_names=camera_names,
+        expected_protocol=(PROTOCOL_V3 if spec.is_v3
+                           else (PROTOCOL, LEGACY) if spec.fixed_pairing else None))
+    prompt_bank = paraphrases
+    if spec.is_v3:
+        # Derive the reachable bank from the manifest, including originals
+        # even when rewrites are disabled for an ablation.
+        tasks = sorted({header.task for header in dataset.headers})
+        prompt_bank = {task: paraphrases[task] if args.paraphrase_prob else [] for task in tasks}
+        inputs.bank_arrays(prompt_bank, check_limit=True)
     if is_main and spec.fixed_pairing and dataset.manifest_identity["data_protocol"] == LEGACY:
         LOG.warning("Legacy pairs_fixed_v1 uses the original state arrays and lacks full scene XML replay "
                     "and camera/visibility audits. Use pairs_fixed_v2/train for new comparisons.")
@@ -461,7 +518,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             diagnostic_steps = {args.steps}
     if is_main:
         LOG.info("data: %s", json.dumps(dataset.cache_summary() | {
-            "paraphrase_prob": args.paraphrase_prob, "online_aug_prob": args.online_aug_prob}))
+            "paraphrase_prob": args.paraphrase_prob, "online_aug_prob": args.online_aug_prob,
+            "color_aug": spec.color_aug, "sensor_aug_prob": args.sensor_aug_prob,
+            **dataset.manifest_identity}))
 
     student = build_model(config, args.init, device)
     reference_model = None
@@ -474,13 +533,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         student.gradient_checkpointing_enable()
     frozen_unused = freeze_unused_parameters(student)
     if args.compact_vocab:
-        inputs = compact_prompt_embeddings(student, inputs, paraphrases,
+        inputs = compact_prompt_embeddings(student, inputs, prompt_bank,
                                            max_lr=args.lr, weight_decay=WEIGHT_DECAY)
     packed = (args.packed_attention and device.type == "cuda" and torch.cuda.get_device_capability(device)[0] >= 8
               and torch.backends.cuda.is_flash_attention_available() and torch.backends.cuda.flash_sdp_enabled()
               and config.pi05)
     if packed:
-        inputs = inputs.with_packed_prompts(paraphrases)
+        inputs = inputs.with_packed_prompts(prompt_bank)
         if is_main:
             LOG.info("Packed attention, static text width %d", inputs.packed_token_len)
     elif args.packed_attention and is_main:
@@ -534,6 +593,18 @@ def main(argv: Sequence[str] | None = None) -> int:
         "reference_teacher": spec.teacher,
         "wrist_mask": spec.wrist_mask,
         "fixed_pairing": spec.fixed_pairing,
+        "pairing_version": spec.version,
+        "flow_samples": spec.flow_samples if spec.is_v3 else 1,
+        "time_beta": list(spec.time_beta) if spec.time_beta is not None else None,
+        "color_aug": ({
+            "enabled": True, "brightness": 0.3, "contrast": 0.4, "saturation": 0.5,
+            "independent_views": True, "gamma": False, "spatial": False,
+        } if spec.color_aug else None),
+        "sensor_aug": sensor_config(args.sensor_aug_prob) if spec.is_v3 else None,
+        "shared_prompt": spec.shared_prompt,
+        "consistency_shrink": spec.consistency_shrink,
+        "consistency_average": "valid_samples_over_k" if spec.is_v3 else "single_sample",
+        "data_protocol": PROTOCOL_V3 if spec.is_v3 else None,
         "sd_view": SD_VIEW[args.arm],
         "sd_schedule": sd_schedule,
         "camera_slots_replaced": list(AEFD_CAMERAS) if args.arm == MAIN_ARM else [],
@@ -578,6 +649,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     if spec.fixed_pairing:
         meta.update(dataset.manifest_identity,
                     paraphrase_file_sha256=hashlib.sha256(args.paraphrase_file.read_bytes()).hexdigest())
+    if is_main and spec.is_v3:
+        meta.update(training_fingerprints(args.norm_stats))
+        (out / "training.json").write_text(json.dumps(meta, indent=1, default=str))
 
     metrics_file = (out / "metrics.jsonl").open("a", buffering=1) if is_main else None
     started = run_started = time.perf_counter()
@@ -589,8 +663,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     window_views = torch.zeros((), device=device)
     window_ref = torch.zeros((), device=device)
     pair_names = ("fm_clean", "fm_perturbed", "gap", "w_sum", "w_sq", "w_zero", "w_one",
-                  "w_interior", "w_active", "gap_active", "gap_interior")
+                  "w_interior", "w_active", "gap_active", "gap_interior",
+                  "alpha_sum", "alpha_sq", "active_samples", "both_active", "direction_agree",
+                  "alpha_zero", "alpha_one")
     window_pair = {name: torch.zeros((), device=device) for name in pair_names}
+    aug_keys = ["paraphrased", *(f"{side}_{op}" for side in ("clean", "perturbed") for op in SENSOR_OPS)]
+    aug_counts = Counter()
     window_clip = 0.0
     reference_forwards_total = 0
     reference_synced = reference_model is None
@@ -634,7 +712,23 @@ def main(argv: Sequence[str] | None = None) -> int:
                     mark.next_host_ms += 1000 * (time.perf_counter() - before_next)
                     mark("next_gap")
                 with no_sync(None if micro == args.accum - 1 else ddp_net):
-                    if spec.fixed_pairing:
+                    if spec.is_v3:
+                        for sample in batch["meta"]:
+                            aug_counts["paraphrased"] += int(sample["paraphrased"])
+                            for side in ("clean", "perturbed"):
+                                op = sample.get(f"sensor_{side}", "none")
+                                aug_counts[f"{side}_{op}"] += 1
+                        terms = paired_step_v3(
+                            net, student, inputs, batch, device, views=spec.views,
+                            paired_loss=spec.paired_loss, weight=weight if active else 0.0,
+                            samples=spec.flow_samples,
+                            time_beta=spec.time_beta or (2.0, 3.0),
+                            shrink=spec.consistency_shrink if spec.consistency_shrink is not None else 0.5,
+                            mark=mark)
+                        micro_loss = terms.fm_row.mean() / args.accum
+                        if spec.paired_loss is not None and active:
+                            micro_loss = micro_loss + weight * terms.sd_row.mean() / args.accum
+                    elif spec.fixed_pairing:
                         terms = paired_step(
                             net, student, inputs, batch, device, views=spec.views,
                             paired_loss=spec.paired_loss, weight=weight if active else 0.0, mark=mark)
@@ -675,6 +769,16 @@ def main(argv: Sequence[str] | None = None) -> int:
                         window_pair["w_interior"].add_(interior.float().sum())
                         window_pair["gap_active"].add_((gap * on_float).sum())
                         window_pair["gap_interior"].add_((gap * interior.float()).sum())
+                        if spec.is_v3:
+                            alpha = terms.alpha_row.detach()
+                            both = terms.both_active_row
+                            window_pair["alpha_sum"].add_((alpha * on_float).sum())
+                            window_pair["alpha_sq"].add_((alpha * alpha * on_float).sum())
+                            window_pair["alpha_zero"].add_(((alpha == 0) & on).sum())
+                            window_pair["alpha_one"].add_(((alpha == 1) & on).sum())
+                            window_pair["active_samples"].add_(terms.active_samples.detach().float().sum())
+                            window_pair["both_active"].add_(both.float().sum())
+                            window_pair["direction_agree"].add_(terms.direction_agree_row.detach().float().sum())
                 else:
                     fm_sum += terms.demo_row.detach().float().sum()
                     sd_sum += terms.sd_row.detach().float().sum()
@@ -704,7 +808,21 @@ def main(argv: Sequence[str] | None = None) -> int:
                                keep_grad_buffers=keep_grads)
             diagnostic = None
             if diagnostic_due:
-                if spec.fixed_pairing:
+                if spec.is_v3:
+                    diagnostic = run_paired_diagnostics_v3(
+                        student=student, student_net=student_net, model=student, inputs=inputs,
+                        batches=diagnostic_batches, device=device, world=world, accum=args.accum,
+                        views=spec.views, paired_loss=spec.paired_loss, weight=weight,
+                        samples=spec.flow_samples, time_beta=spec.time_beta or (2.0, 3.0),
+                        shrink=spec.consistency_shrink if spec.consistency_shrink is not None else 0.5,
+                        gradient_net=net if ddp_net is None else None)
+                    passes = 2 + diagnostic["sampled"]["num_steps"] + int(spec.needs_sd and active)
+                    # Velocity and gradient forwards batch both flow samples.
+                    # Euler sampling uses a single shared starting noise.
+                    diagnostic_forwards += passes * args.accum * world
+                    if reduce_scatter:
+                        flat.reset_gradients()
+                elif spec.fixed_pairing:
                     diagnostic = run_paired_diagnostics(
                         student=student, student_net=student_net, model=student, inputs=inputs,
                         batches=diagnostic_batches, device=device, world=world, accum=args.accum,
@@ -740,6 +858,9 @@ def main(argv: Sequence[str] | None = None) -> int:
 
             stats = torch.stack([window_fm, window_sd, window_rows, window_views, window_ref,
                                  *(window_pair[name] for name in pair_names)])
+            if spec.is_v3:
+                aug_stats = torch.tensor([aug_counts[key] for key in aug_keys], dtype=stats.dtype, device=device)
+                stats = torch.cat((stats, aug_stats))
             if dist.is_initialized():
                 dist.all_reduce(stats)
             stats = stats.cpu()
@@ -763,7 +884,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 "step_s": (now - started) / max(1, window_steps),
             }
             if spec.fixed_pairing:
-                values = dict(zip(pair_names, stats[5:].tolist(), strict=True))
+                values = dict(zip(pair_names, stats[5:5 + len(pair_names)].tolist(), strict=True))
                 total_rows = float(stats[2])
                 microbatches = (step + 1) * args.accum
                 record |= {
@@ -782,9 +903,24 @@ def main(argv: Sequence[str] | None = None) -> int:
                     "fm_perturbed": values["fm_perturbed"] / total_rows if total_rows else 0.0,
                     "sd_gap": values["gap"] / total_rows if total_rows else 0.0,
                 }
+                if spec.is_v3:
+                    counts = dict(zip(aug_keys, stats[5 + len(pair_names):].int().tolist(), strict=True))
+                    record["shared_rewrite_rate"] = counts["paraphrased"] / total_rows
+                    for side in ("clean", "perturbed"):
+                        drawn = {op: counts[f"{side}_{op}"] for op in SENSOR_OPS}
+                        record[f"sensor_{side}_counts"] = drawn
+                        record[f"sensor_{side}_rate"] = sum(drawn.values()) / total_rows
+                    aug_counts.clear()
                 if spec.paired_loss == "msd":
                     on = values["w_active"]
                     record["sd_active_rows"] = int(on)
+                    if spec.is_v3:
+                        both = values["both_active"]
+                        active_samples = values["active_samples"]
+                        record["sd_active_samples"] = int(active_samples)
+                        record["sd_both_active_rows"] = int(both)
+                        record["sd_direction_agree_rate"] = (
+                            values["direction_agree"] / both if both > 0 else 0.0)
                     if on > 0:
                         mean = values["w_sum"] / on
                         variance = max(values["w_sq"] / on - mean * mean, 0.0)
@@ -798,6 +934,15 @@ def main(argv: Sequence[str] | None = None) -> int:
                                 values["gap_interior"] / values["gap_active"]
                                 if values["gap_active"] > 0 else 0.0),
                         }
+                        if spec.is_v3:
+                            alpha_mean = values["alpha_sum"] / on
+                            alpha_var = max(values["alpha_sq"] / on - alpha_mean * alpha_mean, 0.0)
+                            record |= {
+                                "sd_alpha_mean": alpha_mean,
+                                "sd_alpha_std": alpha_var ** 0.5,
+                                "sd_alpha_zero_share": values["alpha_zero"] / on,
+                                "sd_alpha_one_share": values["alpha_one"] / on,
+                            }
             if mark is None:
                 record["rng_fingerprints"] = rank_fingerprints()
             else:

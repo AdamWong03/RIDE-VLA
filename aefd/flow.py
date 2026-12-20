@@ -19,7 +19,7 @@ from openpi.models_pytorch.pi0_pytorch import PI0Pytorch, make_att_2d_masks
 from torch import nn
 from transformers.models.gemma import modeling_gemma
 
-from aefd.packed_attention import block_offsets, packed_attention
+from aefd.packed_attention import block_offsets, flow_block_offsets, packed_attention, packed_flow_attention
 
 
 def set_attention(model: PI0Pytorch, backend: str = "sdpa") -> None:
@@ -74,6 +74,14 @@ def preprocess(model: PI0Pytorch, observation, *, image_keys: Sequence[str] | No
             return model._preprocess_observation(observation, train=train)
     else:
         return model._preprocess_observation(observation, train=train)
+    # Already-normalized NCHW frames need no transforms. Avoid the Python
+    # set operations and dynamic wrapper class in the generic OpenPI path
+    # so Dynamo can capture the fixed training observation in one graph.
+    if not train and all(key in observation.image_masks and key in observation.images
+                         and observation.images[key].shape[1:] == (3, *preprocessing_pytorch.IMAGE_RESOLUTION)
+                         for key in keys):
+        return ([observation.images[key] for key in keys], [observation.image_masks[key] for key in keys],
+                observation.tokenized_prompt, observation.tokenized_prompt_mask, observation.state)
     # ``train`` is forwarded when a caller explicitly requests openpi's augmentation.
     processed = preprocessing_pytorch.preprocess_observation_pytorch(observation, train=train,
                                                                      image_keys=keys)
@@ -105,7 +113,7 @@ def attention_forward(module, query: torch.Tensor, key: torch.Tensor, value: tor
 
 def joint_layers(model: PI0Pytorch, prefix: torch.Tensor, prefix_pad: torch.Tensor, prefix_att: torch.Tensor,
                  suffix: torch.Tensor, suffix_pad: torch.Tensor, suffix_att: torch.Tensor,
-                 adarms_cond: torch.Tensor, *, packed: bool = False) -> torch.Tensor:
+                 adarms_cond: torch.Tensor, *, packed: bool = False, samples: int = 1) -> torch.Tensor:
     """One joint prefix/suffix pass, exact openpi arithmetic with single-level checkpointing.
 
     Calling ``PaliGemmaWithExpertModel.forward`` inside ``model._apply_checkpoint`` double-checkpoints
@@ -116,8 +124,18 @@ def joint_layers(model: PI0Pytorch, prefix: torch.Tensor, prefix_pad: torch.Tens
     when ``--no-grad-checkpoint`` is passed.
     """
     towers = [model.paligemma_with_expert.paligemma.language_model, model.paligemma_with_expert.gemma_expert.model]
-    pad_masks = torch.cat([prefix_pad, suffix_pad], dim=1)
-    position_ids = torch.cumsum(pad_masks, dim=1) - 1
+    batch, prefix_len = prefix_pad.shape
+    suffix_len = suffix.shape[1]
+    if samples == 1:
+        pad_masks = torch.cat([prefix_pad, suffix_pad], dim=1)
+        position_ids = torch.cumsum(pad_masks, dim=1) - 1
+    else:
+        # The expert keeps B*K rows for separate time conditioning. Only
+        # attention sees [B, prefix + K*suffix], and every suffix starts at
+        # exactly the same RoPE position, immediately after the valid prefix.
+        prefix_pos = prefix_pad.cumsum(dim=1) - 1
+        suffix_pos = suffix_pad.cumsum(dim=1).view(batch, samples, suffix_len)
+        position_ids = torch.cat((prefix_pos, prefix_pos[:, -1:] + suffix_pos.flatten(1)), dim=1)
     rotary = model.paligemma_with_expert.paligemma.model.language_model.rotary_emb
     head_dim = towers[0].layers[0].self_attn.head_dim
     query_dtype = towers[0].layers[0].self_attn.q_proj.weight.dtype
@@ -125,10 +143,20 @@ def joint_layers(model: PI0Pytorch, prefix: torch.Tensor, prefix_pad: torch.Tens
                        device=prefix.device, dtype=query_dtype)
     cos, sin = rotary(sink, position_ids)
     if packed:
-        mask = block_offsets(prefix_pad, suffix.shape[1])
+        mask = (block_offsets(prefix_pad, suffix_len) if samples == 1
+                else flow_block_offsets(prefix_pad, suffix_len, samples))
     else:
-        att_masks = torch.cat([prefix_att, suffix_att], dim=1)
-        mask = model._prepare_attention_masks_4d(make_att_2d_masks(pad_masks, att_masks))
+        if samples > 1:
+            pad_masks = torch.cat((prefix_pad, suffix_pad.reshape(batch, -1)), dim=1)
+        att_masks = torch.cat((prefix_att, suffix_att.reshape(batch, -1)), dim=1)
+        visible = make_att_2d_masks(pad_masks, att_masks)
+        if samples > 1:
+            # The causal block mask already hides all actions from the
+            # prefix. Also hide every other sample from each action block.
+            groups = torch.arange(samples * suffix_len, device=prefix.device) // suffix_len
+            same = groups[:, None] == groups[None, :]
+            visible = visible & torch.nn.functional.pad(same, (prefix_len, 0, prefix_len, 0), value=True)
+        mask = model._prepare_attention_masks_4d(visible)
         if getattr(towers[0].config, "_attn_implementation", "eager") == "sdpa":
             mask = mask.to(dtype=query_dtype)
     cond = [None, adarms_cond]
@@ -139,7 +167,7 @@ def joint_layers(model: PI0Pytorch, prefix: torch.Tensor, prefix_pad: torch.Tens
             layer = towers[index].layers[layer_index]
             hidden, gate = layer.input_layernorm(hidden, cond=cond_pair[index])
             gates.append(gate)
-            shape = (*hidden.shape[:-1], -1, layer.self_attn.head_dim)
+            shape = (batch, prefix_len if index == 0 else samples * suffix_len, -1, layer.self_attn.head_dim)
             queries.append(layer.self_attn.q_proj(hidden).view(shape))
             keys.append(layer.self_attn.k_proj(hidden).view(shape))
             values.append(layer.self_attn.v_proj(hidden).view(shape))
@@ -147,8 +175,12 @@ def joint_layers(model: PI0Pytorch, prefix: torch.Tensor, prefix_pad: torch.Tens
         if packed:
             query, key = modeling_gemma.apply_rotary_pos_emb(
                 torch.cat(queries, dim=1), torch.cat(keys, dim=1), cos, sin, unsqueeze_dim=2)
-            out = packed_attention(query, key, torch.cat(values, dim=1), attention_mask,
-                                   prefix.shape[1], attention.scaling)
+            value = torch.cat(values, dim=1)
+            if samples == 1:
+                out = packed_attention(query, key, value, attention_mask, prefix_len, attention.scaling)
+            else:
+                out = packed_flow_attention(query, key, value, attention_mask, prefix_len,
+                                            attention.scaling, samples)
         else:
             query, key, value = (torch.cat([x.transpose(1, 2) for x in pair], dim=2)
                                  for pair in (queries, keys, values))
@@ -159,7 +191,7 @@ def joint_layers(model: PI0Pytorch, prefix: torch.Tensor, prefix_pad: torch.Tens
         outputs, start = [], 0
         for index, (tower, hidden) in enumerate(zip(towers, hidden_pair, strict=True)):
             layer = tower.layers[layer_index]
-            end = start + hidden.shape[1]
+            end = start + queries[index].shape[1]
             if layer_index == last_layer and index == 0:
                 # The action head reads only the expert suffix; the last VLM layer's output
                 # projection, residual and MLP are discarded.
@@ -169,6 +201,8 @@ def joint_layers(model: PI0Pytorch, prefix: torch.Tensor, prefix_pad: torch.Tens
             weights = layer.self_attn.o_proj.weight
             attn_out = out if out.dtype == weights.dtype else out.to(weights.dtype)
             attn_out = layer.self_attn.o_proj(attn_out[:, start:end])
+            if index == 1 and samples > 1:
+                attn_out = attn_out.reshape_as(hidden)
             attn_out = modeling_gemma._gated_residual(hidden, attn_out, gates[index])
             residual = attn_out
             attn_out, gate = layer.post_attention_layernorm(attn_out, cond=cond_pair[index])
@@ -210,26 +244,42 @@ def flow_pass(model: PI0Pytorch, observation, x_t: torch.Tensor, time: torch.Ten
 
 def flow_core(model: PI0Pytorch, prepared, x_t: torch.Tensor, time: torch.Tensor, *,
               packed: bool = False) -> torch.Tensor:
-    """The joint pass on already-preprocessed inputs: embeddings, attention, layers, head."""
+    """Joint pass on one prefix and either one flow or K independent flows per view."""
     images, img_masks, lang_tokens, lang_masks, state = prepared
     prefix, prefix_pad, prefix_att = model.embed_prefix(images, img_masks, lang_tokens, lang_masks)
-    # ``embed_suffix`` does not cast: openpi's loader leaves the action expert in whatever dtype
-    # the checkpoint has, so the flow state and time go in at that dtype (float32 here only for
-    # a float32 checkpoint, bf16 for the bf16 weights we train)
-    emb_dtype = model.action_in_proj.weight.dtype
-    suffix, suffix_pad, suffix_att, adarms_cond = model.embed_suffix(
-        state, x_t.to(dtype=emb_dtype), time.to(dtype=emb_dtype))
+    multiple = x_t.ndim == 4
+    samples, batch = (time.shape if multiple else (1, time.shape[0]))
+    if multiple:
+        # Keep the K samples of each view adjacent in the expert tower.
+        x_t = x_t.transpose(0, 1).flatten(0, 1)
+        time = time.transpose(0, 1).flatten()
+        state = state.repeat_interleave(samples, dim=0)
+    dtype = model.action_in_proj.weight.dtype
+    suffix, suffix_pad, suffix_att, cond = model.embed_suffix(state, x_t.to(dtype), time.to(dtype))
     if bf16(model):
-        prefix = prefix.to(dtype=torch.bfloat16)
-        suffix = suffix.to(dtype=torch.bfloat16)
+        prefix, suffix = prefix.bfloat16(), suffix.bfloat16()
+    out = joint_layers(model, prefix, prefix_pad, prefix_att, suffix, suffix_pad, suffix_att,
+                       cond, packed=packed, samples=samples)
+    # A released checkpoint may retain a float32 action head. Losses always use float32.
+    out = model.action_out_proj(out[:, -model.config.action_horizon:].to(model.action_out_proj.weight.dtype)).float()
+    return out.unflatten(0, (batch, samples)).transpose(0, 1) if multiple else out
 
-    suffix_out = joint_layers(model, prefix, prefix_pad, prefix_att, suffix, suffix_pad, suffix_att,
-                              adarms_cond, packed=packed)
-    # the head keeps the checkpoint's dtype (openpi's loader converts only the paligemma, so a
-    # released checkpoint has it in float32); the loss wants float32
-    head = model.action_out_proj.weight.dtype
-    out = model.action_out_proj(suffix_out[:, -model.config.action_horizon:].to(head))
-    return out.to(dtype=torch.float32)
+
+def flow_samples_pass(model: PI0Pytorch, observation, x_t: torch.Tensor, time: torch.Tensor, *,
+                      image_keys: Sequence[str] | None = None, train: bool = False,
+                      packed: bool = False) -> torch.Tensor:
+    """K flow samples sharing one observation prefix; returns ``(K, B, H, A)`` float32.
+
+    ``x_t`` is ``(K, B, H, A)`` and ``time`` is ``(K, B)``. Each vision and
+    language layer runs once. The expert processes K independent action
+    blocks, all of which propagate gradients into the same prefix.
+    """
+    if x_t.ndim != 4 or time.ndim != 2 or time.shape != x_t.shape[:2]:
+        raise ValueError(f"expected x_t [K,B,H,A] and time [K,B], got {tuple(x_t.shape)} / {tuple(time.shape)}")
+    if x_t.shape[0] < 1:
+        raise ValueError("at least one flow sample is required")
+    prepared = preprocess(model, observation, image_keys=image_keys, train=train)
+    return flow_core(model, prepared, x_t, time, packed=packed)
 
 
 class VelocityNet(nn.Module):
@@ -249,6 +299,9 @@ class VelocityNet(nn.Module):
 
     def forward(self, observation, x_t: torch.Tensor, time: torch.Tensor,
                 train: bool = False) -> torch.Tensor:
+        if x_t.ndim == 4:
+            return flow_samples_pass(self.model, observation, x_t, time,
+                                     image_keys=self.image_keys, train=train, packed=self.packed)
         return flow_pass(self.model, observation, x_t, time, image_keys=self.image_keys,
                          train=train, packed=self.packed)
 

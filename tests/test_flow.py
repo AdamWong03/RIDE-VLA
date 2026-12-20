@@ -34,7 +34,7 @@ from openpi.models.model import Observation
 from openpi.models_pytorch.pi0_pytorch import PI0Pytorch
 from torch import nn
 
-from aefd.flow import flow_pass, set_attention
+from aefd.flow import flow_pass, flow_samples_pass, set_attention
 from aefd.model import CAMERA_SLOTS, PAD_SLOT, freeze_unused_parameters, model_config
 from aefd.train import flow_terms, is_expert_param, sd_row_loss
 
@@ -332,6 +332,33 @@ def test_static_image_keys_matches_full_pass_within_bf16_rounding(model):
         full = flow_pass(model, obs, x_t, time)
         trimmed = flow_pass(model, obs, x_t, time, image_keys=CAMERA_SLOTS)
     torch.testing.assert_close(trimmed, full, rtol=1e-2, atol=1e-2)
+
+
+@pytest.mark.skipif(not torch.cuda.is_available() or torch.cuda.get_device_capability()[0] < 8
+                    or not torch.backends.cuda.is_flash_attention_available(), reason="requires CUDA FlashAttention")
+@torch.no_grad()
+def test_v3_packed_flow_graph_matches_independent_flows_with_mixed_padding(model):
+    from aefd.model import WRIST_MASKED_SLOTS
+
+    obs = observation(seed=42)
+    states, times = [], []
+    for seed in (43, 44):
+        actions, noise, time = flow_batch(model, seed=seed)
+        states.append(flow_terms(actions, noise, time)[0])
+        times.append(time)
+    x, t = torch.stack(states), torch.stack(times)
+    reference = torch.stack([flow_pass(model, obs, x[k], t[k], image_keys=WRIST_MASKED_SLOTS)
+                             for k in range(2)])
+    # Capture the production preprocessor, RoPE and attention graph without
+    # paying for an Inductor build on every test run.
+    packed = torch.compile(flow_samples_pass, backend="eager", fullgraph=True, dynamic=False)
+    output = packed(model, obs, x, t, image_keys=WRIST_MASKED_SLOTS, packed=True)
+    torch.testing.assert_close(output, reference, atol=2e-2, rtol=2e-2)
+    x[1] += 3
+    t[1] = 1 - t[1]
+    changed = packed(model, obs, x, t, image_keys=WRIST_MASKED_SLOTS, packed=True)
+    assert torch.equal(changed[0], output[0])
+    assert not torch.equal(changed[1], output[1])
 
 
 def test_wrist_masked_image_keys_matches_a_zero_wrist_slot_with_mask_false(model):

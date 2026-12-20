@@ -2,6 +2,8 @@
 init: /path/to/pi05_base_jax2pt
 norm_stats: /path/to/libero/norm_stats.json
 data: /path/to/pairs_v2
+# Paired v2 uses this path. V3 also looks for pairs_camera_v3_min10/train
+# beside pairs_v2. Use --data for a separately located v3 build.
 paired_data: /path/to/pairs_fixed_v2/train
 paraphrase_file: data/paraphrases_libero_v1.json
 output_root: runs

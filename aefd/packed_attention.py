@@ -61,3 +61,49 @@ def packed_attention(query, key, value, offsets, prefix, scale):
     out = _FlashAttention.apply(query.flatten(0, 1), pack(key), pack(value), cu_q, cu_k,
                                 max(prefix, total - prefix), max(total, 2 * prefix), scale)
     return out.view_as(query)
+
+
+def flow_block_offsets(prefix_mask, suffix_length, samples):
+    """Build static-storage sequence boundaries for K independent flow samples.
+
+    Each observation has one bidirectional prefix and K bidirectional action
+    blocks. A separate, empty query range consumes each block's trailing text
+    padding. Lengths stay on-device even when different prompts share a batch.
+    """
+    batch, prefix = prefix_mask.shape
+    valid = prefix_mask.sum(dim=1, dtype=torch.int32)
+    rows = torch.arange(batch, dtype=torch.int32, device=prefix_mask.device)
+
+    def offsets(*, keys):
+        stride = suffix_length + (prefix if keys else 0)
+        width = prefix + samples * stride
+        start = rows * width
+        groups = [start, start + valid]
+        for k in range(samples):
+            action = start + prefix + k * stride
+            end = action + suffix_length
+            groups.extend((action, end + valid if keys else end))
+        tail = torch.full((1,), batch * width, dtype=torch.int32, device=rows.device)
+        return torch.cat((torch.stack(groups, dim=1).flatten(), tail))
+
+    return offsets(keys=False), offsets(keys=True)
+
+
+def packed_flow_attention(query, key, value, offsets, prefix, scale, samples):
+    """One FlashAttention call for the prefix and all K independent action blocks.
+
+    Q order is [prefix, suffix_0, ...]. K/V order is [prefix, suffix_0, prefix,
+    suffix_1, prefix, ...]. Each suffix sees its own actions and just the valid
+    prefix. RoPE is applied before packing. Autograd sums all prefix gradients.
+    """
+    def pack(x):
+        p = x[:, :prefix]
+        parts = [p]
+        for suffix in x[:, prefix:].chunk(samples, dim=1):
+            parts.extend((suffix, p))
+        return torch.cat(parts, dim=1).flatten(0, 1)
+
+    suffix_length = (query.shape[1] - prefix) // samples
+    out = _FlashAttention.apply(query.flatten(0, 1), pack(key), pack(value), *offsets,
+                                max(prefix, suffix_length), prefix + suffix_length, scale)
+    return out.view_as(query)

@@ -26,11 +26,44 @@ update per optimizer step. The ablations share the same student inputs and deplo
 In AEFD and `same_view`, `λ(u)` is zero for updates 1–2,000, ramps linearly to `0.07`
 over updates 2,001–4,000, and stays there through update 30,000. The deployment
 EMA advances in every run from the first update. In `augfm`, `λ(u)` stays zero.
-The default schedule uses 30k updates, global microbatch 64 × accumulation 4 at 8 ranks
+The historical arms use 30k updates, global microbatch 64 × accumulation 4 at 8 ranks
 (effective batch 256, 7.68M rows), LR 5e-5 → 3e-5 with 1k warmup, online augmentation
 probability 0.6 and paraphrase probability 0.5.
 
-### Paired-protocol arms
+### Camera pairs v3
+
+The [v3 design](docs/experiments/2026-12-20-paired-v3-plan.md) and
+[execution plan](docs/experiments/2026-12-20-paired-v3-execution-plan.md) use all 2,000
+demonstrations. The cache holds 338,575 same-state pairs with two external camera
+poses. In `pairs_camera_v3_min10`, a perturbed first frame must retain at least
+`min(10, clean target pixels)` for each target. The loader still supports legacy
+v3 manifests. Each pair shares one instruction, with a 50% chance of a verified
+rewrite. Each view gets independent color jitter and a 30% chance of one
+of seven mild sensor operations. Training and evaluation mask the wrist.
+
+All three arms share the image and language prefix across two flow samples per view.
+The [v3 defaults](aefd/arms.py) use 192 pairs per update (`--batch 64 --accum 3`).
+C uses flow matching alone.
+D adds symmetric MSE and E uses demonstration-guided mutual distillation. Both
+coefficients ramp to 0.10 over the first 500 updates.
+
+Set `DATA_ROOT` to the LIBERO directory containing `hdf5/` and the camera cache.
+The training previews use `configs/machine.local.yaml`. Check that the three
+manifest digests match and that `min_target_pixels` is 10.
+
+```bash
+# Optional read-only check of the existing cache. A fresh build uses VERSION=v3 bash scripts/build_paired.sh.
+.venv/bin/python -m aefd.data.paired_cache --version v3 --verify \
+    --data-root "$DATA_ROOT" --out "$DATA_ROOT/pairs_camera_v3_min10"
+for arm in paired_fm_v3 paired_mse_v3 paired_msd_v3; do
+    bash scripts/cluster_train.sh "$arm" --data "$DATA_ROOT/pairs_camera_v3_min10/train" --tag _s42 --dry-run
+done
+```
+
+Use the 30k `final_ema` checkpoints for standard LIBERO and LIBERO-Plus. The v3
+training set includes the old development episodes, so they cannot serve as a held-out test.
+
+### Paired-protocol arms (v2)
 
 Five arms of the [December 18 design](docs/experiments/2026-12-18-demonstration-guided-mutual-self-distillation.md)
 use the online model without an EMA teacher. They are `clean_fm` (A), `pert_fm` (B),

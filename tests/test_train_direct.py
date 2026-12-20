@@ -19,10 +19,12 @@ from aefd.train import (
     _prepare_accumulation_buckets,
     build_reference_model,
     direct_step,
+    lr_at,
     optimizer_ema_step,
     parse_args,
     rng_fingerprint,
     sd_row_loss,
+    sd_weight,
     trainable_parameter_report,
 )
 
@@ -353,6 +355,50 @@ def test_parser_forces_the_paired_protocol_contract_onto_new_arms():
     assert parse_args(argv_for("aefd")).paraphrase_prob == 0.5
     with pytest.raises(SystemExit):
         parse_args(argv_for("paired_msd", **{"--sd-lambda": "0"}))
+
+
+def test_v3_parser_defaults_match_the_camera_protocol():
+    for arm in ("paired_fm_v3", "paired_mse_v3", "paired_msd_v3"):
+        args = parse_args(argv_for(arm))
+        assert (args.steps, args.batch, args.accum) == (30_000, 64, 3)
+        assert (args.lr, args.min_lr, args.warmup) == (5e-5, 5e-6, 1_000)
+        assert (args.sd_start, args.sd_ramp) == (0, 500)
+        assert args.online_aug_prob == 0.0
+        assert args.paraphrase_prob == 0.5
+        assert args.sensor_aug_prob == 0.3
+        assert args.packed_attention
+        assert args.compact_vocab
+        assert args.paired_sync == "reduce-scatter"
+        assert args.save_every == 10_000
+    assert parse_args(argv_for("paired_msd_v3")).sd_lambda == pytest.approx(0.10)
+    assert parse_args(argv_for("paired_mse_v3")).sd_lambda == pytest.approx(0.10)
+    assert parse_args(argv_for("paired_fm_v3")).sd_lambda == 0.0
+    # Explicit overrides still win over the v3 defaults.
+    args = parse_args(argv_for("paired_msd_v3", **{"--accum": "2", "--min-lr": "3e-5",
+                                                  "--sensor-aug-prob": "0", "--paraphrase-prob": "1"}))
+    assert (args.accum, args.min_lr) == (2, 3e-5)
+    assert (args.sensor_aug_prob, args.paraphrase_prob) == (0.0, 1.0)
+    for value in ("nan", "-0.1", "1.01"):
+        with pytest.raises(SystemExit):
+            parse_args(argv_for("paired_fm_v3", **{"--sensor-aug-prob": value}))
+    with pytest.raises(SystemExit):
+        parse_args(argv_for("paired_msd", **{"--sensor-aug-prob": "0.1"}))
+    # Historical defaults are unchanged by the conditional parser defaults.
+    assert parse_args(argv_for("paired_msd")).accum == 4
+
+
+def test_v3_schedule_endpoints_are_one_based_without_changing_v2():
+    args = parse_args(argv_for("paired_msd_v3"))
+    assert lr_at(0, args) == pytest.approx(5e-8)
+    assert lr_at(999, args) == pytest.approx(5e-5)
+    assert lr_at(29_999, args) == pytest.approx(5e-6)
+    assert lr_at(998, args) < lr_at(999, args) > lr_at(1_000, args)
+    assert lr_at(29_998, args) > lr_at(29_999, args)
+    for update, value in ((1, 0.0002), (250, 0.05), (500, 0.10), (30_000, 0.10)):
+        assert sd_weight(update - 1, lam=args.sd_lambda, start=args.sd_start, ramp=args.sd_ramp) == pytest.approx(value)
+    legacy = parse_args(argv_for("paired_msd"))
+    assert lr_at(999, legacy) == legacy.lr * 1_000 / 1_001
+    assert lr_at(1_000, legacy) == legacy.lr
 
 
 def test_paired_fm_and_msd_step_gradients_reach_the_shared_model():

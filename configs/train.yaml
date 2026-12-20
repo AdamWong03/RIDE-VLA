@@ -1,5 +1,6 @@
 # AEFD from Base. Both ablations use this schedule and the same student inputs.
 # Machine paths live in configs/machine.local.yaml (untracked; see machine.example.yaml).
+# The three paired v3 arms apply V3_DEFAULTS in aefd/arms.py before machine and CLI overrides.
 defaults:
   steps: 30000
   batch: 64

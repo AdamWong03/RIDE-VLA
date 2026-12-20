@@ -105,6 +105,9 @@ def test_training_token_limit_keeps_valid_tokens_and_rejects_truncation(monkeypa
     # in the real paraphrase bank and must survive both training paths.
     exact = Inputs(statistics(), discrete_state=False, max_token_len=32, reject_truncation=True)
     text = "x" * 30
+    exact.bank_arrays({"move": [text]}, check_limit=True)
+    with pytest.raises(ValueError, match="training limit"):
+        exact.bank_arrays({"move": [text + "x"]}, check_limit=True)
     for encoder in (exact, exact.with_packed_prompts({"move": [text, text + "x"]})):
         x, m = encoder.prompt([text, "move"], "cpu")
         assert x.is_contiguous()

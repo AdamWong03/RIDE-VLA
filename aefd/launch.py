@@ -11,7 +11,9 @@ from pathlib import Path
 import click
 import yaml
 
-from aefd.arms import ARMS, MAIN_ARM, arm_spec
+from aefd.arms import ARMS, MAIN_ARM, V3_DEFAULTS, arm_spec
+from aefd.data.paired_protocol import PROTOCOL_V3, V3_MIN_TARGET_PIXELS, camera_manifest_identity, read_manifest
+from aefd.data.sensor_v3 import sensor_config
 
 REPO = Path(__file__).resolve().parents[1]
 TRAIN_CONFIG = REPO / "configs" / "train.yaml"
@@ -34,8 +36,60 @@ def _load_yaml(path: Path) -> dict:
     return loaded
 
 
+def _camera_training_path(settings: dict) -> Path:
+    """Honor a rebuilt v3 cache even when it has a different directory name."""
+    data = _path(settings["data"])
+    candidates = [data]
+    if settings.get("paired_data"):
+        candidates.append(_path(settings["paired_data"]))
+    for candidate in candidates:
+        if candidate.name != "train":
+            continue
+        manifest = candidate.parent / "train.json"
+        if candidate.parent.name in ("pairs_camera_v3", f"pairs_camera_v3_min{V3_MIN_TARGET_PIXELS}"):
+            return candidate
+        if manifest.is_file():
+            try:
+                if json.loads(manifest.read_bytes()).get("protocol") == PROTOCOL_V3:
+                    return candidate
+            except (ValueError, AttributeError) as exc:
+                raise click.ClickException(f"Invalid paired manifest at {manifest}: {exc}") from exc
+    root = data.parent.parent if data.name == "train" else data.parent
+    for name in (f"pairs_camera_v3_min{V3_MIN_TARGET_PIXELS}", "pairs_camera_v3"):
+        sibling = root / name / "train"
+        if sibling.is_dir() and (sibling.parent / "train.json").is_file():
+            return sibling
+    return data
+
+
+def _camera_manifest_summary(data: Path) -> dict:
+    """Check the same bytes for dry runs and real launches, before starting torchrun."""
+    path = data.parent / "train.json"
+    if data.name != "train" or not path.is_file():
+        raise click.ClickException(f"{PROTOCOL_V3} requires a train/ directory with train.json: {path}")
+    try:
+        manifest, digest = read_manifest(path, "train")
+        identity = camera_manifest_identity(path.parent, manifest, digest)
+        records = manifest["records"]
+        if not records or any(int(row["frames"]) < 1 for row in records):
+            raise ValueError("empty training manifest or demonstration")
+        return {
+            "sha256": digest,
+            "tasks": len({(row["suite"], row["task"]) for row in records}),
+            "demonstrations": len(records),
+            "frame_pairs": sum(int(row["frames"]) for row in records),
+            "wrist_mask": manifest["wrist_mask"],
+            "min_target_pixels": identity["min_target_pixels"],
+        }
+    except (KeyError, TypeError, ValueError, AttributeError) as exc:
+        raise click.ClickException(f"Invalid {PROTOCOL_V3} training data at {path}: {exc}") from exc
+
+
 def build_settings(config_path: Path, arm: str, overrides: dict) -> dict:
-    defaults = _load_yaml(TRAIN_CONFIG).get("defaults", {})
+    defaults = dict(_load_yaml(TRAIN_CONFIG).get("defaults", {}))
+    spec = arm_spec(arm)
+    if spec.is_v3:
+        defaults.update(V3_DEFAULTS)
     machine = _load_yaml(config_path)
     unknown = set(machine) - set(MACHINE_KEYS) - set(defaults)
     if unknown:
@@ -49,12 +103,19 @@ def build_settings(config_path: Path, arm: str, overrides: dict) -> dict:
         raise click.ClickException("--gpus must be a positive integer")
     if settings.get("benchmark"):
         settings.update(log_every=1, save_every=0, diagnostics=False)
-    spec = arm_spec(arm)
     if not spec.needs_sd:
         settings["sd_lambda"] = 0.0
     if not spec.online_aug:
         settings["online_aug_prob"] = 0.0
-    if spec.fixed_pairing:
+    if not spec.is_v3 and overrides.get("sensor_aug_prob") is not None:
+        raise click.ClickException("--sensor-aug-prob is only available for paired v3 arms")
+    if spec.is_v3:
+        for key in ("paraphrase_prob", "sensor_aug_prob"):
+            if not 0 <= float(settings[key]) <= 1:
+                raise click.ClickException(f"{key} must be in [0, 1]")
+        if overrides.get("data") is None:
+            settings["data"] = _camera_training_path(settings)
+    elif spec.fixed_pairing:
         settings["paraphrase_prob"] = 1.0
         if overrides.get("data") is None:
             if settings.get("paired_data"):
@@ -70,7 +131,7 @@ def build_settings(config_path: Path, arm: str, overrides: dict) -> dict:
     return settings
 
 
-def build_command(settings: dict) -> tuple[list[str], dict[str, str], Path]:
+def build_command(settings: dict, *, preview: dict | None = None) -> tuple[list[str], dict[str, str], Path]:
     arm = settings["arm"]
     if arm not in ARMS:
         raise click.ClickException(f"unknown arm {arm!r}")
@@ -95,6 +156,11 @@ def build_command(settings: dict) -> tuple[list[str], dict[str, str], Path]:
             raise click.ClickException(f"{label} is missing: {path}")
     if init.name != "pi05_base_jax2pt":
         raise click.ClickException(f"direct-from-Base needs pi05_base_jax2pt, got {init}")
+    spec = arm_spec(arm)
+    if spec.is_v3:
+        manifest = _camera_manifest_summary(data)
+        if preview is not None:
+            preview["train_manifest"] = manifest
     if any((out / name).exists() for name in ("args.json", "metrics.jsonl", "final", "final_ema")):
         raise click.ClickException(f"existing run at {out}; choose a fresh --tag or --out")
 
@@ -147,6 +213,8 @@ def build_command(settings: dict) -> tuple[list[str], dict[str, str], Path]:
         "--save-every", str(int(settings["save_every"])),
         "--workers", str(int(settings["workers"])),
     ]
+    if spec.is_v3:
+        train_args.extend(["--sensor-aug-prob", str(settings["sensor_aug_prob"])])
     train_args.append("--grad-checkpoint" if settings["grad_checkpoint"] else "--no-grad-checkpoint")
     train_args.append("--compile" if settings["compile"] else "--no-compile")
     train_args.append("--compact-vocab" if settings["compact_vocab"] else "--no-compact-vocab")
@@ -198,6 +266,10 @@ def _tee(command: list[str], env: dict[str, str], out: Path) -> int:
 @click.option("--lr", type=float, default=None)
 @click.option("--min-lr", type=float, default=None)
 @click.option("--warmup", type=int, default=None)
+@click.option("--paraphrase-prob", type=click.FloatRange(0, 1), default=None,
+              help="Verified rewrite probability per pair for v3. V2 keeps fixed rewrites.")
+@click.option("--sensor-aug-prob", type=click.FloatRange(0, 1), default=None,
+              help="Probability of one mild sensor operation, independently per v3 view.")
 @click.option("--train-max-token-len", type=int, default=None)
 @click.option("--sd-start", type=int, default=None)
 @click.option("--sd-ramp", type=int, default=None)
@@ -215,7 +287,8 @@ def _tee(command: list[str], env: dict[str, str], out: Path) -> int:
 @click.option("--diagnostics/--no-diagnostics", default=None)
 @click.option("--dry-run", is_flag=True, help="Print the launch command and exit.")
 def main(arm, config_path, init, norm_stats, data, paraphrase_file, out, output_root, gpus,
-         steps, batch, accum, workers, lr, min_lr, warmup, train_max_token_len, sd_start, sd_ramp,
+         steps, batch, accum, workers, lr, min_lr, warmup, paraphrase_prob, sensor_aug_prob,
+         train_max_token_len, sd_start, sd_ramp,
          sd_lambda, seed, tag, grad_checkpoint, compile_, compact_vocab, packed_attention,
          paired_sync, benchmark, fused_ema, diagnostics, dry_run):
     """Train a direct-from-Base arm. The default arm is aefd.
@@ -223,13 +296,16 @@ def main(arm, config_path, init, norm_stats, data, paraphrase_file, out, output_
     Historical arms: augfm removes distillation, same_view keeps the EMA teacher and gives
     it the student's exact augmented observation. The paired-protocol arms are clean_fm,
     pert_fm, paired_fm, paired_mse and paired_msd; they use the wrists-masked fixed-pairing
-    data contract of the December 18 design.
+    data contract of the December 18 design. The camera-only full-training arms are
+    paired_fm_v3, paired_mse_v3 and paired_msd_v3 (K=2 Beta(2,3) flows, shared
+    prompt draw, independent color and sensor augmentation, pairs_camera_v3_min10/train).
     """
     overrides = {
         "init": init, "norm_stats": norm_stats, "data": data,
         "paraphrase_file": paraphrase_file, "out": out, "output_root": output_root,
         "gpus": gpus, "steps": steps, "batch": batch, "accum": accum, "workers": workers,
         "lr": lr, "min_lr": min_lr,
+        "paraphrase_prob": paraphrase_prob, "sensor_aug_prob": sensor_aug_prob,
         "warmup": warmup, "train_max_token_len": train_max_token_len,
         "sd_start": sd_start, "sd_ramp": sd_ramp, "sd_lambda": sd_lambda,
         "seed": seed, "tag": tag, "grad_checkpoint": grad_checkpoint, "compile": compile_,
@@ -238,12 +314,25 @@ def main(arm, config_path, init, norm_stats, data, paraphrase_file, out, output_
         "fused_ema": fused_ema, "diagnostics": diagnostics,
     }
     settings = build_settings(config_path, arm, overrides)
-    command, env, out_dir = build_command(settings)
+    preview = {}
+    command, env, out_dir = build_command(settings, preview=preview if dry_run else None)
     if dry_run:
-        preview = {"command": command, "cwd": str(REPO), "out": str(out_dir),
-                   "env": {key: env[key] for key in ("AEFD_CACHE", "OPENPI_DATA_HOME", "PYTHONPATH")
-                           if key in env}}
-        if arm_spec(arm).fixed_pairing:
+        preview.update(command=command, cwd=str(REPO), out=str(out_dir),
+                       env={key: env[key] for key in ("AEFD_CACHE", "OPENPI_DATA_HOME", "PYTHONPATH")
+                            if key in env})
+        spec = arm_spec(arm)
+        if spec.is_v3:
+            preview["paired_v3"] = {
+                "pairs_per_update": int(settings["batch"]) * int(settings["accum"]),
+                "flow_samples": spec.flow_samples,
+                "time_beta": list(spec.time_beta or ()),
+                "color_aug": spec.color_aug,
+                "shared_prompt": spec.shared_prompt,
+                "paraphrase_prob": settings["paraphrase_prob"],
+                "sensor_aug": sensor_config(settings["sensor_aug_prob"]),
+                "consistency_shrink": spec.consistency_shrink,
+            }
+        elif spec.fixed_pairing:
             cache = _path(settings["data"]).parent
             if (cache / "dev.json").is_file() and not (cache / "train.json").is_file():
                 preview["warning"] = ("No train.json found. Legacy pairs_fixed_v1 lacks full XML replay and "

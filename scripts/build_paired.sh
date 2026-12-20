@@ -1,29 +1,64 @@
 #!/usr/bin/env bash
 # Build the strict paired cache on one node: one rank per GPU, then merge the reports.
 #
-#   bash scripts/build_paired.sh            # all suites into $DATA_ROOT/pairs_fixed_v2
-#   GPUS=2 SUITES=libero_goal bash scripts/build_paired.sh
+#   bash scripts/build_paired.sh                  # all suites into $DATA_ROOT/pairs_fixed_v2
+#   VERSION=v3 bash scripts/build_paired.sh       # v3 into $DATA_ROOT/pairs_camera_v3_min10
+#   VERSION=v3 GPUS=1 SUITES=libero_goal LIMIT_TASKS=1 LIMIT_DEMOS=1 \
+#     PAIRS_OUT="$DATA_ROOT/pairs_camera_v3_sample" bash scripts/build_paired.sh
 #
-# Env: DATA_ROOT (LIBERO data root with hdf5/ and <suite>_no_noops_1.0.0_lerobot/),
-#      PAIRS_OUT (default $DATA_ROOT/pairs_fixed_v2), LIBERO_HOME, PYTHON,
-#      GPUS, SUITES, LIMIT_TASKS, SEED, SPLIT_SEED, DEV_FRACTION, PARAPHRASE_FILE.
+# Env: DATA_ROOT (LIBERO data root with hdf5/, plus the LeRobot suites for v2),
+#      VERSION (v2 default, or v3 when PAIRS_OUT contains pairs_camera_v3),
+#      PAIRS_OUT, MIN_TARGET_PIXELS (v3 default 10, original v3 used 1),
+#      LIBERO_HOME, LIBC_ENV (glvnd libEGL prefix), PYTHON, GPUS, SUITES,
+#      LIMIT_TASKS, LIMIT_DEMOS (v3), SEED, SPLIT_SEED, DEV_FRACTION, PARAPHRASE_FILE.
 set -euo pipefail
 
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 REPO=$(dirname "$HERE")
 
+INHERITED_LD_LIBRARY_PATH=${LD_LIBRARY_PATH:-}
 if [ -f "$REPO/.env" ]; then set -a; . "$REPO/.env"; set +a; fi
+# A fresh cluster pod ships only the driver's libEGL_nvidia.so.0: the glvnd libEGL and
+# vendor directory live in the shared NFS environment (same setup as scripts/build_pairs.sh).
+LIBC_ENV=${LIBC_ENV:-${MAGICK_HOME:-/nfs/ofs-llm-ssd/user/shengrenren_i/envs/bin}}
 
-: "${DATA_ROOT:?set DATA_ROOT to the LIBERO data root containing hdf5/ and the LeRobot suites}"
+: "${DATA_ROOT:?set DATA_ROOT to the LIBERO data root containing hdf5/}"
 : "${LIBERO_HOME:?set LIBERO_HOME to a LIBERO checkout}"
-PAIRS_OUT=${PAIRS_OUT:-$DATA_ROOT/pairs_fixed_v2}
+VERSION=${VERSION:-}
+if [ -z "$VERSION" ]; then
+    case "${PAIRS_OUT:-}" in
+        *pairs_camera_v3*) VERSION=v3 ;;
+        *) VERSION=v2 ;;
+    esac
+fi
+case "$VERSION" in
+    v2|v3) ;;
+    *) echo "VERSION must be v2 or v3, got $VERSION" >&2; exit 1 ;;
+esac
+LIMIT_TASKS=${LIMIT_TASKS:-0}
+LIMIT_DEMOS=${LIMIT_DEMOS:-0}
+MIN_TARGET_PIXELS=${MIN_TARGET_PIXELS:-10}
+if [ "$VERSION" = v3 ] && ! [[ $MIN_TARGET_PIXELS =~ ^[1-9][0-9]*$ ]]; then
+    echo "MIN_TARGET_PIXELS must be a positive integer" >&2
+    exit 1
+fi
+if [ -z "${PAIRS_OUT:-}" ]; then
+    if [ "$VERSION" = v3 ]; then
+        PAIRS_OUT="$DATA_ROOT/pairs_camera_v3"
+        if [ "$MIN_TARGET_PIXELS" != 1 ]; then PAIRS_OUT="${PAIRS_OUT}_min${MIN_TARGET_PIXELS}"; fi
+        if [ "$LIMIT_TASKS" -gt 0 ] || [ "$LIMIT_DEMOS" -gt 0 ]; then PAIRS_OUT="${PAIRS_OUT}_sample"; fi
+    else
+        PAIRS_OUT="$DATA_ROOT/pairs_fixed_v2"
+    fi
+fi
 PYTHON=${PYTHON:-$REPO/.venv/bin/python}
 DEVICES=${DEVICES:-$(nvidia-smi --query-gpu=index --format=csv,noheader 2>/dev/null | wc -l)}
 DEVICES=${DEVICES:-1}
 GPUS=${GPUS:-$DEVICES}
 SUITES=${SUITES:-}
-LIMIT_TASKS=${LIMIT_TASKS:-0}
-SEED=${SEED:-0}
+if [ -z "${SEED:-}" ]; then
+    if [ "$VERSION" = v3 ]; then SEED=42; else SEED=0; fi
+fi
 SPLIT_SEED=${SPLIT_SEED:-0}
 DEV_FRACTION=${DEV_FRACTION:-0.1}
 if [ "$GPUS" -lt 1 ] || [ "$DEVICES" -lt 1 ]; then
@@ -34,6 +69,10 @@ PARAPHRASE_FILE=${PARAPHRASE_FILE:-$REPO/data/paraphrases_libero_v1.json}
 LOGS=${LOGS:-$PAIRS_OUT/_logs/$(date '+%Y%m%d-%H%M%S')}
 
 export HOME=${HOME:-/tmp}
+if [ -d "$LIBC_ENV/lib" ]; then
+    export LD_LIBRARY_PATH="$LIBC_ENV/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}${INHERITED_LD_LIBRARY_PATH:+:$INHERITED_LD_LIBRARY_PATH}"
+    export __EGL_VENDOR_LIBRARY_DIRS="$LIBC_ENV/share/glvnd/egl_vendor_nvidia.d"
+fi
 export MUJOCO_GL=egl
 export PYOPENGL_PLATFORM=egl
 export PYTHONPATH="$REPO:$LIBERO_HOME:${PYTHONPATH:-}"
@@ -54,9 +93,11 @@ COMMIT=$(git -C "$REPO" rev-parse --short HEAD 2>/dev/null || echo unknown)
 
 pids=()
 for rank in $(seq 0 $((GPUS - 1))); do
-    args=(--data-root "$DATA_ROOT" --out "$PAIRS_OUT" --rank "$rank" --world "$GPUS"
-          --seed "$SEED" --split-seed "$SPLIT_SEED" --dev-fraction "$DEV_FRACTION"
+    args=(--data-root "$DATA_ROOT" --out "$PAIRS_OUT" --version "$VERSION"
+          --rank "$rank" --world "$GPUS" --seed "$SEED" --split-seed "$SPLIT_SEED"
+          --dev-fraction "$DEV_FRACTION" --limit-demos "$LIMIT_DEMOS"
           --paraphrase-file "$PARAPHRASE_FILE")
+    [ "$VERSION" = v3 ] && args+=(--min-target-pixels "$MIN_TARGET_PIXELS")
     [ -n "$SUITES" ] && args+=(--suites $SUITES)
     [ "$LIMIT_TASKS" -gt 0 ] && args+=(--limit-tasks "$LIMIT_TASKS")
     MUJOCO_EGL_DEVICE_ID=$((rank % DEVICES)) "$PYTHON" -m aefd.data.paired_cache "${args[@]}" \
@@ -75,6 +116,6 @@ for rank in $(seq 0 $((GPUS - 1))); do
 done
 
 [ "$failed" -eq 0 ] || { echo "$failed rank(s) failed" >&2; exit 1; }
-merge_args=(--data-root "$DATA_ROOT" --out "$PAIRS_OUT" --merge --commit "$COMMIT")
+merge_args=(--data-root "$DATA_ROOT" --out "$PAIRS_OUT" --version "$VERSION" --merge --commit "$COMMIT")
 "$PYTHON" -m aefd.data.paired_cache "${merge_args[@]}" 2>&1 | tee "$LOGS/merge.log"
 echo "done -> $PAIRS_OUT"

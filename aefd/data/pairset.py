@@ -15,8 +15,9 @@ branches disagree is fixed here, once, by construction rather than checked downs
   carries a 180-degree difference larger than the perturbation it is meant to teach;
 * the action chunk is read once, at ``t``, and stored once: there is no per-branch action.
 
-Historical arms draw the variant per access. The fixed protocol keeps one variant
-and paraphrase per demonstration. Both paths count served samples through
+Historical arms draw the variant per access. Fixed v2 keeps a variant and rewrite
+per demonstration. V3 fixes the camera, draws one shared instruction per pair and
+applies sensor noise independently to each view. All paths count samples through
 :meth:`aefd.data.pairs.PairedPerturbationSampler.note_prepaired`.
 
 Nothing here imports torch, MuJoCo or h5py: a DataLoader worker in the training process reads
@@ -25,6 +26,7 @@ numpy arrays and decodes JPEGs.
 from __future__ import annotations
 
 import copy
+import json
 import zlib
 from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
@@ -37,8 +39,9 @@ import numpy as np
 from PIL import Image
 
 from aefd.data.cache import CachedEpisode, EpisodeCache, FrameSource
-from aefd.data.paired_protocol import fixed_paraphrase, training_validator
+from aefd.data.paired_protocol import PROTOCOL_V3, fixed_paraphrase, training_validator
 from aefd.data.pairs import PairedPerturbationSampler
+from aefd.data.sensor_v3 import augment_sensor
 from aefd.data.space import DatasetSpace
 
 #: Camera order of a pair (§6), named by the observation keys the cache stores.
@@ -84,6 +87,7 @@ class EpisodeHeader:
     path: Path
     frames: int
     variants: int
+    task: str | None = None
 
 
 def has_frames(names: set[str], prefix: str, camera: str) -> bool:
@@ -101,8 +105,7 @@ def read_header(path: Path, *, cameras: Sequence[str] = CAMERAS, validate=None) 
         names = set(handle.files)
         frames = int(handle["proprio"].shape[0])
         variants = int(handle["n_variants"])
-        if validate is not None:
-            validate(path, handle, variants, frames)
+        task = validate(path, handle, variants, frames) if validate is not None else None
         missing = [
             camera
             for camera in cameras
@@ -114,7 +117,7 @@ def read_header(path: Path, *, cameras: Sequence[str] = CAMERAS, validate=None) 
         raise ValueError(f"{path}: {variants} perturbed variant(s); a pair cache needs at least one")
     if missing:
         raise ValueError(f"{path}: no clean and/or var0 frames for camera(s) {missing}")
-    return EpisodeHeader(path=Path(path), frames=frames, variants=variants)
+    return EpisodeHeader(path=Path(path), frames=frames, variants=variants, task=task)
 
 
 def episode_index(path: Path) -> int:
@@ -170,9 +173,9 @@ class PairedDataset:
     ``space`` normalises action labels only. State stays raw until ``Inputs.observation``,
     exactly as in evaluation; normalising it here would apply the quantile transform twice.
 
-    Fixed pairs use the canonical ``prompt`` for clean inputs and a deterministic
-    ``prompt_perturbed`` for perturbed inputs. Historical teacher arms share the
-    student's prompt with their reference.
+    V2 uses the canonical ``prompt`` for clean inputs and a fixed
+    ``prompt_perturbed`` for perturbed inputs. V3 sets both to the same
+    per-access draw, leaving the canonical task in metadata.
     """
 
     def __init__(
@@ -187,16 +190,21 @@ class PairedDataset:
         max_bytes: int = 4 * 2**30,
         paraphrases: Mapping[str, Sequence[str]] | None = None,
         paraphrase_prob: float = 0.0,
+        sensor_aug_prob: float = 0.0,
         include_clean: bool = True,
         include_perturbed: bool = True,
         fixed_pairing: bool = False,
         strict_training: bool = False,
         camera_names: Sequence[str] = CAMERAS,
+        expected_protocol: str | Sequence[str] | None = None,
     ) -> None:
         if not 0.0 <= paraphrase_prob <= 1.0:
             raise ValueError(f"paraphrase_prob must be in [0, 1], got {paraphrase_prob}")
+        if not 0.0 <= sensor_aug_prob <= 1.0:
+            raise ValueError(f"sensor_aug_prob must be in [0, 1], got {sensor_aug_prob}")
         self.paraphrases = paraphrases
         self.paraphrase_prob = float(paraphrase_prob)
+        self.sensor_aug_prob = float(sensor_aug_prob)
         self.fixed_pairing = bool(fixed_pairing)
         self.camera_names = tuple(camera_names)
         self.cache = EpisodeCache(Path(root), max_resident=max_resident, max_bytes=max_bytes,
@@ -207,11 +215,28 @@ class PairedDataset:
         self.image_size = int(image_size)
         paths = list(self.cache.paths)
         validate = None
-        self.manifest_identity: dict[str, str] = {}
+        self.manifest_identity: dict[str, str | int] = {}
+        self.protocol: str | None = None
         if strict_training:
             if not fixed_pairing or self.camera_names != WRIST_MASKED_CAMERAS:
                 raise ValueError("strict training requires fixed pairs and a masked wrist")
-            validate, self.manifest_identity = training_validator(Path(root), paths, paraphrases)
+            validate, self.manifest_identity = training_validator(
+                Path(root), paths, paraphrases, require_rewrites=self.paraphrase_prob > 0)
+            self.protocol = self.manifest_identity.get("data_protocol")
+            if expected_protocol is not None:
+                allowed = (expected_protocol,) if isinstance(expected_protocol, str) else tuple(expected_protocol)
+                if self.protocol not in allowed:
+                    raise ValueError(
+                        f"incompatible paired protocols: {root} is {self.protocol!r}, "
+                        f"expected one of {allowed}")
+        elif fixed_pairing:
+            # A non-strict reader can still honour v3's shared prompt if its
+            # manifest is beside the cache; strict training validates it fully.
+            manifest = Path(root).parent / "train.json"
+            if manifest.is_file():
+                self.protocol = json.loads(manifest.read_text()).get("protocol")
+        if self.sensor_aug_prob and (self.protocol != PROTOCOL_V3 or self.camera_names != WRIST_MASKED_CAMERAS):
+            raise ValueError("online sensor augmentation requires wrist-masked camera-v3 pairs")
         read = partial(read_header, cameras=self.camera_names, validate=validate)
         if self.fixed_pairing and len(paths) >= 64:
             # Overlap the many small reads on shared storage. map preserves
@@ -242,7 +267,15 @@ class PairedDataset:
         """Reset the variant draw stream (called per DataLoader worker so workers diverge)."""
         self.seed = int(seed)
         self.rng = np.random.default_rng(self.seed)
-        self.sampler = PairedPerturbationSampler(seed=self.seed)
+        if self.protocol == PROTOCOL_V3:
+            # Input and diagnostic loaders reseed their own streams. A variable
+            # number of pixel draws must not perturb language or the other view.
+            self.sensor_rngs = {side: np.random.default_rng([self.seed, stream])
+                                for stream, side in enumerate(("clean", "perturbed"), start=1)}
+        # Only cameras were varied offline in v3. The legacy sampler also
+        # reports its declared categories on startup.
+        config = {"category_probs": {"camera": 1.0}} if self.protocol == PROTOCOL_V3 else None
+        self.sampler = PairedPerturbationSampler(config, seed=self.seed)
 
     def __len__(self) -> int:
         return len(self.entries)
@@ -268,11 +301,23 @@ class PairedDataset:
         category = str(perturbation["category"])
         severity = str(perturbation.get("severity", "unknown"))
         self.sampler.note_prepaired(category, severity)
+        prompt = self.paraphrase(episode.task, position)
         images = {}
-        if self.cache.include_clean:
-            images["images_clean"] = cameras(episode.images, frame, self.image_size, self.camera_names)
-        if self.cache.include_perturbed:
-            images["images_perturbed"] = cameras(variant["images"], frame, self.image_size, self.camera_names)
+        augmentation = {}
+        if self.protocol == PROTOCOL_V3:
+            augmentation["paraphrased"] = prompt != episode.task
+        for side, enabled, streams in (("clean", self.cache.include_clean, episode.images),
+                                      ("perturbed", self.cache.include_perturbed, variant["images"])):
+            if not enabled:
+                continue
+            if self.sensor_aug_prob:
+                image, op = augment_sensor(streams["agentview_image"].frame(frame),
+                                           self.sensor_rngs[side], self.sensor_aug_prob)
+                pixels = preprocess_frame(image, self.image_size).transpose(2, 0, 1)
+                images[f"images_{side}"] = np.stack([pixels])
+                augmentation[f"sensor_{side}"] = op
+            else:
+                images[f"images_{side}"] = cameras(streams, frame, self.image_size, self.camera_names)
         return {
             **images,
             **({"valid_steps": min(self.horizon, episode.length - frame)} if self.fixed_pairing else {}),
@@ -280,8 +325,8 @@ class PairedDataset:
             "actions": np.asarray(
                 self.space.action(action_chunk(episode.actions, frame, self.horizon)), dtype=np.float32
             ),
-            "prompt": episode.task,
-            "prompt_perturbed": self.paraphrase(episode.task, position),
+            "prompt": prompt if self.protocol == PROTOCOL_V3 else episode.task,
+            "prompt_perturbed": prompt,
             "meta": {
                 "suite": episode.suite,
                 "task": episode.task,
@@ -289,24 +334,17 @@ class PairedDataset:
                 "frame": frame,
                 "category": category,
                 "severity": severity,
+                **augmentation,
             },
         }
 
     # -- language ----------------------------------------------------------
     def paraphrase(self, task: str, position: int | None = None) -> str:
-        """``task`` or one of its verified rewrites.
-
-        In the default mode the choice is drawn from this worker's own stream. With
-        ``fixed_pairing`` each demonstration keeps one deterministic rewrite (the paired
-        protocol's "fixed paraphrase"), independent of access order and dataset seed, and
-        falls back to the canonical instruction only when the bank has no rewrite for the
-        task. The rewrite is only ever stored under ``prompt_perturbed``; nothing here touches
-        ``prompt``.
-        """
+        """Draw once per access. Only v1/v2 keep a fixed per-demonstration rewrite."""
         options = None if self.paraphrases is None else self.paraphrases.get(task)
         if not options:
             return task
-        if self.fixed_pairing:
+        if self.fixed_pairing and self.protocol != PROTOCOL_V3:
             return fixed_paraphrase(task, options, self.paths[position].name)
         if self.rng.random() >= self.paraphrase_prob:
             return task
