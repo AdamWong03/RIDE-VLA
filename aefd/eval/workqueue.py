@@ -120,9 +120,10 @@ def holder_is_alive(path: Path) -> bool:
     """
     try:
         pid, _, host = path.read_text().split()
+        mtime = path.stat().st_mtime
     except (OSError, ValueError):
         return False
-    if time.time() - path.stat().st_mtime >= CLAIM_TTL_SECONDS:
+    if time.time() - mtime >= CLAIM_TTL_SECONDS:
         return False
     if host != socket.gethostname():
         return True
