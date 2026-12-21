@@ -1,6 +1,6 @@
 # 单相机 v3 数据重建与 C、D、E 实验执行计划
 
-2026-12-20 · **完整 v3 首轮** · [v3 设计稿](2026-12-20-paired-v3-plan.md) · [v2 评测](2026-12-20-paired-libero/results.md) · [互蒸馏方法](2026-12-18-demonstration-guided-mutual-self-distillation.md)
+2026-12-20 · **完整 v3 首轮** · [v3 设计稿](2026-12-20-paired-v3-plan.md) · [v2 评测](2026-12-20-paired-libero/results.md) · [C/D 评测结果](2026-12-20-paired-v3/results.md) · [互蒸馏方法](2026-12-18-demonstration-guided-mutual-self-distillation.md)
 
 **C、D、E 使用同一份 `pairs_camera_v3_min10` 和同一套在线增强。** 已验收 40 个任务、2,000 条示范、338,575 对帧。见[数据验收](#23-数据验收)和[本机验证记录](#35-本机验证记录)。正式实验在八卡短测通过后先跑 C 和 D，再跑 E。三组从同一个 π0.5 Base 独立训练 30,000 步，统一评测 LIBERO-Plus 和 LIBERO。
 
