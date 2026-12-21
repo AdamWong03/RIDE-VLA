@@ -392,19 +392,23 @@ class Inputs:
         base = pixels[:, 0]
         images = {CAMERA_SLOTS[0]: base}
         masks = {CAMERA_SLOTS[0]: torch.ones(rows, dtype=torch.bool, device=pixels.device)}
+        # The cleared wrist and padding slots are never mutated; one zero tensor and one
+        # empty mask serve both slots, halving the per-microbatch zero-fill allocations.
+        zero = torch.zeros_like(base)
+        empty = torch.zeros(rows, dtype=torch.bool, device=pixels.device)
         if self.wrist_mask:
             # A zero wrist image with mask False is the paired protocol's cleared input; the
             # wrist-masked VelocityNet also drops the slot from preprocessing entirely.
-            images[WRIST_SLOT] = torch.zeros_like(base)
-            masks[WRIST_SLOT] = torch.zeros(rows, dtype=torch.bool, device=pixels.device)
+            images[WRIST_SLOT] = zero
+            masks[WRIST_SLOT] = empty
         else:
             if pixels.shape[1] < len(CAMERA_SLOTS):
                 raise ValueError(
                     f"wrist inputs are enabled but the batch carries {pixels.shape[1]} camera(s)")
             images[WRIST_SLOT] = pixels[:, 1]
             masks[WRIST_SLOT] = torch.ones(rows, dtype=torch.bool, device=pixels.device)
-        images[PAD_SLOT] = torch.zeros_like(base)
-        masks[PAD_SLOT] = torch.zeros(rows, dtype=torch.bool, device=pixels.device)
+        images[PAD_SLOT] = zero
+        masks[PAD_SLOT] = empty
         return images, masks
 
     def observation(self, batch: dict, *, image_key: str, device,

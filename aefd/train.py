@@ -950,14 +950,14 @@ def main(argv: Sequence[str] | None = None) -> int:
                 axis_tracker = AxisStatsTracker()
                 if axis_rows:
                     axes_flat = [axis for row in axis_rows for axis in row[0]]
-                    weights = torch.cat([row[1] for row in axis_rows]).cpu().numpy()
-                    alphas = torch.cat([row[2] for row in axis_rows]).cpu().numpy()
-                    active_rows = torch.cat([row[3] for row in axis_rows]).cpu().numpy()
-                    gaps = torch.cat([row[4] for row in axis_rows]).cpu().numpy()
-                    agrees = torch.cat([row[5] for row in axis_rows]).cpu().numpy()
+                    # One GPU->CPU copy per log window instead of five small syncs.
+                    packed = torch.stack(
+                        [torch.cat([row[column] for row in axis_rows]) for column in range(1, 6)],
+                        dim=1).cpu().numpy()
                     axis_tracker.update(
-                        axes_flat, weight_row=weights, alpha_row=alphas,
-                        active_row=active_rows, gap_row=gaps, direction_agree_row=agrees)
+                        axes_flat, weight_row=packed[:, 0], alpha_row=packed[:, 1],
+                        active_row=packed[:, 2], gap_row=packed[:, 3],
+                        direction_agree_row=packed[:, 4])
                 axis_tensor = torch.tensor(axis_tracker.sums_array(), dtype=stats.dtype, device=device)
                 stats = torch.cat((stats, axis_tensor.flatten()))
             if dist.is_initialized():

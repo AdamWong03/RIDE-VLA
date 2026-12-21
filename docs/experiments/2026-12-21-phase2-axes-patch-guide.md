@@ -49,5 +49,6 @@ bash scripts/cluster_train.sh paired_msd_v3 \
   - `AxisSampler` 在 dataset 初始化时预计算 CDF，采样路径只做一次 `random()` + `bisect_right`；
   - 非 `camera` 轴不解码缓存中的扰动图；`language` 轴两路共享一次预处理；
   - 光度扰动在 DataLoader worker 内用 OpenCV 的 256 项 LUT 与单次 3×3 色彩矩阵变换完成（224×224 实测约 0.9 ms/张，替代逐样本 NumPy 浮点链；`torch.compile` 无法编译 PIL/NumPy 单样本路径），轴模式关闭 GPU 统一颜色增强；
-  - 轴权重统计按日志窗口在 CPU 汇总，随既有 `stats` 做一次小向量 `all_reduce`，不在每个 microbatch 上同步 GPU 标量；关闭 `--pair-axes` 时不产生额外开销。
+  - 轴权重统计按日志窗口在 CPU 汇总，随既有 `stats` 做一次小向量 `all_reduce`，不在每个 microbatch 上同步 GPU 标量；每个窗口的五个统计向量打包后只做一次 GPU→CPU 拷贝；关闭 `--pair-axes` 时不产生额外开销；
+  - 清空的腕图与 padding 槽共用一个零张量和空 mask，减少每 microbatch 的 zero-fill 分配。
 - 回归覆盖：`tests/test_axes_v3.py`（模块与统计）、`tests/test_camera_v3.py`（单因子数据集、双 prompt、`perturbed_fm_weight=0` 梯度隔离）、`tests/test_train_direct.py` / `tests/test_train_launcher.py`（CLI 与 dry-run）。
