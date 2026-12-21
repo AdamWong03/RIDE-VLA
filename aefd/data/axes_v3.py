@@ -42,6 +42,19 @@ DEFAULT_PHOTOMETRIC_PARAMS: dict[str, tuple[float, float]] = {
     "gamma": (0.70, 1.40),
 }
 
+_LUT_VALUES = np.arange(256, dtype=np.float32)
+_CV2 = None
+
+
+def _cv2_runtime():
+    """Lazy-import OpenCV once per worker with single-threaded tiny-image ops."""
+    global _CV2
+    if _CV2 is None:
+        import cv2 as module
+        module.setNumThreads(1)
+        _CV2 = module
+    return _CV2
+
 
 def validate_axis_probs(probs: Mapping[str, float]) -> dict[str, float]:
     """Validate and normalize an axis probability mapping."""
@@ -186,23 +199,28 @@ def apply_photometric_perturbation(
     saturation = float(rng.uniform(s_lo, s_hi))
     gamma = float(rng.uniform(g_lo, g_hi))
 
-    x = np.asarray(image, dtype=np.float32)
-    np.multiply(x, float(brightness) / 255.0, out=x)
-    np.clip(x, 0.0, 1.0, out=x)
-    mean = x.mean(axis=(0, 1), keepdims=True)
-    x -= mean
-    x *= float(contrast)
-    x += mean
-    np.clip(x, 0.0, 1.0, out=x)
-    gray = x.mean(axis=2, keepdims=True)
-    x -= gray
-    x *= float(saturation)
-    x += gray
-    np.clip(x, 0.0, 1.0, out=x)
+    cv2 = _cv2_runtime()
+    array = np.asarray(image.convert("RGB") if isinstance(image, Image.Image) and image.mode != "RGB"
+                       else image, dtype=np.uint8)
+    vals = _LUT_VALUES
+    # Elementwise brightness and per-channel contrast are exact 256-entry C LUTs.
+    bright_lut = np.rint(np.clip(vals * brightness, 0.0, 255.0)).astype(np.uint8)
+    out = cv2.LUT(array, bright_lut)
+    means = cv2.mean(out)[:3]
+    contrast_lut = np.empty((256, 1, 3), dtype=np.uint8)
+    for channel, mean in enumerate(means):
+        contrast_lut[:, 0, channel] = np.rint(
+            np.clip((vals - mean) * contrast + mean, 0.0, 255.0)).astype(np.uint8)
+    out = cv2.LUT(out, contrast_lut)
+    # RGB-mean saturation as one 3x3 matrix transform in C (no temporary gray image).
+    off = (1.0 - saturation) / 3.0
+    matrix = np.full((3, 3), off, dtype=np.float32)
+    np.fill_diagonal(matrix, saturation + off)
+    out = cv2.transform(out, matrix)
     if gamma != 1.0:
-        np.power(x, float(gamma), out=x)
-    out = Image.fromarray(np.rint(x * 255.0).clip(0, 255).astype(np.uint8))
-    return out, {
+        gamma_lut = np.rint(np.clip((vals / 255.0) ** gamma * 255.0, 0.0, 255.0)).astype(np.uint8)
+        out = cv2.LUT(out, gamma_lut)
+    return Image.fromarray(out), {
         "brightness": brightness,
         "contrast": contrast,
         "saturation": saturation,
