@@ -126,6 +126,11 @@ V3_DEFAULTS = {
     "paired_sync": "reduce-scatter",
     "fused_ema": True,
     "diagnostics": True,
+    # Phase 2 single-factor 4-axis options; off by default to preserve paired_*_v3.
+    "pair_axes": False,
+    "axis_probs": None,
+    "photometric_params": None,
+    "perturbed_fm_weight": 1.0,
 }
 
 ARM_SPECS: dict[str, Arm] = {arm.name: arm for arm in _SPECS}

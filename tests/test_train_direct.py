@@ -149,6 +149,26 @@ def test_parser_pins_the_direct_base_contract_and_refuses_legacy_modes():
             parse_args(bad)
 
 
+def test_v3_parser_enables_single_factor_axes_and_forces_isolation():
+    args = parse_args([*argv_for("paired_mse_v3"), "--pair-axes", "--perturbed-fm-weight", "0",
+                       "--steps", "10000"])
+    assert args.pair_axes
+    assert args.sensor_aug_prob == 0.0
+    assert args.perturbed_fm_weight == 0.0
+    assert set(args.axis_probs) == {"camera", "sensor", "photometric", "language"}
+    assert set(args.photometric_params) == {"brightness", "contrast", "saturation", "gamma"}
+
+    explicit = parse_args([*argv_for("paired_msd_v3"), "--steps", "10000",
+                           "--axis-probs", '{"camera": 1.0}'])
+    assert explicit.pair_axes
+    assert explicit.axis_probs == {"camera": 1.0, "sensor": 0.0, "photometric": 0.0, "language": 0.0}
+    for bad in ([*argv_for("aefd"), "--pair-axes"],
+                [*argv_for("paired_msd_v3"), "--perturbed-fm-weight", "1.5"],
+                [*argv_for("paired_msd_v3"), "--axis-probs", "not-json"]):
+        with pytest.raises(SystemExit):
+            parse_args(bad)
+
+
 # --------------------------------------------------------------------------- step and views
 
 def test_zero_weight_and_augfm_skip_the_reference_and_return_zero_sd():

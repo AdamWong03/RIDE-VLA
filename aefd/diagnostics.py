@@ -516,7 +516,9 @@ class PreparedPairV3:
 def prepare_paired_batch_v3(batches, *, accum: int, model, inputs, device,
                             views: tuple[str, ...], samples: int = 2,
                             time_beta: tuple[float, float] = (2.0, 3.0),
-                            shrink: float = 0.5) -> list[PreparedPairV3]:
+                            shrink: float = 0.5,
+                            color_jitter: bool = True,
+                            dual_prompt: bool = False) -> list[PreparedPairV3]:
     prepared = []
     for _ in range(accum):
         batch = next(batches)
@@ -527,7 +529,11 @@ def prepare_paired_batch_v3(batches, *, accum: int, model, inputs, device,
         t = time[..., None, None].to(dtype=actions.dtype)
         x_t = t * noise.to(dtype=actions.dtype) + (1.0 - t) * actions.unsqueeze(0)
         u_t = noise.to(dtype=actions.dtype) - actions.unsqueeze(0)
-        observation = inputs.paired_camera_observation(batch, device=device)
+        if color_jitter and not dual_prompt:
+            observation = inputs.paired_camera_observation(batch, device=device)
+        else:
+            observation = inputs.paired_camera_observation(
+                batch, device=device, color_jitter=color_jitter, dual_prompt=dual_prompt)
         prepared.append(PreparedPairV3(
             x_t=x_t, u_t=u_t, time=time, actions=actions, observation=observation,
             views=tuple(views), mask=action_mask(batch, device), samples=int(samples),
@@ -672,7 +678,7 @@ def sampled_action_errors_v3(student_net, prepared: list[PreparedPairV3], *, num
 
 def paired_gradient_geometry_v3(student, student_net, prepared: list[PreparedPairV3], *,
                                 paired_loss: str | None, weight: float, device,
-                                world: int) -> dict:
+                                world: int, perturbed_fm_weight: float = 1.0) -> dict:
     """v3 raw FM and auxiliary gradient norms, ratio and cosine on one effective batch."""
     parameters = [parameter for parameter in student.parameters() if parameter.requires_grad]
     microbatches = len(prepared)
@@ -683,7 +689,11 @@ def paired_gradient_geometry_v3(student, student_net, prepared: list[PreparedPai
         clean, perturbed = _pair_outputs_v3(student_net, item)
         clean_row = demo_row_loss(clean, item.u_t).mean(0)
         perturbed_row = demo_row_loss(perturbed, item.u_t).mean(0)
-        loss = 0.5 * (clean_row.mean() + perturbed_row.mean())
+        if perturbed_fm_weight == 1.0:
+            loss = 0.5 * (clean_row.mean() + perturbed_row.mean())
+        else:
+            loss = ((clean_row.mean() + perturbed_fm_weight * perturbed_row.mean())
+                    / (1.0 + perturbed_fm_weight))
         (loss / microbatches).backward()
     _average_gradients(parameters, world)
     fm_norm = _grad_norm(parameters)
@@ -730,13 +740,17 @@ def run_paired_diagnostics_v3(*, student, student_net, model, inputs, batches, d
                               accum: int, views: tuple[str, ...], paired_loss: str | None,
                               weight: float, samples: int = 2,
                               time_beta: tuple[float, float] = (2.0, 3.0),
-                              shrink: float = 0.5, gradient_net=None) -> dict:
+                              shrink: float = 0.5, gradient_net=None,
+                              color_jitter: bool = True,
+                              dual_prompt: bool = False,
+                              perturbed_fm_weight: float = 1.0) -> dict:
     """v3 paired-arm diagnostics on one independent effective batch without touching the RNG."""
     with preserved_rng():
         try:
             prepared = prepare_paired_batch_v3(
                 batches, accum=accum, model=model, inputs=inputs, device=device,
-                views=views, samples=samples, time_beta=time_beta, shrink=shrink)
+                views=views, samples=samples, time_beta=time_beta, shrink=shrink,
+                color_jitter=color_jitter, dual_prompt=dual_prompt)
             report = paired_view_errors_v3(student_net, prepared, device=device, world=world)
             sample = sampled_action_errors_v3(
                 student_net, prepared, num_steps=10,
@@ -744,7 +758,7 @@ def run_paired_diagnostics_v3(*, student, student_net, model, inputs, batches, d
             net = student_net if gradient_net is None else gradient_net
             geometry = paired_gradient_geometry_v3(
                 student, net, prepared, paired_loss=paired_loss, weight=weight,
-                device=device, world=world)
+                device=device, world=world, perturbed_fm_weight=perturbed_fm_weight)
         except BaseException:
             student.zero_grad(set_to_none=True)
             raise

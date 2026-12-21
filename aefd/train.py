@@ -40,6 +40,18 @@ import torch.distributed as dist
 
 from aefd.arms import ARMS, MAIN_ARM, SD_VIEW, V3_DEFAULTS, arm_spec
 from aefd.checkpoint import save_ema, save_student
+from aefd.data.axes_v3 import (
+    AXES,
+    AXIS_STAT_FIELDS,
+    DEFAULT_AXIS_PROBS,
+    AxisStatsTracker,
+    axes_config,
+    parse_axis_probs,
+    parse_photometric_params,
+    summarize_axis_sums,
+    validate_axis_probs,
+    validate_photometric_params,
+)
 from aefd.data.paired_protocol import LEGACY, PROTOCOL, PROTOCOL_V3
 from aefd.data.pairset import CAMERAS, WRIST_MASKED_CAMERAS, PairedDataset, collate
 from aefd.data.sensor_v3 import SENSOR_OPS, sensor_config
@@ -130,6 +142,14 @@ def parse_args(argv: Sequence[str] | None = None):
     p.add_argument("--paraphrase-prob", type=float, default=0.5)
     p.add_argument("--sensor-aug-prob", type=float, default=0.0,
                    help="v3 only: independently draw one sensor operation per view with this probability")
+    p.add_argument("--pair-axes", action=argparse.BooleanOptionalAction, default=False,
+                   help="v3 only: use the single-factor 4-axis pairing pool (Phase 2A/2B)")
+    p.add_argument("--axis-probs", default=None,
+                   help="JSON mapping of single-factor axis probabilities (implies --pair-axes)")
+    p.add_argument("--photometric-params", default=None,
+                   help="JSON mapping of photometric (low, high) ranges")
+    p.add_argument("--perturbed-fm-weight", type=float, default=1.0,
+                   help="Phase 2B perturbed-branch GT FM weight in [0, 1] (default 1.0)")
     p.add_argument("--train-max-token-len", type=int, default=TRAIN_TOKEN_LIMIT,
                    help="static padded prompt length used during training; evaluation keeps max_token_len")
     p.add_argument("--sd-start", type=int, default=SD_START,
@@ -197,6 +217,29 @@ def parse_args(argv: Sequence[str] | None = None):
     spec = arm_spec(args.arm)
     if args.sensor_aug_prob and not spec.is_v3:
         p.error("--sensor-aug-prob requires a paired v3 arm")
+    if not math.isfinite(args.perturbed_fm_weight) or not 0.0 <= args.perturbed_fm_weight <= 1.0:
+        p.error("--perturbed-fm-weight must be in [0, 1]")
+    axes_requested = (
+        args.pair_axes
+        or args.axis_probs is not None
+        or args.photometric_params is not None
+        or args.perturbed_fm_weight != 1.0
+    )
+    if axes_requested and not spec.is_v3:
+        p.error("--pair-axes and axis options require a paired v3 arm")
+    if axes_requested:
+        args.pair_axes = True
+        try:
+            args.axis_probs = parse_axis_probs(args.axis_probs)
+            args.photometric_params = parse_photometric_params(args.photometric_params)
+        except ValueError as exc:
+            p.error(str(exc))
+        if args.axis_probs is None:
+            args.axis_probs = validate_axis_probs(DEFAULT_AXIS_PROBS)
+        if args.photometric_params is None:
+            args.photometric_params = validate_photometric_params(None)
+        # Single-factor isolation: the axis sampler owns all sensor changes.
+        args.sensor_aug_prob = 0.0
     args.compact_vocab = args.compact_vocab and spec.fixed_pairing and not spec.uses_teacher
     if not spec.fixed_pairing:
         args.paired_sync = "ddp"
@@ -463,6 +506,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         raise SystemExit("direct-from-Base pins pi05_libero: discrete state input must be off")
     norm_stats = load_norm_stats(args.norm_stats)
     spec = arm_spec(args.arm)
+    pair_axes = bool(args.pair_axes)
+    axes_cfg = (axes_config(args.axis_probs, args.photometric_params,
+                            perturbed_fm_weight=args.perturbed_fm_weight)
+                if pair_axes else None)
     inputs = Inputs(norm_stats=norm_stats, action_dim=config.action_dim,
                     max_token_len=args.train_max_token_len, discrete_state=False,
                     wrist_mask=spec.wrist_mask, reject_truncation=True)
@@ -482,6 +529,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         args.data, space=space, horizon=args.action_horizon, seed=args.seed * 1000 + rank,
         max_resident=128, max_bytes=1 * 2**30, paraphrases=paraphrases,
         paraphrase_prob=args.paraphrase_prob, sensor_aug_prob=args.sensor_aug_prob,
+        axis_probs=args.axis_probs, photometric_params=args.photometric_params,
         include_clean=spec.needs_clean,
         include_perturbed="perturbed" in spec.views, fixed_pairing=spec.fixed_pairing,
         strict_training=spec.fixed_pairing, camera_names=camera_names,
@@ -490,9 +538,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     prompt_bank = paraphrases
     if spec.is_v3:
         # Derive the reachable bank from the manifest, including originals
-        # even when rewrites are disabled for an ablation.
+        # even when rewrites are disabled for an ablation. The language axis
+        # always draws a rewrite, so keep its bank even if paraphrase_prob=0.
         tasks = sorted({header.task for header in dataset.headers})
-        prompt_bank = {task: paraphrases[task] if args.paraphrase_prob else [] for task in tasks}
+        language_axis = bool(pair_axes and args.axis_probs.get("language", 0.0) > 0.0)
+        use_rewrites = language_axis if pair_axes else bool(args.paraphrase_prob)
+        prompt_bank = {task: paraphrases[task] if use_rewrites else [] for task in tasks}
         inputs.bank_arrays(prompt_bank, check_limit=True)
     if is_main and spec.fixed_pairing and dataset.manifest_identity["data_protocol"] == LEGACY:
         LOG.warning("Legacy pairs_fixed_v1 uses the original state arrays and lacks full scene XML replay "
@@ -517,10 +568,16 @@ def main(argv: Sequence[str] | None = None) -> int:
         elif spec.fixed_pairing:
             diagnostic_steps = {args.steps}
     if is_main:
-        LOG.info("data: %s", json.dumps(dataset.cache_summary() | {
-            "paraphrase_prob": args.paraphrase_prob, "online_aug_prob": args.online_aug_prob,
-            "color_aug": spec.color_aug, "sensor_aug_prob": args.sensor_aug_prob,
-            **dataset.manifest_identity}))
+        data_summary = dataset.cache_summary() | {
+            "paraphrase_prob": (axes_cfg["axis_probs"]["language"] if pair_axes
+                                else args.paraphrase_prob),
+            "online_aug_prob": args.online_aug_prob,
+            "color_aug": bool(spec.color_aug and not pair_axes),
+            "sensor_aug_prob": args.sensor_aug_prob,
+            **dataset.manifest_identity}
+        if axes_cfg is not None:
+            data_summary["axes"] = axes_cfg
+        LOG.info("data: %s", json.dumps(data_summary))
 
     student = build_model(config, args.init, device)
     reference_model = None
@@ -585,6 +642,12 @@ def main(argv: Sequence[str] | None = None) -> int:
                  else ("fm_only" if args.arm == "augfm" else "sd"))
     sd_schedule = (None if not spec.needs_sd else {
         "start_update": args.sd_start + 1, "ramp_updates": args.sd_ramp, "lambda": args.sd_lambda})
+    color_aug_meta = ({
+        "enabled": True, "brightness": 0.3, "contrast": 0.4, "saturation": 0.5,
+        "independent_views": True, "gamma": False, "spatial": False,
+    } if spec.color_aug else None)
+    if spec.color_aug and pair_axes:
+        color_aug_meta = {**color_aug_meta, "enabled": False, "independent_views": False}
     meta = {
         "objective": objective,
         "arm": args.arm,
@@ -596,12 +659,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         "pairing_version": spec.version,
         "flow_samples": spec.flow_samples if spec.is_v3 else 1,
         "time_beta": list(spec.time_beta) if spec.time_beta is not None else None,
-        "color_aug": ({
-            "enabled": True, "brightness": 0.3, "contrast": 0.4, "saturation": 0.5,
-            "independent_views": True, "gamma": False, "spatial": False,
-        } if spec.color_aug else None),
-        "sensor_aug": sensor_config(args.sensor_aug_prob) if spec.is_v3 else None,
-        "shared_prompt": spec.shared_prompt,
+        "color_aug": color_aug_meta,
+        "sensor_aug": (sensor_config(args.sensor_aug_prob)
+                       if spec.is_v3 and not pair_axes else None),
+        "shared_prompt": False if pair_axes else spec.shared_prompt,
         "consistency_shrink": spec.consistency_shrink,
         "consistency_average": "valid_samples_over_k" if spec.is_v3 else "single_sample",
         "data_protocol": PROTOCOL_V3 if spec.is_v3 else None,
@@ -629,7 +690,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         "packed_attention": packed,
         "training_text_width": inputs.packed_token_len or inputs.max_token_len,
         "online_aug_prob": args.online_aug_prob,
-        "paraphrase_prob": args.paraphrase_prob,
+        "paraphrase_prob": (axes_cfg["axis_probs"]["language"] if pair_axes
+                            else args.paraphrase_prob),
         "clean_fm_prob": float("clean" in spec.views),
         "clean_fm_weight": float("clean" in spec.views) / len(spec.views),
         "paired_distance_mask": "recorded_steps_first_7" if spec.fixed_pairing else None,
@@ -646,6 +708,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         },
         "args": vars(args),
     }
+    if axes_cfg is not None:
+        meta["axes"] = axes_cfg
     if spec.fixed_pairing:
         meta.update(dataset.manifest_identity,
                     paraphrase_file_sha256=hashlib.sha256(args.paraphrase_file.read_bytes()).hexdigest())
@@ -670,9 +734,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     aug_keys = ["paraphrased", *(f"{side}_{op}" for side in ("clean", "perturbed") for op in SENSOR_OPS)]
     aug_counts = Counter()
     window_clip = 0.0
+    axis_rows = []
     reference_forwards_total = 0
     reference_synced = reference_model is None
     was_active = False
+    model_color_jitter = bool(spec.color_aug and not pair_axes)
     timing = device.type == "cuda" and (args.benchmark or os.environ.get("AEFD_TIMING") == "1")
 
     def save(update: int, name: str) -> None:
@@ -711,19 +777,26 @@ def main(argv: Sequence[str] | None = None) -> int:
                 if mark is not None:
                     mark.next_host_ms += 1000 * (time.perf_counter() - before_next)
                     mark("next_gap")
+                batch_axes = None
                 with no_sync(None if micro == args.accum - 1 else ddp_net):
                     if spec.is_v3:
+                        if pair_axes:
+                            batch_axes = []
                         for sample in batch["meta"]:
                             aug_counts["paraphrased"] += int(sample["paraphrased"])
                             for side in ("clean", "perturbed"):
                                 op = sample.get(f"sensor_{side}", "none")
                                 aug_counts[f"{side}_{op}"] += 1
+                            if batch_axes is not None:
+                                batch_axes.append(str(sample["pair_axis"]))
                         terms = paired_step_v3(
                             net, student, inputs, batch, device, views=spec.views,
                             paired_loss=spec.paired_loss, weight=weight if active else 0.0,
                             samples=spec.flow_samples,
                             time_beta=spec.time_beta or (2.0, 3.0),
                             shrink=spec.consistency_shrink if spec.consistency_shrink is not None else 0.5,
+                            color_jitter=model_color_jitter, dual_prompt=pair_axes,
+                            perturbed_fm_weight=args.perturbed_fm_weight,
                             mark=mark)
                         micro_loss = terms.fm_row.mean() / args.accum
                         if spec.paired_loss is not None and active:
@@ -755,6 +828,15 @@ def main(argv: Sequence[str] | None = None) -> int:
                     window_pair["gap"].add_(terms.gap_row.detach().float().sum())
                     rows += count
                     window_views += count * terms.views
+                    if pair_axes:
+                        axis_rows.append((
+                            batch_axes,
+                            terms.weight_row.detach(),
+                            terms.alpha_row.detach(),
+                            terms.active_row.detach(),
+                            terms.gap_row.detach(),
+                            terms.direction_agree_row.detach(),
+                        ))
                     if spec.paired_loss == "msd" and active:
                         w = terms.weight_row.detach()
                         on = terms.active_row
@@ -815,7 +897,9 @@ def main(argv: Sequence[str] | None = None) -> int:
                         views=spec.views, paired_loss=spec.paired_loss, weight=weight,
                         samples=spec.flow_samples, time_beta=spec.time_beta or (2.0, 3.0),
                         shrink=spec.consistency_shrink if spec.consistency_shrink is not None else 0.5,
-                        gradient_net=net if ddp_net is None else None)
+                        gradient_net=net if ddp_net is None else None,
+                        color_jitter=model_color_jitter, dual_prompt=pair_axes,
+                        perturbed_fm_weight=args.perturbed_fm_weight)
                     passes = 2 + diagnostic["sampled"]["num_steps"] + int(spec.needs_sd and active)
                     # Velocity and gradient forwards batch both flow samples.
                     # Euler sampling uses a single shared starting noise.
@@ -861,6 +945,21 @@ def main(argv: Sequence[str] | None = None) -> int:
             if spec.is_v3:
                 aug_stats = torch.tensor([aug_counts[key] for key in aug_keys], dtype=stats.dtype, device=device)
                 stats = torch.cat((stats, aug_stats))
+            axis_offset = int(stats.numel())
+            if pair_axes:
+                axis_tracker = AxisStatsTracker()
+                if axis_rows:
+                    axes_flat = [axis for row in axis_rows for axis in row[0]]
+                    weights = torch.cat([row[1] for row in axis_rows]).cpu().numpy()
+                    alphas = torch.cat([row[2] for row in axis_rows]).cpu().numpy()
+                    active_rows = torch.cat([row[3] for row in axis_rows]).cpu().numpy()
+                    gaps = torch.cat([row[4] for row in axis_rows]).cpu().numpy()
+                    agrees = torch.cat([row[5] for row in axis_rows]).cpu().numpy()
+                    axis_tracker.update(
+                        axes_flat, weight_row=weights, alpha_row=alphas,
+                        active_row=active_rows, gap_row=gaps, direction_agree_row=agrees)
+                axis_tensor = torch.tensor(axis_tracker.sums_array(), dtype=stats.dtype, device=device)
+                stats = torch.cat((stats, axis_tensor.flatten()))
             if dist.is_initialized():
                 dist.all_reduce(stats)
             stats = stats.cpu()
@@ -904,7 +1003,9 @@ def main(argv: Sequence[str] | None = None) -> int:
                     "sd_gap": values["gap"] / total_rows if total_rows else 0.0,
                 }
                 if spec.is_v3:
-                    counts = dict(zip(aug_keys, stats[5 + len(pair_names):].int().tolist(), strict=True))
+                    aug_start = 5 + len(pair_names)
+                    counts = dict(zip(
+                        aug_keys, stats[aug_start:aug_start + len(aug_keys)].int().tolist(), strict=True))
                     record["shared_rewrite_rate"] = counts["paraphrased"] / total_rows
                     for side in ("clean", "perturbed"):
                         drawn = {op: counts[f"{side}_{op}"] for op in SENSOR_OPS}
@@ -943,6 +1044,10 @@ def main(argv: Sequence[str] | None = None) -> int:
                                 "sd_alpha_zero_share": values["alpha_zero"] / on,
                                 "sd_alpha_one_share": values["alpha_one"] / on,
                             }
+            if pair_axes:
+                axis_sums = stats[axis_offset:].numpy().reshape(len(AXES), AXIS_STAT_FIELDS)
+                record.update(summarize_axis_sums(axis_sums, AXES))
+                axis_rows.clear()
             if mark is None:
                 record["rng_fingerprints"] = rank_fingerprints()
             else:

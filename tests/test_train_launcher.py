@@ -329,6 +329,37 @@ def test_v3_dry_run_preview_exposes_the_cross_view_defaults(tmp_path):
     assert config["sensor_aug"]["probability"] == 1
 
 
+def test_v3_dry_run_preview_exposes_single_factor_axes(tmp_path):
+    path, _ = machine_file(tmp_path)
+    result = CliRunner().invoke(launch.main, [
+        "paired_msd_v3", "--config", str(path), "--dry-run",
+        "--pair-axes", "--perturbed-fm-weight", "0", "--steps", "10000",
+    ])
+    assert result.exit_code == 0, result.output
+    preview = json.loads(result.output)
+    assert preview["paired_v3"]["color_aug"] is False
+    assert preview["paired_v3"]["shared_prompt"] is False
+    assert preview["paired_v3"]["paraphrase_prob"] == 0.2
+    assert preview["paired_v3"]["sensor_aug"]["probability"] == 0.0
+    axes = preview["axes"]
+    assert axes["mode"] == "single_factor_4axis"
+    assert axes["single_factor_isolation"] is True
+    assert axes["perturbed_fm_weight"] == 0.0
+    assert axes["axis_probs"] == {
+        "camera": 0.45, "sensor": 0.2, "photometric": 0.15, "language": 0.2}
+    command = preview["command"]
+    assert "--pair-axes" in command
+    assert command[command.index("--perturbed-fm-weight") + 1] == "0.0"
+    assert command[command.index("--steps") + 1] == "10000"
+    assert command[command.index("--sensor-aug-prob") + 1] == "0.0"
+
+    bad = CliRunner().invoke(launch.main, [
+        "aefd", "--config", str(path), "--dry-run", "--pair-axes",
+    ])
+    assert bad.exit_code != 0
+    assert "paired v3" in bad.output
+
+
 def test_v3_launcher_refuses_v2_data_contract_before_launch(tmp_path):
     path, capture = machine_file(tmp_path)
     # Turn the v3 sibling into a v2-looking cache to check the explicit protocol error.

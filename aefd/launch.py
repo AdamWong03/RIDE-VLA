@@ -12,6 +12,7 @@ import click
 import yaml
 
 from aefd.arms import ARMS, MAIN_ARM, V3_DEFAULTS, arm_spec
+from aefd.data.axes_v3 import axes_config, parse_axis_probs, parse_photometric_params
 from aefd.data.paired_protocol import PROTOCOL_V3, V3_MIN_TARGET_PIXELS, camera_manifest_identity, read_manifest
 from aefd.data.sensor_v3 import sensor_config
 
@@ -113,6 +114,28 @@ def build_settings(config_path: Path, arm: str, overrides: dict) -> dict:
         for key in ("paraphrase_prob", "sensor_aug_prob"):
             if not 0 <= float(settings[key]) <= 1:
                 raise click.ClickException(f"{key} must be in [0, 1]")
+        try:
+            weight = float(settings.get("perturbed_fm_weight", 1.0))
+        except (TypeError, ValueError) as exc:
+            raise click.ClickException("--perturbed-fm-weight must be a number") from exc
+        axes_requested = (
+            bool(settings.get("pair_axes"))
+            or settings.get("axis_probs") is not None
+            or settings.get("photometric_params") is not None
+            or weight != 1.0
+        )
+        try:
+            probs = parse_axis_probs(settings.get("axis_probs"))
+            photo = parse_photometric_params(settings.get("photometric_params"))
+            config = axes_config(probs, photo, perturbed_fm_weight=weight) if axes_requested else None
+        except ValueError as exc:
+            raise click.ClickException(str(exc)) from exc
+        if axes_requested:
+            settings["pair_axes"] = True
+            settings["perturbed_fm_weight"] = weight
+            # Single-factor isolation: the axis sampler owns all sensor/color changes.
+            settings["sensor_aug_prob"] = 0.0
+            settings["_axes_config"] = config
         if overrides.get("data") is None:
             settings["data"] = _camera_training_path(settings)
     elif spec.fixed_pairing:
@@ -127,6 +150,14 @@ def build_settings(config_path: Path, arm: str, overrides: dict) -> dict:
                         settings["data"] = parent / version / "train"
                         break
     else:
+        axes_requested = (
+            bool(settings.get("pair_axes"))
+            or settings.get("axis_probs") is not None
+            or settings.get("photometric_params") is not None
+            or float(settings.get("perturbed_fm_weight", 1.0) or 1.0) != 1.0
+        )
+        if axes_requested:
+            raise click.ClickException("--pair-axes and axis options require a paired v3 arm")
         settings.update(compact_vocab=False, packed_attention=False, paired_sync="ddp")
     return settings
 
@@ -215,6 +246,17 @@ def build_command(settings: dict, *, preview: dict | None = None) -> tuple[list[
     ]
     if spec.is_v3:
         train_args.extend(["--sensor-aug-prob", str(settings["sensor_aug_prob"])])
+        if settings.get("pair_axes"):
+            train_args.append("--pair-axes")
+            if settings.get("axis_probs") is not None:
+                value = settings["axis_probs"]
+                train_args.extend(["--axis-probs", value if isinstance(value, str) else json.dumps(value)])
+            if settings.get("photometric_params") is not None:
+                value = settings["photometric_params"]
+                train_args.extend(["--photometric-params",
+                                   value if isinstance(value, str) else json.dumps(value)])
+            train_args.extend(["--perturbed-fm-weight",
+                               str(settings.get("perturbed_fm_weight", 1.0))])
     train_args.append("--grad-checkpoint" if settings["grad_checkpoint"] else "--no-grad-checkpoint")
     train_args.append("--compile" if settings["compile"] else "--no-compile")
     train_args.append("--compact-vocab" if settings["compact_vocab"] else "--no-compact-vocab")
@@ -270,6 +312,14 @@ def _tee(command: list[str], env: dict[str, str], out: Path) -> int:
               help="Verified rewrite probability per pair for v3. V2 keeps fixed rewrites.")
 @click.option("--sensor-aug-prob", type=click.FloatRange(0, 1), default=None,
               help="Probability of one mild sensor operation, independently per v3 view.")
+@click.option("--pair-axes/--no-pair-axes", default=None,
+              help="Use the Phase 2 single-factor 4-axis pairing pool (v3 only).")
+@click.option("--axis-probs", default=None,
+              help="JSON mapping of single-factor axis probabilities (implies --pair-axes).")
+@click.option("--photometric-params", default=None,
+              help="JSON mapping of photometric (low, high) ranges (implies --pair-axes).")
+@click.option("--perturbed-fm-weight", type=float, default=None,
+              help="Phase 2B perturbed-branch GT FM weight in [0, 1] (default 1.0).")
 @click.option("--train-max-token-len", type=int, default=None)
 @click.option("--sd-start", type=int, default=None)
 @click.option("--sd-ramp", type=int, default=None)
@@ -288,6 +338,7 @@ def _tee(command: list[str], env: dict[str, str], out: Path) -> int:
 @click.option("--dry-run", is_flag=True, help="Print the launch command and exit.")
 def main(arm, config_path, init, norm_stats, data, paraphrase_file, out, output_root, gpus,
          steps, batch, accum, workers, lr, min_lr, warmup, paraphrase_prob, sensor_aug_prob,
+         pair_axes, axis_probs, photometric_params, perturbed_fm_weight,
          train_max_token_len, sd_start, sd_ramp,
          sd_lambda, seed, tag, grad_checkpoint, compile_, compact_vocab, packed_attention,
          paired_sync, benchmark, fused_ema, diagnostics, dry_run):
@@ -306,6 +357,8 @@ def main(arm, config_path, init, norm_stats, data, paraphrase_file, out, output_
         "gpus": gpus, "steps": steps, "batch": batch, "accum": accum, "workers": workers,
         "lr": lr, "min_lr": min_lr,
         "paraphrase_prob": paraphrase_prob, "sensor_aug_prob": sensor_aug_prob,
+        "pair_axes": pair_axes, "axis_probs": axis_probs,
+        "photometric_params": photometric_params, "perturbed_fm_weight": perturbed_fm_weight,
         "warmup": warmup, "train_max_token_len": train_max_token_len,
         "sd_start": sd_start, "sd_ramp": sd_ramp, "sd_lambda": sd_lambda,
         "seed": seed, "tag": tag, "grad_checkpoint": grad_checkpoint, "compile": compile_,
@@ -326,12 +379,15 @@ def main(arm, config_path, init, norm_stats, data, paraphrase_file, out, output_
                 "pairs_per_update": int(settings["batch"]) * int(settings["accum"]),
                 "flow_samples": spec.flow_samples,
                 "time_beta": list(spec.time_beta or ()),
-                "color_aug": spec.color_aug,
-                "shared_prompt": spec.shared_prompt,
-                "paraphrase_prob": settings["paraphrase_prob"],
+                "color_aug": bool(spec.color_aug and not settings.get("pair_axes")),
+                "shared_prompt": bool(spec.shared_prompt and not settings.get("pair_axes")),
+                "paraphrase_prob": (settings["_axes_config"]["axis_probs"]["language"]
+                                    if settings.get("_axes_config") else settings["paraphrase_prob"]),
                 "sensor_aug": sensor_config(settings["sensor_aug_prob"]),
                 "consistency_shrink": spec.consistency_shrink,
             }
+            if settings.get("_axes_config"):
+                preview["axes"] = settings["_axes_config"]
         elif spec.fixed_pairing:
             cache = _path(settings["data"]).parent
             if (cache / "dev.json").is_file() and not (cache / "train.json").is_file():

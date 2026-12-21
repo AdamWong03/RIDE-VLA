@@ -19,6 +19,7 @@ from torch import nn
 
 from aefd.arms import arm_spec
 from aefd.data import paired_cache
+from aefd.data.axes_v3 import AXES, DEFAULT_AXIS_PROBS, DEFAULT_PHOTOMETRIC_PARAMS
 from aefd.data.cache import write_episode
 from aefd.data.cameras import (
     C1_SCALE_RANGE,
@@ -401,6 +402,72 @@ def test_v3_resamples_one_shared_prompt_and_independent_sensor_streams(tmp_path)
             dataset(0.5, 0.3, {TASK: options})
 
 
+def test_v3_single_factor_axes_dataset_isolation_and_replay(tmp_path):
+    root, record, _, _ = _record_and_hdf5(tmp_path)
+    _write_manifests(root, record)
+    options = ["place the cream cheese into the bowl", "move the cream cheese to the bowl"]
+
+    def make(**overrides):
+        kwargs = {
+            "space": SPACE, "horizon": HORIZON, "image_size": SIZE, "fixed_pairing": True,
+            "strict_training": True, "camera_names": WRIST_MASKED_CAMERAS,
+            "expected_protocol": PROTOCOL_V3, "paraphrases": {TASK: options},
+            "paraphrase_prob": 0.0, "sensor_aug_prob": 0.0,
+            "axis_probs": DEFAULT_AXIS_PROBS, "seed": 42,
+        }
+        kwargs.update(overrides)
+        return PairedDataset(root / "train", **kwargs)
+
+    data = make()
+    assert data.axis_probs == DEFAULT_AXIS_PROBS
+    assert data.photometric_params == DEFAULT_PHOTOMETRIC_PARAMS
+    seen = set()
+    language_seen = False
+    for _ in range(160):
+        sample = data[0]
+        meta = sample["meta"]
+        axis = meta["pair_axis"]
+        seen.add(axis)
+        assert sample["prompt"] == TASK
+        assert sample["images_clean"].shape == (1, 3, SIZE, SIZE)
+        assert sample["images_perturbed"].shape == (1, 3, SIZE, SIZE)
+        assert meta["sensor_clean"] == "none"
+        if axis == "language":
+            language_seen = True
+            assert sample["prompt_perturbed"] in options
+            assert meta["paraphrased"] is True
+            assert meta["sensor_perturbed"] == "none"
+            np.testing.assert_array_equal(sample["images_clean"], sample["images_perturbed"])
+        else:
+            assert sample["prompt_perturbed"] == TASK
+            assert meta["paraphrased"] is False
+            if axis == "sensor":
+                assert meta["sensor_perturbed"] in SENSOR_OPS
+            else:
+                assert meta["sensor_perturbed"] == "none"
+        if axis == "camera":
+            assert not np.array_equal(sample["images_clean"], sample["images_perturbed"])
+    assert seen == set(AXES)
+    assert language_seen
+
+    data.reseed(7)
+    first = data[0]
+    data.reseed(7)
+    replay = data[0]
+    assert first["prompt"] == replay["prompt"]
+    assert first["prompt_perturbed"] == replay["prompt_perturbed"]
+    assert first["meta"] == replay["meta"]
+    for key in ("images_clean", "images_perturbed", "state", "actions"):
+        np.testing.assert_array_equal(first[key], replay[key])
+
+    with pytest.raises(ValueError, match="sensor_aug_prob"):
+        make(sensor_aug_prob=0.3)
+    with pytest.raises(ValueError, match="fixed_pairing"):
+        make(fixed_pairing=False, strict_training=False)
+    with pytest.raises(ValueError, match="requires axis_probs"):
+        make(axis_probs=None, photometric_params=DEFAULT_PHOTOMETRIC_PARAMS)
+
+
 def test_v3_seven_sensor_ops_preserve_shape_and_cache():
     rng = np.random.default_rng(109)
     pixels = rng.integers(0, 256, size=(64, 72, 3), dtype=np.uint8)
@@ -613,6 +680,109 @@ def test_v3_observation_jitters_every_view_independently(tokenizer, pack_views):
         assert torch.equal(tensor[:rows], tensor[rows:])
     with pytest.raises(ValueError, match="color jitter"):
         color_jitter_images(source.unsqueeze(1))
+
+
+def test_v3_axis_observation_dual_prompt_and_disabled_jitter(tokenizer):
+    rows = 2
+    batch = v3_batch(rows)
+    batch["prompt_perturbed"] = ["lift the block"] * rows
+    inputs = make_v3_inputs()
+    obs = inputs.paired_camera_observation(
+        batch, device="cpu", color_jitter=False, dual_prompt=True)
+    pixels = obs.images[CAMERA_SLOTS[0]]
+    # images_clean is [B,1,3,H,W]; observation images are [B,3,H,W] for each branch
+    expected = torch.cat((
+        torch.from_numpy(batch["images_clean"]).float().div(127.5).sub(1.0),
+        torch.from_numpy(batch["images_perturbed"]).float().div(127.5).sub(1.0),
+    ), dim=0)[:, 0]
+    torch.testing.assert_close(pixels, expected, atol=0, rtol=0)
+    assert pixels.shape == (2 * rows, 3, 4, 4)
+    canonical = inputs.prompt(batch["prompt"], "cpu")
+    paraphrased = inputs.prompt(batch["prompt_perturbed"], "cpu")
+    assert torch.equal(obs.tokenized_prompt[:rows], canonical[0])
+    assert torch.equal(obs.tokenized_prompt[rows:], paraphrased[0])
+    assert torch.equal(obs.tokenized_prompt_mask[:rows], canonical[1])
+    assert torch.equal(obs.tokenized_prompt_mask[rows:], paraphrased[1])
+    # Default v3 behavior still repeats the canonical prompt for both branches.
+    legacy = inputs.paired_camera_observation(batch, device="cpu", color_jitter=False)
+    assert torch.equal(legacy.tokenized_prompt[:rows], legacy.tokenized_prompt[rows:])
+
+
+def test_v3_paired_step_forwards_axis_observation_flags(tokenizer):
+    rows = 2
+    inputs = make_v3_inputs()
+    raw = v3_batch(rows=rows, frames=4)
+    raw["prompt_perturbed"] = ["lift the block"] * rows
+    rng = np.random.default_rng(8)
+    noise = torch.from_numpy(rng.standard_normal((2, rows, 4, 32), dtype=np.float32))
+    time = torch.from_numpy(rng.uniform(0.1, 0.9, (2, rows)).astype(np.float32))
+    seen = {}
+
+    class CaptureNet:
+        def __call__(self, observation, x_t, time):
+            seen["observation"] = observation
+            return x_t
+
+    paired_step_v3(CaptureNet(), None, inputs, raw, "cpu", flow=(noise, time),
+                   color_jitter=False, dual_prompt=True)
+    observation = seen["observation"]
+    canonical, canonical_mask = inputs.prompt(raw["prompt"], "cpu")
+    paraphrased, paraphrased_mask = inputs.prompt(raw["prompt_perturbed"], "cpu")
+    assert torch.equal(observation.tokenized_prompt[:rows], canonical)
+    assert torch.equal(observation.tokenized_prompt[rows:], paraphrased)
+    assert torch.equal(observation.tokenized_prompt_mask[:rows], canonical_mask)
+    assert torch.equal(observation.tokenized_prompt_mask[rows:], paraphrased_mask)
+    pixels = observation.images[CAMERA_SLOTS[0]]
+    expected = torch.cat((
+        torch.from_numpy(raw["images_clean"]).float().div(127.5).sub(1.0),
+        torch.from_numpy(raw["images_perturbed"]).float().div(127.5).sub(1.0),
+    ), dim=0)[:, 0]
+    torch.testing.assert_close(pixels, expected, atol=0, rtol=0)
+
+
+def test_v3_perturbed_fm_weight_zero_removes_perturbed_fm_gradient(tokenizer):
+    rows = 2
+    inputs = make_v3_inputs()
+    raw = v3_batch(rows=rows, frames=4)
+    rng = np.random.default_rng(5)
+    noise = torch.from_numpy(rng.standard_normal((2, rows, 4, 32), dtype=np.float32))
+    time = torch.from_numpy(rng.uniform(0.1, 0.9, (2, rows)).astype(np.float32))
+
+    class BranchNet(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.clean_weight = nn.Parameter(torch.tensor(0.5))
+            self.perturbed_weight = nn.Parameter(torch.tensor(0.5))
+
+        def forward(self, observation, x_t, time):
+            k, two = x_t.shape[:2]
+            b = two // 2
+            features = observation.images[CAMERA_SLOTS[0]].mean(dim=(1, 2, 3))
+            out = x_t.clone()
+            out[:, :b] = out[:, :b] + self.clean_weight * features[:b][None, :, None, None]
+            out[:, b:] = out[:, b:] + self.perturbed_weight * features[b:][None, :, None, None]
+            return out
+
+    zero = BranchNet()
+    terms = paired_step_v3(
+        zero, None, inputs, raw, "cpu", paired_loss="mse", weight=0.1,
+        flow=(noise, time), color_jitter=False, perturbed_fm_weight=0.0)
+    terms.fm_row.mean().backward()
+    assert zero.clean_weight.grad is not None
+    assert zero.clean_weight.grad.abs().sum() > 0
+    assert zero.perturbed_weight.grad is None or torch.count_nonzero(zero.perturbed_weight.grad) == 0
+
+    full = BranchNet()
+    terms = paired_step_v3(
+        full, None, inputs, raw, "cpu", paired_loss="mse", weight=0.1,
+        flow=(noise, time), color_jitter=False, perturbed_fm_weight=1.0)
+    terms.fm_row.mean().backward()
+    assert full.clean_weight.grad is not None
+    assert full.clean_weight.grad.abs().sum() > 0
+    assert full.perturbed_weight.grad is not None
+    assert full.perturbed_weight.grad.abs().sum() > 0
+    with pytest.raises(ValueError, match="perturbed_fm_weight"):
+        paired_step_v3(zero, None, inputs, raw, "cpu", perturbed_fm_weight=1.5)
 
 
 def test_v3_mutual_sd_weight_shrinks_and_skips_inactive_samples():

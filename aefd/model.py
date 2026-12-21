@@ -449,14 +449,17 @@ class Inputs:
                                  tokenized_prompt=tokens, tokenized_prompt_mask=token_mask)
 
     def paired_camera_observation(self, batch: dict, *, device, color_jitter: bool = True,
-                                  generator: torch.Generator | None = None) -> _model.Observation:
+                                  generator: torch.Generator | None = None,
+                                  dual_prompt: bool = False) -> _model.Observation:
         """V3 observations share one sampled instruction and draw independent color jitter.
 
         Clean rows come first and perturbed rows second (the paired loader's order).
-        The instruction is always built from ``batch["prompt"]`` twice, never from
-        ``prompt_perturbed``, so a v3 pair cannot drift onto two instructions even
-        if a caller supplies a different second prompt.  Color jitter runs once over
-        all ``2B`` rows, giving every view its own three random factors.
+        By default the instruction is built from ``batch["prompt"]`` twice, never from
+        ``prompt_perturbed``, preserving the v3 shared-prompt contract even if a caller
+        supplies a different second prompt.  ``dual_prompt=True`` opts into the
+        single-factor language axis, encoding clean prompts first and perturbed prompts
+        second (matching the packed image order).  Color jitter runs once over all
+        ``2B`` rows when enabled; single-factor axis mode disables it per-axis.
         """
         if "images_paired" in batch:
             pixels = self._view_pixels(batch["images_paired"], device)
@@ -472,9 +475,13 @@ class Inputs:
         images, masks = self._images(pixels)
         normalised = self.normalised_state(batch["state"], device)
         states = pad_to_action_width(normalised, self.action_dim).repeat(2, 1)
-        tokens, token_mask = self.prompt(
-            batch["prompt"], device, normalised.cpu().numpy() if self.discrete_state else None)
-        tokens, token_mask = tokens.repeat(2, 1), token_mask.repeat(2, 1)
+        states_for_prompt = normalised.cpu().numpy() if self.discrete_state else None
+        if dual_prompt and batch["prompt"] != batch["prompt_perturbed"]:
+            tokens, token_mask = self._paired_prompt(
+                batch["prompt"], batch["prompt_perturbed"], device, states_for_prompt)
+        else:
+            tokens, token_mask = self.prompt(batch["prompt"], device, states_for_prompt)
+            tokens, token_mask = tokens.repeat(2, 1), token_mask.repeat(2, 1)
         return _TorchObservation(images=images, image_masks=masks, state=states,
                                  tokenized_prompt=tokens, tokenized_prompt_mask=token_mask)
 

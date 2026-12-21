@@ -404,11 +404,23 @@ def paired_step_v3(
     samples: int = V3_FLOW_SAMPLES,
     time_beta: tuple[float, float] = V3_TIME_BETA,
     shrink: float = V3_WEIGHT_SHRINK,
+    color_jitter: bool = True,
+    dual_prompt: bool = False,
+    perturbed_fm_weight: float = 1.0,
     mark=None,
 ) -> PairedTermsV3:
-    """One v3 microbatch: K shared-flow samples over both shared-prompt camera views."""
+    """One v3 microbatch: K shared-flow samples over both paired views.
+
+    ``perturbed_fm_weight`` scales the perturbed branch's GT FM loss; the default
+    ``1.0`` keeps the historical 50/50 FM average, while ``0.0`` removes the
+    perturbed FM gradient (Phase 2B single-side supervision).  ``dual_prompt``
+    and ``color_jitter`` opt into the single-factor 4-axis input contract.
+    """
     if tuple(views) != ("clean", "perturbed"):
         raise ValueError("v3 paired step requires both clean and perturbed views in that order")
+    perturbed_fm_weight = float(perturbed_fm_weight)
+    if not (0.0 <= perturbed_fm_weight <= 1.0):
+        raise ValueError(f"perturbed_fm_weight must be in [0, 1], got {perturbed_fm_weight}")
     actions = inputs.actions(batch, device)
     rows = actions.shape[0]
     valid = action_mask(batch, device)
@@ -429,7 +441,11 @@ def paired_step_v3(
     t = time[..., None, None].to(dtype=actions.dtype)
     x_t = t * noise.to(dtype=actions.dtype) + (1.0 - t) * actions.unsqueeze(0)
     u_t = noise.to(dtype=actions.dtype) - actions.unsqueeze(0)
-    observation = inputs.paired_camera_observation(batch, device=device)
+    if color_jitter and not dual_prompt:
+        observation = inputs.paired_camera_observation(batch, device=device)
+    else:
+        observation = inputs.paired_camera_observation(
+            batch, device=device, color_jitter=color_jitter, dual_prompt=dual_prompt)
     x_views = torch.cat((x_t, x_t), dim=1)
     t_views = torch.cat((time, time), dim=1)
     if mark is not None:
@@ -443,7 +459,10 @@ def paired_step_v3(
     perturbed_out = outputs[:, rows:]
     clean_row = demo_row_loss(clean_out, u_t).mean(dim=0)
     perturbed_row = demo_row_loss(perturbed_out, u_t).mean(dim=0)
-    fm_row = 0.5 * (clean_row + perturbed_row)
+    if perturbed_fm_weight == 1.0:
+        fm_row = 0.5 * (clean_row + perturbed_row)
+    else:
+        fm_row = (clean_row + perturbed_fm_weight * perturbed_row) / (1.0 + perturbed_fm_weight)
 
     zeros = torch.zeros(rows, device=actions.device, dtype=torch.float32)
     weight_row = zeros

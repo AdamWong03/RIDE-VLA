@@ -38,6 +38,12 @@ from typing import Any
 import numpy as np
 from PIL import Image
 
+from aefd.data.axes_v3 import (
+    AxisSampler,
+    build_single_factor_pair,
+    validate_axis_probs,
+    validate_photometric_params,
+)
 from aefd.data.cache import CachedEpisode, EpisodeCache, FrameSource
 from aefd.data.paired_protocol import PROTOCOL_V3, fixed_paraphrase, training_validator
 from aefd.data.pairs import PairedPerturbationSampler
@@ -191,6 +197,8 @@ class PairedDataset:
         paraphrases: Mapping[str, Sequence[str]] | None = None,
         paraphrase_prob: float = 0.0,
         sensor_aug_prob: float = 0.0,
+        axis_probs: Mapping[str, float] | None = None,
+        photometric_params: Mapping[str, tuple[float, float]] | None = None,
         include_clean: bool = True,
         include_perturbed: bool = True,
         fixed_pairing: bool = False,
@@ -206,6 +214,16 @@ class PairedDataset:
         self.paraphrase_prob = float(paraphrase_prob)
         self.sensor_aug_prob = float(sensor_aug_prob)
         self.fixed_pairing = bool(fixed_pairing)
+        if photometric_params is not None and axis_probs is None:
+            raise ValueError("photometric_params requires axis_probs")
+        if axis_probs is not None and not self.fixed_pairing:
+            raise ValueError("single-factor axis mode requires fixed_pairing")
+        if axis_probs is not None and self.sensor_aug_prob:
+            raise ValueError("single-factor axis mode disables independent sensor_aug_prob; set it to 0")
+        self.axis_probs = None if axis_probs is None else validate_axis_probs(axis_probs)
+        self.axis_sampler = None if self.axis_probs is None else AxisSampler.from_probs(self.axis_probs)
+        self.photometric_params = (
+            None if self.axis_probs is None else validate_photometric_params(photometric_params))
         self.camera_names = tuple(camera_names)
         self.cache = EpisodeCache(Path(root), max_resident=max_resident, max_bytes=max_bytes,
                                   include_clean=include_clean, include_perturbed=include_perturbed,
@@ -220,8 +238,12 @@ class PairedDataset:
         if strict_training:
             if not fixed_pairing or self.camera_names != WRIST_MASKED_CAMERAS:
                 raise ValueError("strict training requires fixed pairs and a masked wrist")
+            axis_needs_rewrites = bool(
+                self.axis_probs is not None and self.axis_probs.get("language", 0.0) > 0.0)
             validate, self.manifest_identity = training_validator(
-                Path(root), paths, paraphrases, require_rewrites=self.paraphrase_prob > 0)
+                Path(root), paths, paraphrases,
+                require_rewrites=(axis_needs_rewrites if self.axis_probs is not None
+                                  else self.paraphrase_prob > 0))
             self.protocol = self.manifest_identity.get("data_protocol")
             if expected_protocol is not None:
                 allowed = (expected_protocol,) if isinstance(expected_protocol, str) else tuple(expected_protocol)
@@ -237,6 +259,9 @@ class PairedDataset:
                 self.protocol = json.loads(manifest.read_text()).get("protocol")
         if self.sensor_aug_prob and (self.protocol != PROTOCOL_V3 or self.camera_names != WRIST_MASKED_CAMERAS):
             raise ValueError("online sensor augmentation requires wrist-masked camera-v3 pairs")
+        if self.axis_probs is not None and (self.protocol != PROTOCOL_V3
+                                            or self.camera_names != WRIST_MASKED_CAMERAS):
+            raise ValueError("single-factor axis mode requires wrist-masked camera-v3 pairs")
         read = partial(read_header, cameras=self.camera_names, validate=validate)
         if self.fixed_pairing and len(paths) >= 64:
             # Overlap the many small reads on shared storage. map preserves
@@ -272,6 +297,9 @@ class PairedDataset:
             # number of pixel draws must not perturb language or the other view.
             self.sensor_rngs = {side: np.random.default_rng([self.seed, stream])
                                 for stream, side in enumerate(("clean", "perturbed"), start=1)}
+            if self.axis_probs is not None:
+                self.axis_rng = np.random.default_rng([self.seed, 3])
+                self.text_rng = np.random.default_rng([self.seed, 4])
         # Only cameras were varied offline in v3. The legacy sampler also
         # reports its declared categories on startup.
         config = {"category_probs": {"camera": 1.0}} if self.protocol == PROTOCOL_V3 else None
@@ -301,6 +329,8 @@ class PairedDataset:
         category = str(perturbation["category"])
         severity = str(perturbation.get("severity", "unknown"))
         self.sampler.note_prepaired(category, severity)
+        if self.axis_probs is not None:
+            return self._axis_sample(episode, variant, position, frame, category, severity)
         prompt = self.paraphrase(episode.task, position)
         images = {}
         augmentation = {}
@@ -335,6 +365,51 @@ class PairedDataset:
                 "category": category,
                 "severity": severity,
                 **augmentation,
+            },
+        }
+
+    def _axis_sample(self, episode: CachedEpisode, variant: Mapping[str, Any], position: int,
+                     frame: int, category: str, severity: str) -> dict[str, Any]:
+        """Single-factor 4-axis pair; decode the camera variant only on the camera axis."""
+        axis = self.axis_sampler.sample(self.axis_rng)
+        clean_image = episode.images["agentview_image"].frame(frame)
+        camera_perturbed = (variant["images"]["agentview_image"].frame(frame)
+                            if axis == "camera" else None)
+        rewrites = None if self.paraphrases is None else self.paraphrases.get(episode.task)
+        pair = build_single_factor_pair(
+            axis,
+            clean_image=clean_image,
+            camera_perturbed_image=camera_perturbed,
+            canonical_prompt=episode.task,
+            rewrites=rewrites,
+            pixel_rng=self.sensor_rngs["perturbed"],
+            text_rng=self.text_rng,
+            photometric_params=self.photometric_params,
+        )
+        clean_pixels = preprocess_frame(pair.clean_image, self.image_size).transpose(2, 0, 1)
+        if axis == "language":
+            # Both views use the same clean frame; share the preprocessed array.
+            perturbed_pixels = clean_pixels
+        else:
+            perturbed_pixels = preprocess_frame(pair.perturbed_image, self.image_size).transpose(2, 0, 1)
+        return {
+            "images_clean": clean_pixels[None],
+            "images_perturbed": perturbed_pixels[None],
+            "valid_steps": min(self.horizon, episode.length - frame),
+            "state": np.asarray(episode.proprio[frame], dtype=np.float32),
+            "actions": np.asarray(
+                self.space.action(action_chunk(episode.actions, frame, self.horizon)), dtype=np.float32
+            ),
+            "prompt": pair.prompt_clean,
+            "prompt_perturbed": pair.prompt_perturbed,
+            "meta": {
+                "suite": episode.suite,
+                "task": episode.task,
+                "episode": episode_index(episode.path),
+                "frame": frame,
+                "category": category,
+                "severity": severity,
+                **pair.meta_fields(),
             },
         }
 
@@ -379,11 +454,15 @@ class PairedDataset:
     # -- reporting ---------------------------------------------------------
     def cache_summary(self) -> dict[str, Any]:
         """Static cache shape; realised draws are counted inside DataLoader workers."""
-        return {
+        summary = {
             "samples": len(self),
             "episodes": len(self.paths),
             "cache_variants": sorted({header.variants for header in self.headers}),
         }
+        if self.axis_probs is not None:
+            summary["axis_probs"] = self.axis_probs
+            summary["photometric_params"] = self.photometric_params
+        return summary
 
     def stats(self) -> dict[str, Any]:
         """The realised perturbation picture; every served sample is counted once."""
