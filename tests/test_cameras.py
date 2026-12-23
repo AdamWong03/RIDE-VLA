@@ -1,4 +1,5 @@
 """CPU tests for the LIBERO-plus-aligned agent-view camera moves across all LIBERO arenas."""
+
 from __future__ import annotations
 
 import numpy as np

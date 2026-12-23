@@ -1,4 +1,4 @@
-"""Train pi0.5 from Base: historical AEFD arms and the paired-protocol arms."""
+"""Dual-camera π0.5 LIBERO robustness post-training."""
 
 from aefd.transformers_patch import install as _install_transformers_patch
 

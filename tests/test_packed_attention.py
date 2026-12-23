@@ -1,11 +1,12 @@
 """The fixed-pair FlashAttention path has the same visible tokens as pi0.5."""
+
 from __future__ import annotations
 
 import pytest
 import torch
 from openpi.models_pytorch.pi0_pytorch import make_att_2d_masks
 
-from aefd.packed_attention import block_offsets, flow_block_offsets, packed_attention, packed_flow_attention
+from aefd.packed_attention import block_offsets, packed_attention
 
 
 def test_block_offsets_with_mixed_padding_and_exactly_full_rows():
@@ -18,39 +19,30 @@ def test_block_offsets_with_mixed_padding_and_exactly_full_rows():
     assert k[-1] == 3 * (16 + 3)
 
 
-def test_two_flow_samples_have_independent_offsets():
-    mask = torch.arange(8) < torch.tensor([6, 8])[:, None]
-    q, k = flow_block_offsets(mask, 3, 2)
-    assert q.dtype == k.dtype == torch.int32
-    assert q.diff().tolist() == [6, 2, 3, 0, 3, 0, 8, 0, 3, 0, 3, 0]
-    assert k.diff().tolist() == [6, 2, 9, 2, 9, 2, 8, 0, 11, 0, 11, 0]
-
-
-@pytest.mark.skipif(not torch.cuda.is_available() or torch.cuda.get_device_capability()[0] < 8
-                    or not torch.backends.cuda.is_flash_attention_available(), reason="requires CUDA FlashAttention")
-@pytest.mark.parametrize(("prefix", "suffix", "heads", "width"), [(288, 10, 8, 256), (32, 3, 2, 32)])
-@pytest.mark.parametrize("samples", [1, 2])
-def test_packed_prefix_and_action_outputs_and_gradients_match_masked_attention(prefix, suffix, heads, width, samples):
+@pytest.mark.skipif(
+    not torch.cuda.is_available()
+    or torch.cuda.get_device_capability()[0] < 8
+    or not torch.backends.cuda.is_flash_attention_available(),
+    reason="requires CUDA FlashAttention",
+)
+@pytest.mark.parametrize(("prefix", "suffix", "heads", "width"), [(544, 10, 8, 256), (32, 3, 2, 32)])
+def test_packed_prefix_and_action_outputs_and_gradients_match_masked_attention(prefix, suffix, heads, width):
     generator = torch.Generator(device="cuda").manual_seed(91)
     lengths = torch.tensor([prefix - 12, prefix, prefix - 1], device="cuda")
     mask = torch.arange(prefix, device="cuda") < lengths[:, None]
-    valid = torch.nn.functional.pad(mask, (0, samples * suffix), value=True)
+    valid = torch.nn.functional.pad(mask, (0, suffix), value=True)
     blocks = torch.zeros_like(valid)
     blocks[:, prefix] = True
     visible = make_att_2d_masks(valid, blocks)
-    if samples == 2:
-        visible[:, prefix:prefix + suffix, prefix + suffix:] = False
-        visible[:, prefix + suffix:, prefix:prefix + suffix] = False
-    shape = (len(lengths), prefix + samples * suffix)
-    q, k, v = [torch.randn(*shape, h, width, device="cuda", generator=generator,
-                           dtype=torch.bfloat16, requires_grad=True) for h in (heads, 1, 1)]
-    scale = 0.8 * width ** -0.5
+    shape = (len(lengths), prefix + suffix)
+    q, k, v = [
+        torch.randn(*shape, h, width, device="cuda", generator=generator, dtype=torch.bfloat16, requires_grad=True)
+        for h in (heads, 1, 1)
+    ]
+    scale = 0.8 * width**-0.5
 
     def attention(q, k, v):
-        if samples == 1:
-            return packed_attention(q, k, v, block_offsets(mask, suffix), prefix, scale)
-        offsets = flow_block_offsets(mask, suffix, samples)
-        return packed_flow_attention(q, k, v, offsets, prefix, scale, samples)
+        return packed_attention(q, k, v, block_offsets(mask, suffix), prefix, scale)
 
     actual = attention(q, k, v)
     # Compute the reference in float32 and include a fully padded query row.

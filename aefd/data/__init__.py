@@ -1,1 +1,1 @@
-"""Data layer: perturbation-free of any model framework, numpy + PIL only."""
+"""Demonstration replay, dual-camera JPEG shards and deterministic sampling."""

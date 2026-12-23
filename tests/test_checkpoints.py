@@ -1,119 +1,59 @@
-"""The released checkpoint's interface, and the two foreign layouts it has to load from.
+import json
 
-Both tests exist because the same pi0.5 reaches this repository in three different containers and a
-loader that silently accepts the wrong one produces a plausible score under the wrong contract.
-"""
-
+import numpy as np
 import pytest
 import safetensors.torch
 import torch
+from torch import nn
 
-from aefd import model as model_api
-from aefd.model import model_config, strip_root_prefix
-
-
-class _Model:
-    """Just enough of a model for :func:`strip_root_prefix`: the names it would load."""
-
-    def __init__(self, names):
-        self._names = names
-
-    def state_dict(self):
-        return {name: torch.zeros(1) for name in self._names}
+from aefd import model
+from aefd.checkpoint import export
+from aefd.data.cache import sha256
+from aefd.recipe import INPUT_CONTRACT, STATS
 
 
-def test_the_released_entry_decides_whether_the_state_prompt_is_on():
-    """``Pi0Config(pi05=True)`` turns the state prompt on; OpenPI's LIBERO entry turns it off.
-
-    An override in :func:`model_config` used to re-decide this for every checkpoint this repository
-    staged, so released weights carried a contract the released entry does not use -- and, because
-    the choice is saved into ``aefd.json`` and honoured unchanged at evaluation, the evaluation
-    disagreed with the published one without anything looking wrong.
-    """
-    from openpi.training import config as _config
-
-    released = _config.get_config("pi05_libero").model
-    assert released.discrete_state_input is False
-    config = model_config()
-    assert config.discrete_state_input is released.discrete_state_input
-    assert (config.action_horizon, config.max_token_len) == (10, 200)
+class Tiny(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.paligemma_with_expert = nn.Module()
+        self.paligemma_with_expert.paligemma = nn.Module()
+        pali = self.paligemma_with_expert.paligemma
+        pali.language_model = nn.Module()
+        embed = nn.Embedding(50, 16, padding_idx=0)
+        pali.language_model.embed_tokens = embed
+        pali.lm_head = nn.Linear(16, 50, bias=False)
+        pali.lm_head.weight = embed.weight
+        self.head = nn.Linear(16, 7)
 
 
-def test_an_explicit_choice_still_wins():
-    """The prompt stays addressable as an experiment, it just stops being the default."""
-    assert model_config(discrete_state_input=True).discrete_state_input is True
-    assert model_config(discrete_state_input=False).discrete_state_input is False
-
-
-@pytest.mark.parametrize("layout", ["head", "embedding", "both"])
-def test_mapped_checkpoint_restores_the_tied_embedding(tmp_path, monkeypatch, layout):
-    class TinyPaligemma(torch.nn.Module):
-        def __init__(self):
-            super().__init__()
-            self.model = torch.nn.Module()
-            self.model.language_model = torch.nn.Module()
-            self.model.language_model.embed_tokens = torch.nn.Embedding(4, 2)
-            self.lm_head = torch.nn.Linear(2, 4, bias=False)
-
-        def tie_weights(self):
-            self.lm_head.weight = self.model.language_model.embed_tokens.weight
-
-    def construct(_config):
-        net = torch.nn.Module()
-        net.paligemma_with_expert = torch.nn.Module()
-        net.paligemma_with_expert.paligemma = TinyPaligemma()
-        return net
-
-    monkeypatch.setattr(model_api, "PI0Pytorch", construct)
-    monkeypatch.setattr(model_api, "set_attention", lambda *_: None)
-    values = torch.arange(8, dtype=torch.float32).reshape(4, 2)
-    prefix = "paligemma_with_expert.paligemma."
-    state = {}
-    if layout != "embedding":
-        state[prefix + "lm_head.weight"] = values.clone()
-    if layout != "head":
-        state[prefix + "model.language_model.embed_tokens.weight"] = values
-    path = tmp_path / "model.safetensors"
-    safetensors.torch.save_file(state, path)
-    loaded = model_api.build_model(None, path, "cpu")
-    tower = loaded.paligemma_with_expert.paligemma
-    assert tower.lm_head.weight is tower.model.language_model.embed_tokens.weight
-    assert tower.lm_head.weight.dtype == torch.bfloat16
-    assert torch.equal(tower.lm_head.weight, values.bfloat16())
-    safetensors.torch.save_file({}, path)
-    with pytest.raises(ValueError, match="does not define"):
-        model_api.build_model(None, path, "cpu")
-
-
-def test_a_checkpoint_under_one_model_root_is_re_rooted():
-    """``lerobot/pi05_libero*`` is the same 812 tensors under a single ``model.`` root."""
-    model = _Model(["paligemma_with_expert.paligemma.lm_head.weight"])
-    state = {"model.paligemma_with_expert.paligemma.lm_head.weight": torch.zeros(1),
-             "model.action_in_proj.weight": torch.zeros(1)}
-    stripped = strip_root_prefix(state, model)
-    assert "paligemma_with_expert.paligemma.lm_head.weight" in stripped
-
-
-def test_openpis_own_layout_is_left_alone():
-    """Bare names already match, and a key that matches must not be rewritten."""
-    model = _Model(["action_in_proj.weight"])
-    state = {"action_in_proj.weight": torch.zeros(1)}
-    assert strip_root_prefix(state, model) is state
-
-
-def test_a_mismatch_is_not_papered_over():
-    """Re-rooting is only for a root; a genuinely wrong checkpoint must stay wrong."""
-    model = _Model(["action_in_proj.weight"])
-    state = {"something.else.weight": torch.zeros(1)}
-    assert strip_root_prefix(state, model) is state
-
-
-def test_openpi_transformers_replacements_are_served_from_the_pinned_submodule():
-    from transformers.models.gemma import modeling_gemma
-    from transformers.models.siglip import check
-
-    import aefd  # noqa: F401
-
-    assert "third_party/openpi" in modeling_gemma.__file__
-    assert "transformers_replace" in modeling_gemma.__file__
-    assert "third_party/openpi" in check.__file__
+def test_compact_tokens_roundtrip_and_restore_unseen_rows(tmp_path, monkeypatch):
+    init = tmp_path / "init"
+    (init / STATS).parent.mkdir(parents=True)
+    (init / STATS).write_text('{"norm_stats": {}}')
+    ids = np.array([[49, 2, 0, 0], [7, 11, 2, 0]])
+    monkeypatch.setattr(model, "tokenize", lambda _: (ids, ids > 0))
+    policy = Tiny().bfloat16()
+    pali = policy.paligemma_with_expert.paligemma
+    original = pali.lm_head.weight.detach().clone()
+    bank, vocabulary = model.prepare_prompts(policy, ["red cup", "plate"])
+    assert bank.protected.tolist() == [True, False]
+    assert bank.ids.shape == (2, 3)
+    assert len(vocabulary.weight) == 5
+    assert torch.equal(vocabulary.weight[bank.ids], original[ids[:, :3]])
+    for folder, value in (("final", 3), ("final_ema", 8)):
+        with torch.no_grad():
+            vocabulary.weight[bank.ids[0, 0]] = value
+        path = tmp_path / folder
+        export(path, policy, vocabulary, init, {"arm": "G1"})
+        restored = Tiny().bfloat16()
+        safetensors.torch.load_model(restored, path / "model.safetensors", strict=True)
+        table = restored.paligemma_with_expert.paligemma.lm_head.weight
+        expected = original.clone()
+        expected[49] = value
+        assert torch.equal(table, expected)
+        assert (path / STATS).read_bytes() == (init / STATS).read_bytes()
+        meta = json.loads((path / "aefd.json").read_text())
+        assert meta["input_contract"] == INPUT_CONTRACT
+        assert meta["weights_sha256"] == sha256(path / "model.safetensors")
+    with pytest.raises(FileExistsError):
+        export(tmp_path / "final", policy, vocabulary, init, {})

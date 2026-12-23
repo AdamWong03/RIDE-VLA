@@ -1,180 +1,70 @@
-# RIDE-VLA / AEFD
+# RIDE-VLA
 
-AEFD (Action-Expert Functional Distillation) trains the pi0.5 VLM and action expert
-directly from `pi05_base_jax2pt`. The student sees perturbed observations from the
-first update. An exponential moving average (EMA) of the whole model sees nominal
-images from the same demonstration frame. Both branches use identical instruction
-tokens, state, flow time and noise.
-The [training contract](docs/AEFD.md) follows the
-[December 15 decision](docs/experiments/2026-12-15-base-perturbed-only-training-decision.md).
+本分支实现 π0.5-LIBERO 的双相机鲁棒性后训练。核心问题是，在示范、初始化、更新步数和学生输入都一致时，**让冻结教师看干净图，能否比只做流匹配或让教师看同一份扰动图多解决任务**。
 
-```
-L = L_FM + λ(u) · L_SD
-L_FM = mean_32((v_S − u_t)²)                    every row
-L_SD = mean_7((v_S − sg(v_T))²)                 real action channels only
-```
+| 组别 | 训练目标 | 教师图像 | 更新步数 |
+| --- | --- | --- | ---: |
+| G0 | 直接评测发布权重 | 无 | 0 |
+| G1 | 全参数 FM | 无 | 10,000 |
+| G2 | FM + DirectVel | 同一状态的干净主图和腕图 | 10,000 |
+| G3 | FM + Same-view | 学生在线增强后的同一份图像张量 | 10,000 |
+| G1b | 加长的 FM 算力对照 | 无 | 12,000 |
 
-`v_T` comes from a frozen forward copy of the FP32 EMA. Its decay is 0.999 with one
-update per optimizer step. The ablations share the same student inputs and deployment EMA.
+[实验方案](docs/experiments/2026-12-23-posttrain-directvel-plan.md) · [历史结果与方案评审](docs/experiments/2026-12-23-posttrain-directvel-review.md) · [数据、训练和判定细节](docs/AEFD.md)
 
-| Run | EMA input for distillation | Question |
-|---|---|---|
-| **`aefd` (default)** | Both camera images replaced by their nominal counterparts | How well does the cross-view student perform? |
-| `augfm` | No teacher forward | What does distillation add to flow matching? |
-| `same_view` | The exact augmented student observation | What does the nominal view add to temporal averaging? |
+## 准备环境
 
-In AEFD and `same_view`, `λ(u)` is zero for updates 1–2,000, ramps linearly to `0.07`
-over updates 2,001–4,000, and stays there through update 30,000. The deployment
-EMA advances in every run from the first update. In `augfm`, `λ(u)` stays zero.
-The historical arms use 30k updates, global microbatch 64 × accumulation 4 at 8 ranks
-(effective batch 256, 7.68M rows), LR 5e-5 → 3e-5 with 1k warmup, online augmentation
-probability 0.6 and paraphrase probability 0.5.
-
-### Camera pairs v3
-
-The [v3 design](docs/experiments/2026-12-20-paired-v3-plan.md) and
-[execution plan](docs/experiments/2026-12-20-paired-v3-execution-plan.md) use all 2,000
-demonstrations. The cache holds 338,575 same-state pairs with two external camera
-poses. In `pairs_camera_v3_min10`, a perturbed first frame must retain at least
-`min(10, clean target pixels)` for each target. The loader still supports legacy
-v3 manifests. Each pair shares one instruction, with a 50% chance of a verified
-rewrite. Each view gets independent color jitter and a 30% chance of one
-of seven mild sensor operations. Training and evaluation mask the wrist.
-
-All three arms share the image and language prefix across two flow samples per view.
-The [v3 defaults](aefd/arms.py) use 192 pairs per update (`--batch 64 --accum 3`).
-C uses flow matching alone.
-D adds symmetric MSE and E uses demonstration-guided mutual distillation. Both
-coefficients ramp to 0.10 over the first 500 updates.
-
-Set `DATA_ROOT` to the LIBERO directory containing `hdf5/` and the camera cache.
-The training previews use `configs/machine.local.yaml`. Check that the three
-manifest digests match and that `min_target_pixels` is 10.
+使用 Linux、Python 3.11 和 uv。训练依赖支持 BF16 与 FlashAttention 的 NVIDIA GPU。渲染与闭环评测还需要 NVIDIA EGL、ImageMagick、LIBERO 和 LIBERO-Plus 两份独立检出。
 
 ```bash
-# Optional read-only check of the existing cache. A fresh build uses VERSION=v3 bash scripts/build_paired.sh.
-.venv/bin/python -m aefd.data.paired_cache --version v3 --verify \
-    --data-root "$DATA_ROOT" --out "$DATA_ROOT/pairs_camera_v3_min10"
-for arm in paired_fm_v3 paired_mse_v3 paired_msd_v3; do
-    bash scripts/cluster_train.sh "$arm" --data "$DATA_ROOT/pairs_camera_v3_min10/train" --tag _s42 --dry-run
+bash scripts/setup.sh
+```
+
+安装脚本使用仓库的 [uv.lock](uv.lock) 固定依赖版本。首次安装会从[配置示例](configs/machine.example.yaml) 复制 `configs/machine.local.yaml`。在本地配置中填写模型、数据、分词器和仿真仓库路径。路径可以是绝对路径，也可以相对本仓库根目录。实验超参固定在 [recipe.py](aefd/recipe.py)。
+
+`init` 指向已转换的 `pi05_libero_jax2pt`，其中包含 `model.safetensors`、`aefd.json` 和发布模型自带的归一化统计量。只有 Orbax 权重时，可以用 `.venv/bin/python -m tools.convert_official_checkpoint --source /path/to/pi05_libero --out /path/to/pi05_libero_jax2pt` 转换。
+
+## 数据与自检
+
+已有已审计的 `pairs_posttrain/manifest.json` 时可直接使用。首次构建从原始 HDF5 和 LeRobot 数据读取，`--smoke` 单独输出每套任务的一条示范，正式训练拒绝使用小样本缓存。
+
+```bash
+bash scripts/build_pairs.sh --smoke --gpus 1 --workers 2
+bash scripts/build_pairs.sh --gpus 2 --workers 5
+```
+
+```bash
+.venv/bin/python -m pytest -q
+.venv/bin/python -m aefd.smoke --cuda
+.venv/bin/python -m tools.check_policy
+bash scripts/train.sh calibrate --dry-run
+.venv/bin/python -m aefd.eval.matrix G0 --dry-run
+```
+
+`aefd.smoke` 不带 `--cuda` 时只用 CPU 和模拟数据。`tools.check_policy` 在一张 GPU 上用真实图片、发布权重和梯度检查三个训练目标。`--dry-run` 只检查并打印计划。
+
+## 首轮实验
+
+正式配置使用单机 8 卡、全局 batch 64、seed 42。卡数不足时可运行自检和预演，正式训练与评测会在拉起进程前退出。标定只运行一次。G1 可独立训练，G2 和 G3 共用同一份 `calibration.json`。
+
+```bash
+set -e
+bash scripts/train.sh calibrate
+for arm in G1 G2 G3; do
+    bash scripts/train.sh "$arm"
 done
 ```
 
-Use the 30k `final_ema` checkpoints for standard LIBERO and LIBERO-Plus. The v3
-training set includes the old development episodes, so they cannot serve as a held-out test.
-
-### Paired-protocol arms (v2)
-
-Five arms of the [December 18 design](docs/experiments/2026-12-18-demonstration-guided-mutual-self-distillation.md)
-use the online model without an EMA teacher. They are `clean_fm` (A), `pert_fm` (B),
-`paired_fm` (C), `paired_mse` (D) and `paired_msd` (E). Each keeps the wrist masked and
-uses a fixed instruction per demonstration and view.
-
-The [30k EMA results](docs/experiments/2026-12-20-paired-libero/results.md) cover
-10,030 LIBERO-Plus instances and 2,000 LIBERO trials for D and E. The
-[comparison with the two-camera baselines](docs/experiments/2026-12-20-paired-libero.md)
-breaks down the drop by task and tests how camera motion and blur affect the predicted actions.
-
-Paired training uses a compact set of embedding rows, variable-length FlashAttention
-on supported GPUs and sharded gradient reduction across ranks. Both student and EMA
-exports retain the full vocabulary. For a short speed test with no checkpoint writes,
-see the [training benchmark](docs/AEFD.md#paired-training-performance).
-
-On 8 × A100 80 GB, use `--gpus 8 --batch 128 --accum 2` for 16 pairs per GPU and
-256 pairs per update. A [42-update comparison](docs/experiments/2026-12-18-paired-performance.md)
-with the original paired trainer measured 148.3 to 183.7 pairs/s after warmup.
-Keep the microbatch the same across the arms you compare. The default remains
-`--batch 64 --accum 4`.
-
-With `DATA_ROOT` and `LIBERO_HOME` configured, `GPUS=1 bash scripts/build_paired.sh` builds
-`$DATA_ROOT/pairs_fixed_v2`. Set `paired_data` in the machine profile to its `train/` directory
-or pass `--data` explicitly. Use matching `final_ema` checkpoints and a fresh output directory
-per arm and policy noise seed.
+在支持 EGL 的评测节点执行以下命令。G0 只评一次。每个训练组都评测 Student 和 EMA 两份权重，每份覆盖 LIBERO-Plus 的 10,030 例和标准 LIBERO 的 2,000 例。
 
 ```bash
-PAIRS_FIXED="$DATA_ROOT/pairs_fixed_v2"
-python -m aefd.launch paired_msd --data "$PAIRS_FIXED/train" --dry-run
-python -m aefd.eval.paired_libero --ckpt "$CHECKPOINT" --dev-manifest "$PAIRS_FIXED/dev.json" --out "$RESULTS"
-python -m aefd.eval.compare_paired "$RESULTS_C" "$RESULTS_D" "$RESULTS_E" --out contrast.json
+set -e
+for arm in G0 G1 G2 G3; do
+    .venv/bin/python -m aefd.eval.matrix "$arm"
+done
+.venv/bin/python -m aefd.eval.report
 ```
 
-For cache compatibility, repeated noise seeds and the common valid evaluation set, see the
-[paired protocol](docs/AEFD.md#paired-protocol-arms-december-18-design) and
-[performance measurements](docs/experiments/2026-12-18-paired-performance.md).
+默认输出根目录为 `runs/posttrain`。查看 `report/gate.json` 的判定、`report/s42/{final_ema,final}/summary.json` 的成功数和区间，以及同目录的 `units.csv`。若评测中断，重跑同一条评测命令会复用已完成的分块。训练不会覆盖已有运行目录。
 
-## Quick start
-
-Configure the machine paths and child environment once in a local YAML profile.
-
-```bash
-cp -n configs/machine.example.yaml configs/machine.local.yaml   # edit paths once
-source .venv/bin/activate
-python -m aefd.launch --dry-run              # inspect the resolved command without launching
-python -m aefd.launch --seed 42 --tag _s42   # equivalent to bash scripts/train.sh aefd --seed 42 --tag _s42
-```
-
-Select an ablation explicitly with `python -m aefd.launch augfm` or
-`python -m aefd.launch same_view`. Each writes to a separate output directory.
-
-Experiment defaults are in `configs/train.yaml`. CLI overrides include `--steps`, `--batch`,
-`--accum`, `--workers` per rank, `--gpus`, `--out` and `--no-compile`. Outputs go to `runs/direct_base_<arm><tag>` with
-`args.json`, `metrics.jsonl`, student and EMA checkpoints and `aefd.json` metadata.
-The loader transfers uint8 pixels in pinned batches. On supported CUDA devices the
-active EMA teacher updates in one pass. Use `--no-fused-ema` for separate updates.
-
-## Environment and checks
-
-```bash
-bash scripts/setup.sh                     # pinned OpenPI environment
-source .venv/bin/activate
-python -m pytest tests -q                 # runs CPU and visible-GPU tests
-ruff check aefd tests
-```
-
-`scripts/setup.sh` creates the root environment `.venv` from `pyproject.toml` and uses the
-pinned OpenPI submodule as a path dependency. OpenPI's patched Transformers modules are served
-directly from that submodule by `aefd.transformers_patch` at import time, so the installed
-Transformers package stays clean and no patch files are copied. Evaluation imports LIBERO in-process.
-`scripts/setup.sh` and `scripts/magick_libs.sh` build the isolated libMagickWand path needed by
-`wand` without putting a whole environment's `lib/` ahead of torch's C++ runtime.
-
-The [AEFD guide](docs/AEFD.md) covers the data, checkpoint format and evaluation protocol.
-Older direct-Base checkpoints under `runs/direct_base_ecsd_*` remain readable in place.
-Pass their existing directory to `--ckpt`. The older `runs/aefd` experiment used a different initialization.
-
-## Evaluation
-
-```bash
-python -m aefd.eval.cluster all --ckpt runs/direct_base_aefd_s42/final_ema \
-  --libero-plus "$LIBERO_PLUS" --libero-home "$LIBERO_HOME" --bench both \
-  --out runs/eval_aefd_s42_ema --gpus 8 --shards 8
-```
-
-The reference protocol uses one trial per LIBERO-plus instance, per-suite step
-budgets, benchmark `task.language`, `env.seed(7)` before every reset, runtime EGL context binding,
-`--flow-steps 10 --replan-steps 5`. The input contract (`action_horizon`, `discrete_state`,
-`max_token_len`) is read from the checkpoint's `aefd.json`. Each output directory records
-`protocol.json` and refuses to resume under a mismatched protocol.
-
-Fresh ten-step evaluations capture CUDA Graphs on demand for batch sizes 1 through 16.
-The simulator caches the last compiled scene. It skips unused RGB frames
-between decisions and preserves sensor noise draws for all five LIBERO-plus transforms.
-Existing queues keep the settings recorded in `protocol.json`. Use `--graph-batches 4 8` to choose specific
-sizes or `--no-graphs --no-fast-sim` to disable both optimizations.
-See [performance options](docs/AEFD.md#performance-options) and the
-[measured results](docs/experiments/2026-12-16-aefd-performance.md).
-
-## Code
-
-| Path | Purpose |
-|---|---|
-| `aefd/train.py` | AEFD and ablation trainer, schedule, losses, EMA sync, logging |
-| `aefd/launch.py` | config-driven CLI that builds and runs the per-rank torchrun command |
-| `aefd/ema.py`, `aefd/ema_fused.py` | FP32 EMA of trainable weights and BF16 teacher updates |
-| `aefd/optim.py` | FP32 master-weight AdamW with rank sharding, gradient clipping |
-| `aefd/checkpoint.py` | OpenPI-compatible student/EMA checkpoint export |
-| `aefd/model.py`, `aefd/flow.py` | shared model, input normalisation, augmentation and flow pass |
-| `aefd/data/` | matched-view pair cache, verification and loaders; `paired_cache.py` builds the strict paired cache |
-| `aefd/eval/` | EGL-guarded evaluation client and resumable work queue; `paired_libero.py` runs the paired PSR evaluation |
-| `tools/` | alignment, stream and numerical checks; checkpoint conversion |
-| `tests/` | unit, launcher, device and regression tests |
+**首轮通过后**再做 G1b 和种子 43、44 的验证。完整命令和结果解读见[实验说明](docs/AEFD.md#第二阶段)。

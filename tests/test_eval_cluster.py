@@ -1,4 +1,5 @@
 """Exercise evaluation process lifetimes without a policy, simulator or GPU."""
+
 import os
 import socket
 import tempfile
@@ -40,7 +41,7 @@ def test_late_shards_can_connect_to_an_empty_queue(monkeypatch):
         return select(timeout)
 
     monkeypatch.setattr(server.selector, "select", poll)
-    with cluster._socket_directory(1) as directory:
+    with cluster._socket_directory() as directory:
         path = directory / "gpu0.sock"
         assert server.run(path, timeout=5) == 0
         assert not path.exists()
@@ -52,7 +53,7 @@ def test_long_tmpdir_cleans_both_socket_directories(tmp_path, monkeypatch):
     long_path = tmp_path / ("long" * 30)
     long_path.mkdir()
     monkeypatch.setattr(tempfile, "tempdir", str(long_path))
-    with cluster._socket_directory(12) as directory:
+    with cluster._socket_directory() as directory:
         assert len(os.fsencode(directory / "gpu11.sock")) <= 100
         assert directory.is_dir()
     assert not list(long_path.iterdir())
@@ -97,3 +98,12 @@ def test_successful_second_benchmark_does_not_hide_first_failure(tmp_path, monke
     monkeypatch.setattr(cluster.subprocess, "call", call)
     assert cluster.both(args) == 3
     assert call.call_count == 2
+
+
+def test_shards_respect_the_allocated_devices(tmp_path, monkeypatch):
+    popen = Mock()
+    monkeypatch.setattr(cluster.subprocess, "Popen", popen)
+    monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "3,5")
+    cluster.spawn([], ["shard"], gpu=1, log=tmp_path / "shard")
+    env = popen.call_args.kwargs["env"]
+    assert env["CUDA_VISIBLE_DEVICES"] == env["MUJOCO_EGL_DEVICE_ID"] == "5"

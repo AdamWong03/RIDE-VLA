@@ -1,17 +1,17 @@
-# Copy to configs/machine.local.yaml and point at the machine's checkpoints and caches.
-init: /path/to/pi05_base_jax2pt
-norm_stats: /path/to/libero/norm_stats.json
-data: /path/to/pairs_v2
-# Paired v2 uses this path. V3 also looks for pairs_camera_v3_min10/train
-# beside pairs_v2. Use --data for a separately located v3 build.
-paired_data: /path/to/pairs_fixed_v2/train
-paraphrase_file: data/paraphrases_libero_v1.json
-output_root: runs
-cache_root: runs/.cache
-openpi_data_home: /path/to/openpi_data
+# Paths relative to the repository root or absolute paths on the training node.
+init: /path/to/pi05_libero_jax2pt
+raw: /path/to/libero
+data: /path/to/libero/pairs_posttrain
+output_root: runs/posttrain
+cache_root: /tmp/ride-vla
+openpi_data_home: /path/to/cache/openpi
+libero_home: ../LIBERO
+libero_plus: ../LIBERO-plus
 gpus: 8
 env:
+  MUJOCO_GL: egl
+  PYOPENGL_PLATFORM: egl
   JAX_PLATFORMS: cpu
-  PYTHONUNBUFFERED: "1"
-  # Optional profiling. See docs/AEFD.md.
-  # AEFD_TIMING: "1"
+  OMP_NUM_THREADS: "1"
+  OPENBLAS_NUM_THREADS: "1"
+  MKL_NUM_THREADS: "1"

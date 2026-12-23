@@ -13,9 +13,7 @@
 # through `LD_LIBRARY_PATH`.
 #
 #   bash scripts/magick_libs.sh --from /path/to/conda/env/lib --out "$HOME/lib/magick"
-#   # then, in .env:
-#   MAGICK_HOME=/path/to/conda/env
-#   LD_LIBRARY_PATH=$HOME/lib/magick
+#   # Set MAGICK_HOME and LD_LIBRARY_PATH under env in configs/machine.local.yaml.
 set -euo pipefail
 
 FROM=""

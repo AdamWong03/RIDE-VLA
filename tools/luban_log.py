@@ -62,7 +62,7 @@ def main(argv=None) -> int:
     lines = log_lines(app, instance_id(app))
     if args.grep:
         lines = [line for line in lines if args.grep in line]
-    print("\n".join(lines if args.all else lines[-args.tail:]))
+    print("\n".join(lines if args.all else lines[-args.tail :]))
     return 0
 
 

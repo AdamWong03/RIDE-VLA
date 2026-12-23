@@ -1,24 +1,4 @@
-"""Report whether EGL can see a GPU, and which renderer it lands on.
-
-This is the check whose absence cost a 40-minute LIBERO-plus run: every one of the 40
-client shards died with
-
-    RuntimeError: The MUJOCO_EGL_DEVICE_ID environment variable must be an integer
-    between 0 and -1 (inclusive), got 2.
-
-which only means `eglQueryDevicesEXT()` returned an empty list -- the process was
-rendering through mesa (`libEGL.so.1` from the NFS conda env on LD_LIBRARY_PATH) with
-no NVIDIA vendor json, so there was no discrete device to index. `scripts/cluster_job.sh`
-already encodes the fix (`__EGL_VENDOR_LIBRARY_DIRS` -> `.../glvnd/egl_vendor_nvidia.d`
-for `--render gpu`); the eval scripts now do the same and call this tool first.
-
-Usage:
-    python tools/check_egl.py            # human readable
-    python tools/check_egl.py --count    # just the device count (0 => no GPU EGL)
-    python tools/check_egl.py --json     # machine readable
-
-Exit code is 0 when at least one EGL device exists, 1 otherwise.
-"""
+"""Inspect EGL devices and bind a context on the selected GPU."""
 
 from __future__ import annotations
 
@@ -96,13 +76,8 @@ def main(argv=None) -> int:
     print(f"vendor dirs      : {info['egl_vendor_dirs']}")
     if info["error"]:
         print(f"error            : {info['error']}")
-    if not n:
-        print(
-            "\nNo EGL device: point __EGL_VENDOR_LIBRARY_DIRS at a directory that holds\n"
-            "the NVIDIA vendor json (e.g. $LIBC_ENV/share/glvnd/egl_vendor_nvidia.d),\n"
-            "or render with --render cpu (llvmpipe, ~13x slower).",
-            file=sys.stderr,
-        )
+    if not n or not info["renderer"]:
+        print("Check the NVIDIA driver and __EGL_VENDOR_LIBRARY_DIRS on the rendering node.", file=sys.stderr)
         return 1
     return 0
 

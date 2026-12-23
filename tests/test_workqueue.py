@@ -59,7 +59,7 @@ def test_two_workers_never_receive_the_same_unit(tmp_path):
 
 def test_a_finished_unit_is_not_offered_again(tmp_path):
     candidates = q.units(SUITE, 30, size=10)
-    unit = q.next_unit(tmp_path, candidates)
+    unit = next(q.pending(tmp_path, candidates))
     q.report(tmp_path, unit, counts(10, 7))
     again = list(q.pending(tmp_path, candidates))
     assert unit not in again
@@ -126,11 +126,10 @@ def test_the_headline_is_the_track_mean_and_the_weighted_rate_sits_beside_it():
     """A reader compares against the paper's 85.7, which is the equal-weight mean."""
     from aefd.eval import workqueue as queue
 
-    pooled = {"hard": {"total_count": 900, "success_count": 300},
-              "easy": {"total_count": 100, "success_count": 90}}
+    pooled = {"hard": {"total_count": 900, "success_count": 300}, "easy": {"total_count": 100, "success_count": 90}}
     text = queue.pooled_total(pooled)
-    assert "track mean 61.67%" in text          # (300/900 + 90/100) / 2
-    assert "case-weighted 39.00%" in text       # 390 / 1000
+    assert "track mean 61.67%" in text  # (300/900 + 90/100) / 2
+    assert "case-weighted 39.00%" in text  # 390 / 1000
     assert "over 2 tracks" in text
 
 

@@ -1,4 +1,5 @@
 """Check the observation clock and preserve the random draws of sensor transforms."""
+
 import sys
 from types import SimpleNamespace
 
@@ -36,25 +37,34 @@ class CameraEnv(FakeEnv):
         pass
 
 
-@pytest.mark.parametrize(("track", "noise", "enabled", "held"), [
-    ("Camera Viewpoints", 0, True, True),
-    ("Camera Viewpoints", 0, False, False),
-    ("Light Conditions", 0, True, True),
-    ("Sensor Noise", 11, True, True),
-    ("Sensor Noise", 30, True, True),
-    ("Sensor Noise", 31, True, True),
-    ("Sensor Noise", 49, True, True),
-    ("Sensor Noise", 51, True, False),
-    ("Sensor Noise", 1, True, True),
-    ("Sensor Noise", 10, True, True),
-])
-def test_settle_and_replan_clock_are_preserved(tmp_path, track, noise, enabled, held):
+@pytest.mark.parametrize(
+    ("track", "noise", "enabled", "held"),
+    [
+        ("Camera Viewpoints", 0, True, True),
+        ("Camera Viewpoints", 0, False, False),
+        ("Light Conditions", 0, True, True),
+        ("Sensor Noise", 11, True, True),
+        ("Sensor Noise", 30, True, True),
+        ("Sensor Noise", 31, True, True),
+        ("Sensor Noise", 49, True, True),
+        ("Sensor Noise", 51, True, False),
+        ("Sensor Noise", 1, True, True),
+        ("Sensor Noise", 10, True, True),
+    ],
+)
+def test_settle_and_replan_clock_are_preserved(track, noise, enabled, held):
     env = CameraEnv(noise)
     task = libero_plus.Task("libero_spatial", 1, track, "task.bddl", "do", init_state=np.zeros(1))
     batches = []
     rows = libero_plus.run_unit(
-        [task], policy_recording(batches), suite=task.suite, libero_plus=tmp_path,
-        make_env=lambda *a, **kw: env, replan_steps=5, max_steps=12, fast_sim=enabled)
+        [task],
+        policy_recording(batches),
+        suite=task.suite,
+        make_env=lambda *a, **kw: env,
+        replan_steps=5,
+        max_steps=12,
+        fast_sim=enabled,
+    )
     settle = libero_env.NUM_STEPS_WAIT
     assert env.steps == settle + 12
     assert batches == [1, 1, 1]
@@ -155,15 +165,23 @@ def test_glass_pixels_and_following_rng_match_sequential_draws(severity):
     # Slow, literal LIBERO-plus loop. Its assignments deliberately alias the two RGB slices.
     rng = np.random.RandomState(17)
     sigma, d, repeats = [
-        (0.5, 1, 3), (0.7, 1, 3), (0.9, 2, 3), (1.0, 2, 2), (1.1, 3, 2),
-        (1.3, 3, 2), (1.5, 4, 2), (1.8, 4, 2), (2.2, 5, 1), (2.5, 5, 1),
+        (0.5, 1, 3),
+        (0.7, 1, 3),
+        (0.9, 2, 3),
+        (1.0, 2, 2),
+        (1.1, 3, 2),
+        (1.3, 3, 2),
+        (1.5, 4, 2),
+        (1.8, 4, 2),
+        (2.2, 5, 1),
+        (2.5, 5, 1),
     ][severity - 1]
-    pixels = np.uint8(gaussian(rgb / 255., sigma=sigma, channel_axis=-1) * 255)
+    pixels = np.uint8(gaussian(rgb / 255.0, sigma=sigma, channel_axis=-1) * 255)
     for _ in range(repeats):
         for y in range(rgb.shape[0] - d, d, -1):
             for x in range(rgb.shape[1] - d, d, -1):
                 dx, dy = rng.randint(-d, d, size=2)
                 pixels[y, x], pixels[y + dy, x + dx] = pixels[y + dy, x + dx], pixels[y, x]
-    expected = np.uint8(np.clip(gaussian(pixels / 255., sigma=sigma, channel_axis=-1), 0, 1) * 255)
+    expected = np.uint8(np.clip(gaussian(pixels / 255.0, sigma=sigma, channel_axis=-1), 0, 1) * 255)
     np.testing.assert_array_equal(actual, expected)
     np.testing.assert_array_equal(following, rng.random(20))
