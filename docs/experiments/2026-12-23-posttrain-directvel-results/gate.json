@@ -1,0 +1,27 @@
+{
+  "plus_target": true,
+  "plus_ci_positive": true,
+  "standard_improved": true,
+  "passed": true,
+  "decision": "clean_view",
+  "identity": {
+    "init_sha256": "e4874541daa48376a82da0cf3c4176c12f129127ea95cb59b892ef4dac78bbca",
+    "norm_sha256": "b3a44bb2810436fb62917decaea58bd4d9110255df527dea21e8fd40c960bd84",
+    "manifest_sha256": "a84b7086a26195cac3e282a5c66f1dbc41df51aac6fef4fe470c55269fc91fc9",
+    "world": 8,
+    "recipe": {
+      "batch": 64,
+      "clean_fm_prob": 0.3,
+      "online_aug_prob": 0.6,
+      "warmup": 500,
+      "peak_lr": 1e-05,
+      "end_lr": 1e-06,
+      "weight_decay": 1e-10,
+      "grad_clip": 1.0,
+      "ema_decay": 0.999,
+      "calibration_steps": 50,
+      "grad_share": 0.5
+    }
+  },
+  "weight": 0.28059715536685137
+}
