@@ -1,10 +1,14 @@
-# 双相机 DirectVel / Same-view 后训练首轮结果（seed 42）
+# 双相机 DirectVel / Same-view 后训练结果
 
-2026-12-24，北京时间 · [实验方案](../2026-12-23-posttrain-directvel-plan.md) · [方案评审](../2026-12-23-posttrain-directvel-review.md) · [实验说明](../../AEFD.md) · [gate.json](gate.json) · [EMA 单元计数](final_ema_units.csv) · [Student 单元计数](final_units.csv)
+2026-12-25，北京时间 · [实验方案](../2026-12-23-posttrain-directvel-plan.md) · [方案评审](../2026-12-23-posttrain-directvel-review.md) · [实验说明](../../AEFD.md) · [gate.json](gate.json) · [EMA seed 42 单元计数](final_ema_units.csv) · [Student seed 42 单元计数](final_units.csv) · [EMA 多种子汇总](final_ema_seeds.json) · [Student 多种子汇总](final_seeds.json)
 
-G0 是未做后训练的发布权重 `pi05_libero_jax2pt`，只评测一次。G1 为全参流匹配（FM），G2 为冻结干净视图教师的 DirectVel，G3 为冻结同视图教师的 Same-view 对照；三组均从同一权重初始化，使用同一数据缓存 `pairs_posttrain`（manifest SHA-256 `a84b7086a26195cac3e282a5c66f1dbc41df51aac6fef4fe470c55269fc91fc9`）、同一归一化（`b3a44bb2810436fb62917decaea58bd4d9110255df527dea21e8fd40c960bd84`）和同一份 seed 42 采样，在鲁班 8×A100 上训练 10,000 updates。训练与评测的其余配方/协议固定在代码中；G2 只标定一次，`λ = 0.28059715536685137`，G3 复用同一标定；G2、G3 的冻结教师权重摘要均为 `4458d5a2f1072c7ae5d0078f768e78d40d300041953041a0b7f26428b364a1f1`。
+G0 是未做后训练的发布权重 `pi05_libero_jax2pt`，只评测一次。G1 为全参流匹配（FM），G2 为冻结干净视图教师的 DirectVel，G3 为冻结同视图教师的 Same-view 对照，G1b 为 12k 步的 FM 算力对齐对照。所有训练组均从同一权重初始化，使用同一数据缓存 `pairs_posttrain`（manifest SHA-256 `a84b7086a26195cac3e282a5c66f1dbc41df51aac6fef4fe470c55269fc91fc9`）和同一归一化（`b3a44bb2810436fb62917decaea58bd4d9110255df527dea21e8fd40c960bd84`）。G2 只标定一次，`λ = 0.28059715536685137`，G3 以及 seed 43/44 的 G2/G3 复用同一标定；全部 G2/G3 的冻结教师权重摘要均为 `4458d5a2f1072c7ae5d0078f768e78d40d300041953041a0b7f26428b364a1f1`。
+
+首轮为 seed 42 的 10k 三组训练（G1/G2/G3）对 G0 起点，以及随后追加的 G1b 12k 对照；Stage 2 在首轮门控通过后补跑 seed 43、44 的 G1/G2/G3，共 10 次正式训练（另有 1 次标定）和 11 个评测作业。训练与评测均在鲁班 8×A100 上完成。
 
 ## 训练与评测任务
+
+### 首轮（seed 42）
 
 | 阶段 | 组别 | 鲁班任务 ID | 起止时间（北京时间） | 产物 |
 |---|---|---:|---|---|
@@ -16,11 +20,31 @@ G0 是未做后训练的发布权重 `pi05_libero_jax2pt`，只评测一次。G1
 | 评测 | G1 | 106729382 | 12-24 00:22:46–03:06:34 | `runs/posttrain/eval/G1_s42/{final_ema,final}` |
 | 评测 | G2 | 106729390 | 12-24 00:22:46–03:16:40 | `runs/posttrain/eval/G2_s42/{final_ema,final}` |
 | 评测 | G3 | 106729400 | 12-24 00:37:31–03:29:06 | `runs/posttrain/eval/G3_s42/{final_ema,final}` |
-| 汇总 | report | 106739292 | 12-24 03:33:08–03:33:37 | `runs/posttrain/report/{gate.json,s42/...}` |
+| 汇总 | report | 106739292 | 12-24 03:33:08–03:33:37 | `runs/posttrain/report/` |
 
-## 首轮门控
+### 第二阶段（G1b 12k 与 seeds 43/44）
 
-`report/gate.json` 的判定如下（预注册主口径为 seed 42 的 EMA；Student 完整并列报告）：
+| 阶段 | 对象 | 鲁班任务 ID | 起止时间（北京时间） | 产物 |
+|---|---|---:|---|---|
+| 训练 | G1b_s42 | 106756548 | 12-24 11:18:46–12:56:49 | `runs/posttrain/G1b_s42/{final,final_ema}` |
+| 训练 | G1_s43 | 106759054 | 12-24 12:56:51–14:21:28 | `runs/posttrain/G1_s43/{final,final_ema}` |
+| 训练 | G2_s43 | 106761656 | 12-24 14:21:29–16:06:49 | `runs/posttrain/G2_s43/{final,final_ema}` |
+| 训练 | G3_s43 | 106764024 | 12-24 16:06:52–17:52:37 | `runs/posttrain/G3_s43/{final,final_ema}` |
+| 训练 | G1_s44 | 106766360 | 12-24 17:52:39–19:19:18 | `runs/posttrain/G1_s44/{final,final_ema}` |
+| 训练 | G2_s44 | 106767994 | 12-24 19:19:20–21:05:07 | `runs/posttrain/G2_s44/{final,final_ema}` |
+| 训练 | G3_s44 | 106772112 | 12-24 21:05:09–22:52:49 | `runs/posttrain/G3_s44/{final,final_ema}` |
+| 评测 | G1b_s42 | 106759060 | 12-24 12:56:56–15:46:06 | `runs/posttrain/eval/G1b_s42/{final_ema,final}` |
+| 评测 | G1_s43 | 106763764 | 12-24 15:46:07–18:08:47 | `runs/posttrain/eval/G1_s43/{final_ema,final}` |
+| 评测 | G2_s43 | 106766634 | 12-24 18:08:49–20:31:50 | `runs/posttrain/eval/G2_s43/{final_ema,final}` |
+| 评测 | G3_s43 | 106770944 | 12-24 20:31:52–22:55:49 | `runs/posttrain/eval/G3_s43/{final_ema,final}` |
+| 评测 | G1_s44 | 106778182 | 12-24 22:55:51–12-25 01:48:35 | `runs/posttrain/eval/G1_s44/{final_ema,final}` |
+| 评测 | G2_s44 | 106782754 | 12-25 00:21:48–04:46:27 | `runs/posttrain/eval/G2_s44/{final_ema,final}` |
+| 评测 | G3_s44 | 106782762 | 12-25 00:21:49–03:24:09 | `runs/posttrain/eval/G3_s44/{final_ema,final}` |
+| 汇总 | report --stage2 | 106793714 | 12-25 04:48 成功 | `runs/posttrain/report/{final_ema_seeds.json,final_seeds.json}` |
+
+## 首轮门控（seed 42，EMA）
+
+预注册主口径为 seed 42 的 EMA；Student 完整并列报告。`report/gate.json` 判定如下：
 
 | 判据 | 实测（EMA） | 门槛 |
 |---|---:|---|
@@ -29,9 +53,9 @@ G0 是未做后训练的发布权重 `pi05_libero_jax2pt`，只评测一次。G1
 | LIBERO-Plus `G2−G3` | +238 / +2.373 [+1.616, +3.158] | 决定 `clean_view` / `same_view` / `unresolved` |
 | `passed` / `decision` | `true` / `clean_view` | 三项均通过后按 G2−G3 分支判定 |
 
-`plus_target=True`，`plus_ci_positive=True`，`standard_improved=True`，`passed=True`，`decision=clean_view`。G2 相对 G1 在 LIBERO-Plus 上净增 +1.236 pp（+124 次成功），且相对起点 G0 提升 +4.806 pp（CI [+3.827, +5.821]）。`G2−G3` 的 95% 区间全正，支持干净视图教师相对同视图教师有独立增益。首轮门控通过，按方案可开启第二阶段（G1b 12k 与 seeds 43/44）；本文只记录 Stage 1 seed 42。
+`plus_target=true`，`plus_ci_positive=true`，`standard_improved=true`，`passed=true`，`decision=clean_view`。G2 相对 G1 在 LIBERO-Plus 上净增 +1.236 pp（+124 次成功），且相对起点 G0 提升 +4.806 pp（CI [+3.827, +5.821]）。`G2−G3` 的 95% 区间全正，支持干净视图教师相对同视图教师有独立增益。12k FM 对照（G1b）与多种子复现见下节。
 
-## 总体成功率 · EMA（主判据）
+## 首轮总体成功率（seed 42）· EMA（主判据）
 
 | 口径 | G0 | G1 | G2 | G3 |
 |---|---:|---:|---:|---:|
@@ -40,7 +64,7 @@ G0 是未做后训练的发布权重 `pi05_libero_jax2pt`，只评测一次。G1
 | 其中 其余五类 (6,830) | 86.794% (5,928) | 86.223% (5,889) | 87.496% (5,976) | 87.467% (5,974) |
 | 标准 LIBERO 按实例 (2,000) | 97.000% (1,940) | 97.150% (1,943) | 97.250% (1,945) | 97.750% (1,955) |
 
-## 总体成功率 · Student（`final`）
+## 首轮总体成功率（seed 42）· Student（`final`）
 
 | 口径 | G0 | G1 | G2 | G3 |
 |---|---:|---:|---:|---:|
@@ -49,7 +73,7 @@ G0 是未做后训练的发布权重 `pi05_libero_jax2pt`，只评测一次。G1
 | 其中 其余五类 (6,830) | 86.794% (5,928) | 86.662% (5,919) | 87.189% (5,955) | 87.584% (5,982) |
 | 标准 LIBERO 按实例 (2,000) | 97.000% (1,940) | 96.250% (1,925) | 97.200% (1,944) | 97.500% (1,950) |
 
-## 配对对比（百分点，95% bootstrap CI）
+## 首轮配对对比（seed 42，百分点，95% bootstrap CI）
 
 `aefd.eval.report` 对 `(suite, start)` 整块配对重采样 20,000 次（seed 42）；每个值为成功数差 `/` 百分点差 `[CI]`。区间只反映评测块抽样波动，不包含训练种子波动。
 
@@ -62,7 +86,7 @@ G0 是未做后训练的发布权重 `pi05_libero_jax2pt`，只评测一次。G1
 | G1−G0 | +358 / +3.569 [+2.510, +4.644] | +385 / +3.838 [+2.812, +4.885] | +3 / +0.150 [-0.700, +1.000] | -15 / -0.750 [-1.800, +0.300] |
 | G3−G0 | +244 / +2.433 [+1.696, +3.189] | +227 / +2.263 [+1.555, +2.991] | +15 / +0.750 [-0.050, +1.650] | +10 / +0.500 [-0.350, +1.400] |
 
-## LIBERO-Plus 分项 · EMA（主判据）
+## 首轮 LIBERO-Plus 分项（seed 42）· EMA（主判据）
 
 | 分项（实例数） | G0 | G1 | G2 | G3 | G2−G1 | G2−G3 | G3−G1 |
 |---|---:|---:|---:|---:|---:|---:|---:|
@@ -74,7 +98,7 @@ G0 是未做后训练的发布权重 `pi05_libero_jax2pt`，只评测一次。G1
 | Objects Layout (1,525) | 86.754% (1,323) | 85.049% (1,297) | 87.279% (1,331) | 87.344% (1,332) | +2.230 [+0.782, +3.782] | -0.066 [-1.170, +0.995] | +2.295 [+0.655, +4.061] |
 | Light Conditions (1,142) | 96.235% (1,099) | 96.673% (1,104) | 97.461% (1,113) | 97.198% (1,110) | +0.788 [-0.605, +2.174] | +0.263 [-1.118, +1.512] | +0.525 [-0.874, +2.019] |
 
-## 标准 LIBERO 任务集 · EMA（主判据）
+## 首轮标准 LIBERO 任务集（seed 42）· EMA（主判据）
 
 | 任务集（实例数） | G0 | G1 | G2 | G3 | G2−G1 | G2−G3 | G3−G1 |
 |---|---:|---:|---:|---:|---:|---:|---:|
@@ -83,7 +107,7 @@ G0 是未做后训练的发布权重 `pi05_libero_jax2pt`，只评测一次。G1
 | libero_object (500) | 98.200% (491) | 99.200% (496) | 99.000% (495) | 99.000% (495) | -0.200 [-1.200, +0.800] | +0.000 [-1.600, +1.400] | -0.200 [-1.400, +1.000] |
 | libero_spatial (500) | 99.200% (496) | 98.200% (491) | 98.400% (492) | 98.400% (492) | +0.200 [-1.200, +1.600] | +0.000 [-1.200, +1.200] | +0.200 [-1.400, +1.800] |
 
-## LIBERO-Plus 分项 · Student（`final`）
+## 首轮 LIBERO-Plus 分项（seed 42）· Student（`final`）
 
 | 分项（实例数） | G0 | G1 | G2 | G3 | G2−G1 | G2−G3 | G3−G1 |
 |---|---:|---:|---:|---:|---:|---:|---:|
@@ -95,7 +119,7 @@ G0 是未做后训练的发布权重 `pi05_libero_jax2pt`，只评测一次。G1
 | Objects Layout (1,525) | 86.754% (1,323) | 85.639% (1,306) | 85.902% (1,310) | 87.803% (1,339) | +0.262 [-1.451, +1.912] | -1.902 [-3.414, -0.581] | +2.164 [+0.703, +3.738] |
 | Light Conditions (1,142) | 96.235% (1,099) | 96.410% (1,101) | 97.110% (1,109) | 97.986% (1,119) | +0.701 [-0.962, +2.155] | -0.876 [-2.137, +0.266] | +1.576 [+0.347, +2.788] |
 
-## 标准 LIBERO 任务集 · Student（`final`）
+## 首轮标准 LIBERO 任务集（seed 42）· Student（`final`）
 
 | 任务集（实例数） | G0 | G1 | G2 | G3 | G2−G1 | G2−G3 | G3−G1 |
 |---|---:|---:|---:|---:|---:|---:|---:|
@@ -104,17 +128,80 @@ G0 是未做后训练的发布权重 `pi05_libero_jax2pt`，只评测一次。G1
 | libero_object (500) | 98.200% (491) | 99.000% (495) | 98.800% (494) | 99.000% (495) | -0.200 [-1.200, +0.800] | -0.200 [-1.600, +1.000] | +0.000 [-1.200, +1.000] |
 | libero_spatial (500) | 99.200% (496) | 97.200% (486) | 98.800% (494) | 99.200% (496) | +1.600 [+0.000, +3.400] | -0.400 [-1.400, +0.600] | +2.000 [+0.400, +3.800] |
 
+## 第二阶段：12k FM 墙钟算力对照（seed 42）
+
+`G1b` 只训练 12,000 步 FM，与含教师前向的 G2/G3 10k 训练墙钟接近（实测 G1b 训练 1h38m，G2_s42 训练 1h45m）。完整种子 42 结果如下：
+
+| 口径 | G1 10k | G1b 12k | G2 10k | G2−G1b | G2−G1 |
+|---|---:|---:|---:|---:|---:|
+| LIBERO-Plus · EMA | 87.627% (8,789) | 88.066% (8,833) | 88.863% (8,913) | +0.798 [+0.190, +1.414] | +1.236 [+0.599, +1.883] |
+| LIBERO-Plus · Student | 87.896% (8,816) | 87.966% (8,823) | 88.833% (8,910) | +0.867 [+0.259, +1.477] | +0.937 [+0.289, +1.584] |
+| 标准 LIBERO · EMA | 97.150% (1,943) | 96.100% (1,922) | 97.250% (1,945) | +1.150 [+0.200, +2.100] | +0.100 [-0.800, +0.950] |
+| 标准 LIBERO · Student | 96.250% (1,925) | 96.550% (1,931) | 97.200% (1,944) | +0.650 [-0.200, +1.450] | +0.950 [-0.050, +1.950] |
+
+在 Plus 上，无论 EMA 还是 Student，G2 都显著高于 G1b；标准 LIBERO 上 G2 的点估计也高于 G1b。给 FM 多 20% 步数不能复现 DirectVel 的 Plus 增益。
+
+## 第二阶段：三种子汇总（seed 42/43/44）
+
+`aefd.eval.report --stage2` 输出 `final_ema_seeds.json` 与 `final_seeds.json`：对训练种子和评测块双层重采样 20,000 次（seed 42），各方法共享抽样索引。scores 为三个训练种子成功率均值 ± 样本标准差，对比为聚合百分点差及 95% 区间。
+
+### EMA（`final_ema_seeds.json`）
+
+| 口径 | G0 | G1 | G2 | G3 |
+|---|---:|---:|---:|---:|
+| LIBERO-Plus 按实例 (10,030) | 84.058±0.000% | 87.760±0.152% | 88.837±0.030% | 86.348±0.206% |
+| 标准 LIBERO 按实例 (2,000) | 97.000±0.000% | 96.733±0.486% | 97.300±0.328% | 97.617±0.189% |
+
+### Student（`final_seeds.json`）
+
+| 口径 | G0 | G1 | G2 | G3 |
+|---|---:|---:|---:|---:|
+| LIBERO-Plus 按实例 (10,030) | 84.058±0.000% | 87.903±0.110% | 88.767±0.188% | 86.265±0.089% |
+| 标准 LIBERO 按实例 (2,000) | 97.000±0.000% | 96.400±0.180% | 97.150±0.132% | 97.517±0.029% |
+
+三种子聚合配对对比（百分点，95% CI）：
+
+| 对比 | Plus · EMA | Plus · Student | LIBERO · EMA | LIBERO · Student |
+|---|---:|---:|---:|---:|
+| G2−G1 | +1.077 [+0.523, +1.640] | +0.864 [+0.260, +1.451] | +0.567 [-0.200, +1.350] | +0.750 [+0.017, +1.483] |
+| G2−G3 | +2.489 [+1.769, +3.261] | +2.502 [+1.745, +3.302] | -0.317 [-0.917, +0.283] | -0.367 [-0.967, +0.200] |
+| G3−G1 | -1.412 [-2.282, -0.594] | -1.638 [-2.414, -0.893] | +0.883 [+0.183, +1.633] | +1.117 [+0.350, +1.950] |
+| G2−G0 | +4.779 [+3.833, +5.766] | +4.709 [+3.725, +5.732] | +0.300 [-0.583, +1.267] | +0.150 [-0.633, +1.000] |
+| G1−G0 | +3.702 [+2.696, +4.744] | +3.845 [+2.855, +4.864] | -0.267 [-1.267, +0.733] | -0.600 [-1.467, +0.300] |
+| G3−G0 | +2.290 [+1.590, +3.006] | +2.207 [+1.537, +2.891] | +0.617 [-0.217, +1.517] | +0.517 [-0.267, +1.383] |
+
+每 seed 的 EMA 结果（对比列方括号内为 95% CI）：
+
+| 种子 | Plus G1 | Plus G2 | Plus G3 | Plus G2−G1 | Plus G2−G3 | LIBERO G1 | LIBERO G2 | LIBERO G3 | LIBERO G2−G1 | LIBERO G2−G3 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 42 | 87.627% | 88.863% | 86.491% | +1.236 [+0.599, +1.883] | +2.373 [+1.616, +3.158] | 97.150% | 97.250% | 97.750% | +0.100 [-0.800, +0.950] | -0.500 [-1.250, +0.200] |
+| 43 | 87.727% | 88.804% | 86.441% | +1.077 [+0.389, +1.767] | +2.363 [+1.545, +3.206] | 96.200% | 97.000% | 97.400% | +0.800 [-0.100, +1.700] | -0.400 [-1.100, +0.300] |
+| 44 | 87.926% | 88.843% | 86.112% | +0.917 [+0.239, +1.613] | +2.732 [+1.925, +3.569] | 96.850% | 97.650% | 97.700% | +0.800 [+0.000, +1.650] | -0.050 [-0.750, +0.650] |
+
+三种子下 LIBERO-Plus 的 `G2−G1` 点估计为 +1.236 / +1.077 / +0.917 pp，`G2−G3` 为 +2.373 / +2.363 / +2.732 pp，方向一致；标准 LIBERO 上 `G2−G1` 为 +0.100 / +0.800 / +0.800 pp（聚合 +0.567 pp，CI [−0.200, +1.350]），`G3−G1` 聚合 +0.883 pp [0.183, 1.633]。聚合结果支持 DirectVel 的 Plus 增益和 clean_view 分支，但标准 LIBERO 的种子间波动仍在区间内。
+
 ## 评测协议与复核
 
-评测使用 `aefd.eval.matrix` 在 8×A100 上运行：每个 checkpoint 覆盖 LIBERO-Plus 的 1,005 块（10,030 例）和标准 LIBERO 的 200 块（2,000 例），每块 10 例，共 1,227 行单元计数。逐组 `protocol.json` 记录相同协议：环境种子 7，静置 10 步，动作块长 10，每 5 步重新规划，流采样 10 步，`fast_sim=true`，动作预算分别为 Spatial 220 / Object 280 / Goal 300 / Long 520，`robosuite 1.4.0`、`mujoco 2.3.7`；标准 LIBERO 每任务 50 trials，Plus 每实例 1 trial。每份权重均有完整的 `aefd.json` 训练元数据与 `final`/`final_ema` 导出。
+评测使用 `aefd.eval.matrix` 在 8×A100 上运行：每个 checkpoint 覆盖 LIBERO-Plus 的 1,005 块（10,030 例）和标准 LIBERO 的 200 块（2,000 例），每块 10 例，共 1,227 行单元计数；合计 21 份 checkpoint（G0 一份、10 个训练 run 各 final_ema 与 final）。逐组 `protocol.json` 记录相同协议：环境种子 7，静置 10 步，动作块长 10，每 5 步重新规划，流采样 10 步，`fast_sim=true`，动作预算 Spatial 220 / Object 280 / Goal 300 / Long 520，`robosuite 1.4.0`、`mujoco 2.3.7`；标准 LIBERO 每任务 50 trials，Plus 每实例 1 trial。每份权重均有完整的 `aefd.json` 训练元数据与 `final`/`final_ema` 导出；所有 `checkpoint`、`weights_sha256`、`norm_sha256` 与训练元数据均由 `aefd.eval.report` 严格校验。
 
-逐单元计数见 [final_ema_units.csv](final_ema_units.csv) 与 [final_units.csv](final_units.csv)：列 `benchmark,suite,start,category,total,G0,G1,G2,G3` 为各行（由 `benchmark/suite/start` 唯一标识块）上的总例数与各组成功数；按所需口径对相同块求和后相除即可复核成功率。G0 的 `protocol.json` 指向发布权重，G1/G2/G3 指向各自的 `final` 或 `final_ema` 导出；所有 `checkpoint`、`weights_sha256`、`norm_sha256` 与训练元数据均由 `aefd.eval.report` 严格校验。
+逐单元计数（列 `benchmark,suite,start,category,total` 加各方法成功数；seed 42 的列包含 G1b）：
+
+- seed 42：[final_ema_units.csv](final_ema_units.csv) · [final_units.csv](final_units.csv)
+- seed 43：[s43_final_ema_units.csv](s43_final_ema_units.csv) · [s43_final_units.csv](s43_final_units.csv)
+- seed 44：[s44_final_ema_units.csv](s44_final_ema_units.csv) · [s44_final_units.csv](s44_final_units.csv)
+- 多种子汇总：[final_ema_seeds.json](final_ema_seeds.json) · [final_seeds.json](final_seeds.json) · [gate.json](gate.json)
+
+按所需口径对同一 `(suite, start)` 块求和后相除即可复核成功率；`final_ema_seeds.json` / `final_seeds.json` 中的均值与区间由 `aefd.eval.report --stage2` 按训练种子 × 评测块双层重采样得到，单 seed 的区间只反映评测块抽样波动。
 
 复核命令：
 
 ```bash
 bash scripts/train.sh calibrate
 for arm in G1 G2 G3; do bash scripts/train.sh "$arm"; done
+bash scripts/train.sh G1b
+for seed in 43 44; do for arm in G1 G2 G3; do bash scripts/train.sh "$arm" --seed "$seed"; done; done
 for arm in G0 G1 G2 G3; do .venv/bin/python -m aefd.eval.matrix "$arm"; done
-.venv/bin/python -m aefd.eval.report
+.venv/bin/python -m aefd.eval.matrix G1b
+for seed in 43 44; do for arm in G1 G2 G3; do .venv/bin/python -m aefd.eval.matrix "$arm" --seed "$seed"; done; done
+.venv/bin/python -m aefd.eval.report --stage2
 ```

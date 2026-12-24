@@ -1,1228 +1,1228 @@
-benchmark,suite,start,category,total,G0,G1,G2,G3
-libero_plus,libero_10,1,Background Textures,10,9,9,10,10
-libero_plus,libero_10,11,Background Textures,10,10,10,10,10
-libero_plus,libero_10,21,Background Textures,10,10,9,9,8
-libero_plus,libero_10,31,Background Textures,10,9,9,10,10
-libero_plus,libero_10,41,Background Textures,10,10,8,10,9
-libero_plus,libero_10,51,Background Textures,10,10,9,10,9
-libero_plus,libero_10,61,Background Textures,10,10,8,10,10
-libero_plus,libero_10,71,Background Textures,10,10,8,9,10
-libero_plus,libero_10,81,Background Textures,10,9,10,9,10
-libero_plus,libero_10,91,Background Textures,10,10,10,10,10
-libero_plus,libero_10,101,Background Textures,10,8,9,9,10
-libero_plus,libero_10,111,Background Textures,10,4,8,5,5
-libero_plus,libero_10,121,Background Textures,10,7,7,4,8
-libero_plus,libero_10,131,Background Textures,10,7,7,7,8
-libero_plus,libero_10,141,Background Textures,10,10,10,10,10
-libero_plus,libero_10,151,Background Textures,10,10,10,9,10
-libero_plus,libero_10,161,Background Textures,10,10,10,10,10
-libero_plus,libero_10,171,Background Textures,10,10,10,10,10
-libero_plus,libero_10,181,Background Textures,10,10,10,10,10
-libero_plus,libero_10,191,Background Textures,10,9,9,10,9
-libero_plus,libero_10,201,Background Textures,10,9,8,8,7
-libero_plus,libero_10,211,Background Textures,10,8,8,8,7
-libero_plus,libero_10,221,Background Textures,10,10,10,10,8
-libero_plus,libero_10,231,Background Textures,10,10,10,10,9
-libero_plus,libero_10,241,Background Textures,10,9,9,9,6
-libero_plus,libero_10,251,Background Textures,10,9,5,8,10
-libero_plus,libero_10,261,Background Textures,10,9,10,9,10
-libero_plus,libero_10,271,Background Textures,10,9,9,7,9
-libero_plus,libero_10,281,Background Textures,9,9,9,9,9
-libero_plus,libero_10,281,Robot Initial States,1,1,1,1,1
-libero_plus,libero_10,291,Robot Initial States,10,8,9,9,8
-libero_plus,libero_10,301,Robot Initial States,10,5,7,7,7
-libero_plus,libero_10,311,Robot Initial States,10,5,4,4,4
-libero_plus,libero_10,321,Robot Initial States,10,6,6,6,4
-libero_plus,libero_10,331,Robot Initial States,10,10,10,10,10
-libero_plus,libero_10,341,Robot Initial States,10,8,7,6,7
-libero_plus,libero_10,351,Robot Initial States,10,5,7,7,6
-libero_plus,libero_10,361,Robot Initial States,10,9,8,8,8
-libero_plus,libero_10,371,Robot Initial States,10,9,10,10,10
-libero_plus,libero_10,381,Robot Initial States,10,7,10,8,9
-libero_plus,libero_10,391,Robot Initial States,10,9,9,9,9
-libero_plus,libero_10,401,Robot Initial States,10,8,6,8,10
-libero_plus,libero_10,411,Robot Initial States,10,10,10,10,10
-libero_plus,libero_10,421,Robot Initial States,10,10,9,10,10
-libero_plus,libero_10,431,Robot Initial States,10,8,6,6,7
-libero_plus,libero_10,441,Robot Initial States,10,6,6,7,7
-libero_plus,libero_10,451,Robot Initial States,10,8,9,8,7
-libero_plus,libero_10,461,Robot Initial States,10,6,5,7,6
-libero_plus,libero_10,471,Robot Initial States,10,5,7,5,6
-libero_plus,libero_10,481,Robot Initial States,10,5,5,5,4
-libero_plus,libero_10,491,Robot Initial States,10,9,9,8,7
-libero_plus,libero_10,501,Robot Initial States,10,8,8,8,7
-libero_plus,libero_10,511,Robot Initial States,10,9,8,10,9
-libero_plus,libero_10,521,Robot Initial States,10,7,8,8,6
-libero_plus,libero_10,531,Robot Initial States,10,9,7,8,9
-libero_plus,libero_10,541,Robot Initial States,10,7,9,7,7
-libero_plus,libero_10,551,Robot Initial States,10,8,4,4,4
-libero_plus,libero_10,561,Robot Initial States,10,5,6,5,7
-libero_plus,libero_10,571,Robot Initial States,10,9,9,8,9
-libero_plus,libero_10,581,Robot Initial States,10,8,8,5,8
-libero_plus,libero_10,591,Robot Initial States,10,6,8,7,8
-libero_plus,libero_10,601,Robot Initial States,10,9,5,7,8
-libero_plus,libero_10,611,Robot Initial States,10,8,4,7,8
-libero_plus,libero_10,621,Robot Initial States,10,5,5,5,8
-libero_plus,libero_10,631,Robot Initial States,10,5,5,5,3
-libero_plus,libero_10,641,Robot Initial States,10,10,9,10,9
-libero_plus,libero_10,651,Robot Initial States,10,9,8,9,8
-libero_plus,libero_10,661,Robot Initial States,10,8,6,9,9
-libero_plus,libero_10,671,Robot Initial States,10,6,6,5,6
-libero_plus,libero_10,681,Robot Initial States,2,2,2,2,2
-libero_plus,libero_10,681,Camera Viewpoints,8,8,8,8,8
-libero_plus,libero_10,691,Camera Viewpoints,10,10,9,10,10
-libero_plus,libero_10,701,Camera Viewpoints,10,10,10,10,10
-libero_plus,libero_10,711,Camera Viewpoints,10,10,10,10,10
-libero_plus,libero_10,721,Camera Viewpoints,10,10,10,10,10
-libero_plus,libero_10,731,Camera Viewpoints,10,9,10,10,9
-libero_plus,libero_10,741,Camera Viewpoints,10,10,9,10,10
-libero_plus,libero_10,751,Camera Viewpoints,10,4,9,10,5
-libero_plus,libero_10,761,Camera Viewpoints,10,4,5,6,4
-libero_plus,libero_10,771,Camera Viewpoints,10,2,5,8,4
-libero_plus,libero_10,781,Camera Viewpoints,10,8,10,9,7
-libero_plus,libero_10,791,Camera Viewpoints,10,8,10,10,10
-libero_plus,libero_10,801,Camera Viewpoints,10,3,9,10,7
-libero_plus,libero_10,811,Camera Viewpoints,10,1,7,9,7
-libero_plus,libero_10,821,Camera Viewpoints,10,1,8,10,6
-libero_plus,libero_10,831,Camera Viewpoints,10,8,7,8,10
-libero_plus,libero_10,841,Camera Viewpoints,10,5,8,9,8
-libero_plus,libero_10,851,Camera Viewpoints,10,5,7,8,5
-libero_plus,libero_10,861,Camera Viewpoints,10,0,4,7,2
-libero_plus,libero_10,871,Camera Viewpoints,10,2,6,7,3
-libero_plus,libero_10,881,Camera Viewpoints,10,4,9,8,4
-libero_plus,libero_10,891,Camera Viewpoints,10,5,8,8,5
-libero_plus,libero_10,901,Camera Viewpoints,10,0,10,10,1
-libero_plus,libero_10,911,Camera Viewpoints,10,2,10,10,2
-libero_plus,libero_10,921,Camera Viewpoints,10,8,8,10,9
-libero_plus,libero_10,931,Camera Viewpoints,10,7,10,10,9
-libero_plus,libero_10,941,Camera Viewpoints,10,0,6,6,1
-libero_plus,libero_10,951,Camera Viewpoints,10,1,8,8,4
-libero_plus,libero_10,961,Camera Viewpoints,10,2,9,6,4
-libero_plus,libero_10,971,Camera Viewpoints,10,10,10,10,10
-libero_plus,libero_10,981,Camera Viewpoints,10,8,10,10,10
-libero_plus,libero_10,991,Camera Viewpoints,10,1,10,10,7
-libero_plus,libero_10,1001,Camera Viewpoints,10,6,10,10,9
-libero_plus,libero_10,1011,Camera Viewpoints,10,7,10,10,8
-libero_plus,libero_10,1021,Camera Viewpoints,10,3,8,6,2
-libero_plus,libero_10,1031,Camera Viewpoints,10,3,6,5,2
-libero_plus,libero_10,1041,Camera Viewpoints,10,0,3,1,1
-libero_plus,libero_10,1051,Camera Viewpoints,10,0,4,1,0
-libero_plus,libero_10,1061,Camera Viewpoints,10,0,8,8,0
-libero_plus,libero_10,1071,Camera Viewpoints,10,8,10,10,8
-libero_plus,libero_10,1081,Camera Viewpoints,10,6,7,7,9
-libero_plus,libero_10,1091,Camera Viewpoints,10,4,5,7,5
-libero_plus,libero_10,1101,Camera Viewpoints,1,0,0,0,1
-libero_plus,libero_10,1101,Language Instructions,9,8,7,7,7
-libero_plus,libero_10,1111,Language Instructions,10,9,9,9,10
-libero_plus,libero_10,1121,Language Instructions,10,8,7,7,7
-libero_plus,libero_10,1131,Language Instructions,10,8,8,8,8
-libero_plus,libero_10,1141,Language Instructions,10,7,6,6,6
-libero_plus,libero_10,1151,Language Instructions,10,8,8,8,8
-libero_plus,libero_10,1161,Language Instructions,10,7,8,8,8
-libero_plus,libero_10,1171,Language Instructions,10,10,10,10,10
-libero_plus,libero_10,1181,Language Instructions,10,10,10,9,10
-libero_plus,libero_10,1191,Language Instructions,10,10,10,10,10
-libero_plus,libero_10,1201,Language Instructions,10,10,10,10,10
-libero_plus,libero_10,1211,Language Instructions,10,10,10,10,10
-libero_plus,libero_10,1221,Language Instructions,10,10,9,10,10
-libero_plus,libero_10,1231,Language Instructions,10,10,10,10,10
-libero_plus,libero_10,1241,Language Instructions,10,10,10,10,10
-libero_plus,libero_10,1251,Language Instructions,10,10,10,10,10
-libero_plus,libero_10,1261,Language Instructions,10,10,10,9,9
-libero_plus,libero_10,1271,Language Instructions,10,10,10,10,10
-libero_plus,libero_10,1281,Language Instructions,10,9,9,10,10
-libero_plus,libero_10,1291,Language Instructions,10,10,9,7,8
-libero_plus,libero_10,1301,Language Instructions,10,10,10,8,10
-libero_plus,libero_10,1311,Language Instructions,10,9,10,9,10
-libero_plus,libero_10,1321,Language Instructions,10,10,10,9,9
-libero_plus,libero_10,1331,Language Instructions,10,10,10,10,10
-libero_plus,libero_10,1341,Language Instructions,10,10,10,10,10
-libero_plus,libero_10,1351,Language Instructions,10,10,10,10,10
-libero_plus,libero_10,1361,Language Instructions,10,10,10,10,10
-libero_plus,libero_10,1371,Language Instructions,10,10,10,10,10
-libero_plus,libero_10,1381,Language Instructions,10,9,10,10,10
-libero_plus,libero_10,1391,Language Instructions,10,10,10,10,10
-libero_plus,libero_10,1401,Language Instructions,10,9,10,10,10
-libero_plus,libero_10,1411,Language Instructions,10,9,8,8,8
-libero_plus,libero_10,1421,Language Instructions,10,8,9,5,9
-libero_plus,libero_10,1431,Language Instructions,10,8,9,7,8
-libero_plus,libero_10,1441,Language Instructions,10,5,7,8,9
-libero_plus,libero_10,1451,Language Instructions,10,5,7,8,7
-libero_plus,libero_10,1461,Language Instructions,10,4,6,5,4
-libero_plus,libero_10,1471,Language Instructions,10,5,7,6,6
-libero_plus,libero_10,1481,Language Instructions,4,3,2,3,3
-libero_plus,libero_10,1481,Sensor Noise,6,5,6,6,6
-libero_plus,libero_10,1491,Sensor Noise,10,7,10,10,8
-libero_plus,libero_10,1501,Sensor Noise,10,4,9,10,8
-libero_plus,libero_10,1511,Sensor Noise,10,8,10,10,10
-libero_plus,libero_10,1521,Sensor Noise,10,8,10,10,8
-libero_plus,libero_10,1531,Sensor Noise,10,10,10,10,10
-libero_plus,libero_10,1541,Sensor Noise,10,5,10,10,6
-libero_plus,libero_10,1551,Sensor Noise,10,9,10,10,9
-libero_plus,libero_10,1561,Sensor Noise,10,10,10,10,10
-libero_plus,libero_10,1571,Sensor Noise,10,8,9,8,7
-libero_plus,libero_10,1581,Sensor Noise,10,7,8,8,6
-libero_plus,libero_10,1591,Sensor Noise,10,9,9,9,9
-libero_plus,libero_10,1601,Sensor Noise,10,10,9,10,9
-libero_plus,libero_10,1611,Sensor Noise,10,8,10,10,9
-libero_plus,libero_10,1621,Sensor Noise,10,8,7,6,5
-libero_plus,libero_10,1631,Sensor Noise,10,8,8,7,8
-libero_plus,libero_10,1641,Sensor Noise,10,10,9,10,9
-libero_plus,libero_10,1651,Sensor Noise,10,9,8,8,7
-libero_plus,libero_10,1661,Sensor Noise,10,9,8,10,9
-libero_plus,libero_10,1671,Sensor Noise,10,5,5,6,6
-libero_plus,libero_10,1681,Sensor Noise,10,8,10,10,10
-libero_plus,libero_10,1691,Sensor Noise,10,8,8,9,9
-libero_plus,libero_10,1701,Sensor Noise,10,7,8,10,8
-libero_plus,libero_10,1711,Sensor Noise,10,9,9,8,9
-libero_plus,libero_10,1721,Sensor Noise,10,4,10,7,4
-libero_plus,libero_10,1731,Sensor Noise,10,5,7,6,8
-libero_plus,libero_10,1741,Sensor Noise,10,8,8,10,8
-libero_plus,libero_10,1751,Sensor Noise,10,5,9,8,8
-libero_plus,libero_10,1761,Sensor Noise,10,9,9,9,9
-libero_plus,libero_10,1771,Sensor Noise,10,8,7,8,5
-libero_plus,libero_10,1781,Sensor Noise,10,9,10,8,10
-libero_plus,libero_10,1791,Sensor Noise,10,10,10,10,9
-libero_plus,libero_10,1801,Sensor Noise,10,10,10,10,10
-libero_plus,libero_10,1811,Sensor Noise,10,8,10,10,9
-libero_plus,libero_10,1821,Sensor Noise,10,8,9,9,9
-libero_plus,libero_10,1831,Sensor Noise,10,9,9,9,10
-libero_plus,libero_10,1841,Sensor Noise,10,5,4,3,5
-libero_plus,libero_10,1851,Sensor Noise,10,2,1,2,2
-libero_plus,libero_10,1861,Sensor Noise,10,3,4,4,4
-libero_plus,libero_10,1871,Sensor Noise,10,5,7,7,5
-libero_plus,libero_10,1881,Sensor Noise,10,6,6,5,6
-libero_plus,libero_10,1891,Sensor Noise,10,5,6,7,5
-libero_plus,libero_10,1901,Sensor Noise,10,6,6,6,6
-libero_plus,libero_10,1911,Sensor Noise,10,7,10,6,7
-libero_plus,libero_10,1921,Sensor Noise,10,6,9,6,3
-libero_plus,libero_10,1931,Sensor Noise,3,0,1,1,0
-libero_plus,libero_10,1931,Objects Layout,7,6,3,3,6
-libero_plus,libero_10,1941,Objects Layout,10,10,7,9,8
-libero_plus,libero_10,1951,Objects Layout,10,7,6,7,8
-libero_plus,libero_10,1961,Objects Layout,10,10,10,9,10
-libero_plus,libero_10,1971,Objects Layout,10,10,10,10,10
-libero_plus,libero_10,1981,Objects Layout,10,10,10,10,10
-libero_plus,libero_10,1991,Objects Layout,10,9,9,9,10
-libero_plus,libero_10,2001,Objects Layout,10,7,7,10,10
-libero_plus,libero_10,2011,Objects Layout,10,6,9,8,10
-libero_plus,libero_10,2021,Objects Layout,10,8,8,3,7
-libero_plus,libero_10,2031,Objects Layout,10,7,6,6,6
-libero_plus,libero_10,2041,Objects Layout,10,6,8,5,7
-libero_plus,libero_10,2051,Objects Layout,10,8,7,9,10
-libero_plus,libero_10,2061,Objects Layout,10,9,9,10,10
-libero_plus,libero_10,2071,Objects Layout,10,10,10,10,10
-libero_plus,libero_10,2081,Objects Layout,10,9,10,9,9
-libero_plus,libero_10,2091,Objects Layout,10,10,9,10,10
-libero_plus,libero_10,2101,Objects Layout,10,9,8,9,9
-libero_plus,libero_10,2111,Objects Layout,10,10,10,10,10
-libero_plus,libero_10,2121,Objects Layout,10,10,9,10,10
-libero_plus,libero_10,2131,Objects Layout,10,10,10,10,10
-libero_plus,libero_10,2141,Objects Layout,10,9,10,10,9
-libero_plus,libero_10,2151,Objects Layout,10,10,10,10,10
-libero_plus,libero_10,2161,Objects Layout,10,9,9,10,10
-libero_plus,libero_10,2171,Objects Layout,10,8,8,9,10
-libero_plus,libero_10,2181,Objects Layout,10,9,10,10,10
-libero_plus,libero_10,2191,Objects Layout,10,9,10,5,10
-libero_plus,libero_10,2201,Objects Layout,10,8,8,8,8
-libero_plus,libero_10,2211,Objects Layout,10,6,5,5,5
-libero_plus,libero_10,2221,Objects Layout,10,10,10,10,10
-libero_plus,libero_10,2231,Objects Layout,10,9,10,10,10
-libero_plus,libero_10,2241,Objects Layout,5,5,5,5,5
-libero_plus,libero_10,2241,Light Conditions,5,5,5,5,5
-libero_plus,libero_10,2251,Light Conditions,10,10,10,10,8
-libero_plus,libero_10,2261,Light Conditions,10,10,10,10,9
-libero_plus,libero_10,2271,Light Conditions,10,9,9,10,10
-libero_plus,libero_10,2281,Light Conditions,10,10,8,9,10
-libero_plus,libero_10,2291,Light Conditions,10,10,10,10,10
-libero_plus,libero_10,2301,Light Conditions,10,10,10,10,10
-libero_plus,libero_10,2311,Light Conditions,10,10,9,10,10
-libero_plus,libero_10,2321,Light Conditions,10,10,10,10,10
-libero_plus,libero_10,2331,Light Conditions,10,8,10,9,10
-libero_plus,libero_10,2341,Light Conditions,10,7,9,9,9
-libero_plus,libero_10,2351,Light Conditions,10,8,8,8,8
-libero_plus,libero_10,2361,Light Conditions,10,9,10,10,10
-libero_plus,libero_10,2371,Light Conditions,10,8,9,9,10
-libero_plus,libero_10,2381,Light Conditions,10,6,9,4,7
-libero_plus,libero_10,2391,Light Conditions,10,9,8,9,9
-libero_plus,libero_10,2401,Light Conditions,10,10,10,10,10
-libero_plus,libero_10,2411,Light Conditions,10,10,10,10,10
-libero_plus,libero_10,2421,Light Conditions,10,10,9,10,10
-libero_plus,libero_10,2431,Light Conditions,10,10,10,10,9
-libero_plus,libero_10,2441,Light Conditions,10,10,9,9,10
-libero_plus,libero_10,2451,Light Conditions,10,10,10,7,10
-libero_plus,libero_10,2461,Light Conditions,10,10,10,7,8
-libero_plus,libero_10,2471,Light Conditions,10,10,10,10,10
-libero_plus,libero_10,2481,Light Conditions,10,9,10,10,10
-libero_plus,libero_10,2491,Light Conditions,10,10,9,9,10
-libero_plus,libero_10,2501,Light Conditions,10,10,10,10,10
-libero_plus,libero_10,2511,Light Conditions,9,9,9,9,8
-libero_plus,libero_goal,1,Background Textures,10,10,5,10,10
-libero_plus,libero_goal,11,Background Textures,10,10,6,10,10
-libero_plus,libero_goal,21,Background Textures,10,10,7,10,10
-libero_plus,libero_goal,31,Background Textures,10,8,9,9,7
-libero_plus,libero_goal,41,Background Textures,10,8,9,8,9
-libero_plus,libero_goal,51,Background Textures,10,9,10,7,9
-libero_plus,libero_goal,61,Background Textures,10,6,9,7,8
-libero_plus,libero_goal,71,Background Textures,10,10,10,8,8
-libero_plus,libero_goal,81,Background Textures,10,10,9,9,10
-libero_plus,libero_goal,91,Background Textures,10,10,10,9,10
-libero_plus,libero_goal,101,Background Textures,10,9,10,10,10
-libero_plus,libero_goal,111,Background Textures,10,9,10,9,9
-libero_plus,libero_goal,121,Background Textures,10,10,10,10,10
-libero_plus,libero_goal,131,Background Textures,10,10,10,10,10
-libero_plus,libero_goal,141,Background Textures,10,8,10,10,9
-libero_plus,libero_goal,151,Background Textures,10,10,10,10,10
-libero_plus,libero_goal,161,Background Textures,10,10,9,10,9
-libero_plus,libero_goal,171,Background Textures,10,10,10,10,10
-libero_plus,libero_goal,181,Background Textures,10,9,10,10,10
-libero_plus,libero_goal,191,Background Textures,10,7,10,7,10
-libero_plus,libero_goal,201,Background Textures,10,9,9,10,9
-libero_plus,libero_goal,211,Background Textures,10,10,9,9,10
-libero_plus,libero_goal,221,Background Textures,10,8,9,9,9
-libero_plus,libero_goal,231,Background Textures,10,10,10,10,10
-libero_plus,libero_goal,241,Background Textures,10,10,10,10,10
-libero_plus,libero_goal,251,Background Textures,10,10,10,10,10
-libero_plus,libero_goal,261,Background Textures,10,10,10,10,10
-libero_plus,libero_goal,271,Background Textures,10,10,10,10,10
-libero_plus,libero_goal,281,Background Textures,1,1,1,1,1
-libero_plus,libero_goal,281,Robot Initial States,9,7,7,7,7
-libero_plus,libero_goal,291,Robot Initial States,10,3,5,5,5
-libero_plus,libero_goal,301,Robot Initial States,10,4,6,4,3
-libero_plus,libero_goal,311,Robot Initial States,10,1,4,4,3
-libero_plus,libero_goal,321,Robot Initial States,10,7,9,9,7
-libero_plus,libero_goal,331,Robot Initial States,10,10,10,10,10
-libero_plus,libero_goal,341,Robot Initial States,10,7,7,6,7
-libero_plus,libero_goal,351,Robot Initial States,10,9,7,8,7
-libero_plus,libero_goal,361,Robot Initial States,10,10,10,10,10
-libero_plus,libero_goal,371,Robot Initial States,10,8,10,10,10
-libero_plus,libero_goal,381,Robot Initial States,10,9,8,9,9
-libero_plus,libero_goal,391,Robot Initial States,10,5,9,7,7
-libero_plus,libero_goal,401,Robot Initial States,10,8,8,9,9
-libero_plus,libero_goal,411,Robot Initial States,10,5,8,6,6
-libero_plus,libero_goal,421,Robot Initial States,10,4,3,4,4
-libero_plus,libero_goal,431,Robot Initial States,10,2,5,5,3
-libero_plus,libero_goal,441,Robot Initial States,10,3,3,3,4
-libero_plus,libero_goal,451,Robot Initial States,10,10,10,10,10
-libero_plus,libero_goal,461,Robot Initial States,10,10,9,10,10
-libero_plus,libero_goal,471,Robot Initial States,10,10,10,9,9
-libero_plus,libero_goal,481,Robot Initial States,10,7,9,9,8
-libero_plus,libero_goal,491,Robot Initial States,10,7,7,7,9
-libero_plus,libero_goal,501,Robot Initial States,10,4,6,4,7
-libero_plus,libero_goal,511,Robot Initial States,10,2,3,2,3
-libero_plus,libero_goal,521,Robot Initial States,10,5,5,3,2
-libero_plus,libero_goal,531,Robot Initial States,10,10,9,10,10
-libero_plus,libero_goal,541,Robot Initial States,10,10,10,10,9
-libero_plus,libero_goal,551,Robot Initial States,10,8,8,8,8
-libero_plus,libero_goal,561,Robot Initial States,10,8,9,7,9
-libero_plus,libero_goal,571,Robot Initial States,10,9,10,8,8
-libero_plus,libero_goal,581,Robot Initial States,10,10,10,10,10
-libero_plus,libero_goal,591,Robot Initial States,10,10,10,10,10
-libero_plus,libero_goal,601,Robot Initial States,10,10,10,10,10
-libero_plus,libero_goal,611,Robot Initial States,10,9,9,10,9
-libero_plus,libero_goal,621,Robot Initial States,10,8,9,10,8
-libero_plus,libero_goal,631,Robot Initial States,10,9,8,10,9
-libero_plus,libero_goal,641,Robot Initial States,10,9,9,9,9
-libero_plus,libero_goal,651,Robot Initial States,10,8,8,8,8
-libero_plus,libero_goal,661,Robot Initial States,10,8,8,9,10
-libero_plus,libero_goal,671,Robot Initial States,10,3,5,5,3
-libero_plus,libero_goal,681,Robot Initial States,10,4,3,3,5
-libero_plus,libero_goal,691,Camera Viewpoints,10,10,9,10,9
-libero_plus,libero_goal,701,Camera Viewpoints,10,9,4,8,8
-libero_plus,libero_goal,711,Camera Viewpoints,10,10,10,9,9
-libero_plus,libero_goal,721,Camera Viewpoints,10,8,10,10,10
-libero_plus,libero_goal,731,Camera Viewpoints,10,9,10,10,8
-libero_plus,libero_goal,741,Camera Viewpoints,10,10,10,10,10
-libero_plus,libero_goal,751,Camera Viewpoints,10,8,10,10,10
-libero_plus,libero_goal,761,Camera Viewpoints,10,9,10,10,10
-libero_plus,libero_goal,771,Camera Viewpoints,10,10,10,10,9
-libero_plus,libero_goal,781,Camera Viewpoints,10,2,10,10,5
-libero_plus,libero_goal,791,Camera Viewpoints,10,8,9,10,8
-libero_plus,libero_goal,801,Camera Viewpoints,10,6,9,10,8
-libero_plus,libero_goal,811,Camera Viewpoints,10,5,8,9,7
-libero_plus,libero_goal,821,Camera Viewpoints,10,3,10,9,5
-libero_plus,libero_goal,831,Camera Viewpoints,10,8,10,9,8
-libero_plus,libero_goal,841,Camera Viewpoints,10,10,10,9,10
-libero_plus,libero_goal,851,Camera Viewpoints,10,10,10,10,8
-libero_plus,libero_goal,861,Camera Viewpoints,10,9,10,10,10
-libero_plus,libero_goal,871,Camera Viewpoints,10,10,10,10,9
-libero_plus,libero_goal,881,Camera Viewpoints,10,4,7,9,9
-libero_plus,libero_goal,891,Camera Viewpoints,10,4,6,8,5
-libero_plus,libero_goal,901,Camera Viewpoints,10,0,6,4,0
-libero_plus,libero_goal,911,Camera Viewpoints,10,0,7,8,0
-libero_plus,libero_goal,921,Camera Viewpoints,10,0,3,7,3
-libero_plus,libero_goal,931,Camera Viewpoints,10,9,10,10,10
-libero_plus,libero_goal,941,Camera Viewpoints,10,10,10,10,10
-libero_plus,libero_goal,951,Camera Viewpoints,10,10,9,10,10
-libero_plus,libero_goal,961,Camera Viewpoints,10,9,10,10,10
-libero_plus,libero_goal,971,Camera Viewpoints,10,10,10,10,10
-libero_plus,libero_goal,981,Camera Viewpoints,10,10,10,10,10
-libero_plus,libero_goal,991,Camera Viewpoints,10,10,10,10,10
-libero_plus,libero_goal,1001,Camera Viewpoints,10,6,10,10,10
-libero_plus,libero_goal,1011,Camera Viewpoints,10,8,10,10,10
-libero_plus,libero_goal,1021,Camera Viewpoints,10,10,9,10,10
-libero_plus,libero_goal,1031,Camera Viewpoints,10,10,10,10,10
-libero_plus,libero_goal,1041,Camera Viewpoints,10,10,10,10,10
-libero_plus,libero_goal,1051,Camera Viewpoints,10,6,10,10,9
-libero_plus,libero_goal,1061,Camera Viewpoints,10,4,10,8,10
-libero_plus,libero_goal,1071,Camera Viewpoints,10,9,9,9,9
-libero_plus,libero_goal,1081,Camera Viewpoints,10,10,10,10,9
-libero_plus,libero_goal,1091,Camera Viewpoints,8,8,8,8,8
-libero_plus,libero_goal,1091,Language Instructions,2,2,2,2,2
-libero_plus,libero_goal,1101,Language Instructions,10,7,4,7,5
-libero_plus,libero_goal,1111,Language Instructions,10,7,7,7,7
-libero_plus,libero_goal,1121,Language Instructions,10,5,5,5,5
-libero_plus,libero_goal,1131,Language Instructions,10,3,4,4,3
-libero_plus,libero_goal,1141,Language Instructions,10,7,9,9,8
-libero_plus,libero_goal,1151,Language Instructions,10,9,9,9,9
-libero_plus,libero_goal,1161,Language Instructions,10,9,10,10,9
-libero_plus,libero_goal,1171,Language Instructions,10,6,5,5,5
-libero_plus,libero_goal,1181,Language Instructions,10,8,8,8,8
-libero_plus,libero_goal,1191,Language Instructions,10,8,8,8,8
-libero_plus,libero_goal,1201,Language Instructions,10,8,10,9,8
-libero_plus,libero_goal,1211,Language Instructions,10,9,10,10,9
-libero_plus,libero_goal,1221,Language Instructions,10,8,8,9,10
-libero_plus,libero_goal,1231,Language Instructions,10,10,10,9,9
-libero_plus,libero_goal,1241,Language Instructions,10,9,7,9,8
-libero_plus,libero_goal,1251,Language Instructions,10,8,6,6,7
-libero_plus,libero_goal,1261,Language Instructions,10,4,3,3,2
-libero_plus,libero_goal,1271,Language Instructions,10,7,6,6,6
-libero_plus,libero_goal,1281,Language Instructions,10,6,3,4,3
-libero_plus,libero_goal,1291,Language Instructions,10,6,6,6,6
-libero_plus,libero_goal,1301,Language Instructions,10,5,5,5,5
-libero_plus,libero_goal,1311,Language Instructions,10,5,5,4,4
-libero_plus,libero_goal,1321,Language Instructions,10,5,5,5,5
-libero_plus,libero_goal,1331,Language Instructions,10,6,5,6,6
-libero_plus,libero_goal,1341,Language Instructions,10,7,7,7,7
-libero_plus,libero_goal,1351,Language Instructions,10,5,5,5,5
-libero_plus,libero_goal,1361,Language Instructions,10,7,7,7,7
-libero_plus,libero_goal,1371,Language Instructions,10,9,9,9,9
-libero_plus,libero_goal,1381,Language Instructions,10,7,7,7,10
-libero_plus,libero_goal,1391,Language Instructions,10,8,7,6,8
-libero_plus,libero_goal,1401,Language Instructions,10,10,10,8,10
-libero_plus,libero_goal,1411,Language Instructions,10,5,5,5,7
-libero_plus,libero_goal,1421,Language Instructions,10,8,7,8,8
-libero_plus,libero_goal,1431,Language Instructions,10,10,9,10,9
-libero_plus,libero_goal,1441,Language Instructions,10,9,9,9,9
-libero_plus,libero_goal,1451,Language Instructions,10,10,8,9,8
-libero_plus,libero_goal,1461,Language Instructions,10,7,7,7,7
-libero_plus,libero_goal,1471,Language Instructions,10,7,7,7,7
-libero_plus,libero_goal,1481,Language Instructions,10,7,7,7,7
-libero_plus,libero_goal,1491,Language Instructions,10,5,5,5,5
-libero_plus,libero_goal,1501,Language Instructions,8,5,5,5,5
-libero_plus,libero_goal,1501,Sensor Noise,2,2,2,2,2
-libero_plus,libero_goal,1511,Sensor Noise,10,9,9,8,9
-libero_plus,libero_goal,1521,Sensor Noise,10,4,7,6,4
-libero_plus,libero_goal,1531,Sensor Noise,10,6,8,9,7
-libero_plus,libero_goal,1541,Sensor Noise,10,8,8,9,8
-libero_plus,libero_goal,1551,Sensor Noise,10,9,9,10,10
-libero_plus,libero_goal,1561,Sensor Noise,10,9,10,10,9
-libero_plus,libero_goal,1571,Sensor Noise,10,10,10,9,10
-libero_plus,libero_goal,1581,Sensor Noise,10,10,10,10,10
-libero_plus,libero_goal,1591,Sensor Noise,10,8,10,10,9
-libero_plus,libero_goal,1601,Sensor Noise,10,10,10,10,10
-libero_plus,libero_goal,1611,Sensor Noise,10,10,10,10,10
-libero_plus,libero_goal,1621,Sensor Noise,10,9,9,10,6
-libero_plus,libero_goal,1631,Sensor Noise,10,7,8,9,7
-libero_plus,libero_goal,1641,Sensor Noise,10,8,9,9,8
-libero_plus,libero_goal,1651,Sensor Noise,10,7,10,10,9
-libero_plus,libero_goal,1661,Sensor Noise,10,10,10,10,10
-libero_plus,libero_goal,1671,Sensor Noise,10,10,9,9,10
-libero_plus,libero_goal,1681,Sensor Noise,10,9,10,10,10
-libero_plus,libero_goal,1691,Sensor Noise,10,10,10,10,9
-libero_plus,libero_goal,1701,Sensor Noise,10,10,10,8,10
-libero_plus,libero_goal,1711,Sensor Noise,10,5,6,7,8
-libero_plus,libero_goal,1721,Sensor Noise,10,6,8,9,6
-libero_plus,libero_goal,1731,Sensor Noise,10,9,8,10,10
-libero_plus,libero_goal,1741,Sensor Noise,10,10,10,10,10
-libero_plus,libero_goal,1751,Sensor Noise,10,10,10,10,10
-libero_plus,libero_goal,1761,Sensor Noise,10,10,10,10,10
-libero_plus,libero_goal,1771,Sensor Noise,10,10,10,10,10
-libero_plus,libero_goal,1781,Sensor Noise,10,10,10,10,10
-libero_plus,libero_goal,1791,Sensor Noise,10,10,10,10,10
-libero_plus,libero_goal,1801,Sensor Noise,10,10,10,10,10
-libero_plus,libero_goal,1811,Sensor Noise,10,10,10,10,10
-libero_plus,libero_goal,1821,Sensor Noise,10,10,10,10,10
-libero_plus,libero_goal,1831,Sensor Noise,10,9,9,10,9
-libero_plus,libero_goal,1841,Sensor Noise,10,10,8,10,10
-libero_plus,libero_goal,1851,Sensor Noise,10,8,10,9,8
-libero_plus,libero_goal,1861,Sensor Noise,10,5,7,4,4
-libero_plus,libero_goal,1871,Sensor Noise,10,8,9,9,9
-libero_plus,libero_goal,1881,Sensor Noise,7,6,7,7,6
-libero_plus,libero_goal,1881,Objects Layout,3,3,3,3,3
-libero_plus,libero_goal,1891,Objects Layout,10,10,10,10,10
-libero_plus,libero_goal,1901,Objects Layout,10,10,10,10,10
-libero_plus,libero_goal,1911,Objects Layout,10,9,10,10,9
-libero_plus,libero_goal,1921,Objects Layout,10,7,3,7,7
-libero_plus,libero_goal,1931,Objects Layout,10,9,9,8,8
-libero_plus,libero_goal,1941,Objects Layout,10,10,10,8,9
-libero_plus,libero_goal,1951,Objects Layout,10,8,8,7,8
-libero_plus,libero_goal,1961,Objects Layout,10,1,1,0,1
-libero_plus,libero_goal,1971,Objects Layout,10,3,4,4,3
-libero_plus,libero_goal,1981,Objects Layout,10,10,8,9,10
-libero_plus,libero_goal,1991,Objects Layout,10,10,9,9,10
-libero_plus,libero_goal,2001,Objects Layout,10,5,7,7,7
-libero_plus,libero_goal,2011,Objects Layout,10,3,2,2,3
-libero_plus,libero_goal,2021,Objects Layout,10,9,9,9,9
-libero_plus,libero_goal,2031,Objects Layout,10,10,10,10,10
-libero_plus,libero_goal,2041,Objects Layout,10,7,7,7,7
-libero_plus,libero_goal,2051,Objects Layout,10,1,0,0,1
-libero_plus,libero_goal,2061,Objects Layout,10,4,4,4,4
-libero_plus,libero_goal,2071,Objects Layout,10,6,6,6,6
-libero_plus,libero_goal,2081,Objects Layout,10,0,0,0,0
-libero_plus,libero_goal,2091,Objects Layout,10,6,6,6,6
-libero_plus,libero_goal,2101,Objects Layout,10,10,10,10,10
-libero_plus,libero_goal,2111,Objects Layout,10,0,0,0,0
-libero_plus,libero_goal,2121,Objects Layout,10,3,2,2,2
-libero_plus,libero_goal,2131,Objects Layout,10,10,10,10,10
-libero_plus,libero_goal,2141,Objects Layout,10,10,10,10,10
-libero_plus,libero_goal,2151,Objects Layout,10,3,3,3,3
-libero_plus,libero_goal,2161,Objects Layout,10,0,0,0,0
-libero_plus,libero_goal,2171,Objects Layout,10,9,9,7,9
-libero_plus,libero_goal,2181,Objects Layout,10,10,10,10,10
-libero_plus,libero_goal,2191,Objects Layout,10,9,10,9,10
-libero_plus,libero_goal,2201,Objects Layout,10,9,4,6,8
-libero_plus,libero_goal,2211,Objects Layout,10,6,3,3,4
-libero_plus,libero_goal,2221,Objects Layout,10,10,10,10,10
-libero_plus,libero_goal,2231,Objects Layout,10,10,9,10,10
-libero_plus,libero_goal,2241,Objects Layout,10,10,10,10,10
-libero_plus,libero_goal,2251,Objects Layout,10,10,10,10,10
-libero_plus,libero_goal,2261,Objects Layout,10,9,9,9,9
-libero_plus,libero_goal,2271,Objects Layout,10,10,10,10,10
-libero_plus,libero_goal,2281,Objects Layout,10,10,10,10,10
-libero_plus,libero_goal,2291,Objects Layout,10,10,10,10,10
-libero_plus,libero_goal,2301,Objects Layout,10,10,10,10,10
-libero_plus,libero_goal,2311,Objects Layout,2,1,2,2,2
-libero_plus,libero_goal,2311,Light Conditions,8,8,7,8,8
-libero_plus,libero_goal,2321,Light Conditions,10,10,9,10,10
-libero_plus,libero_goal,2331,Light Conditions,10,10,9,10,10
-libero_plus,libero_goal,2341,Light Conditions,10,10,10,9,10
-libero_plus,libero_goal,2351,Light Conditions,10,9,10,9,10
-libero_plus,libero_goal,2361,Light Conditions,10,8,10,10,10
-libero_plus,libero_goal,2371,Light Conditions,10,9,10,10,9
-libero_plus,libero_goal,2381,Light Conditions,10,9,10,10,10
-libero_plus,libero_goal,2391,Light Conditions,10,10,9,10,10
-libero_plus,libero_goal,2401,Light Conditions,10,9,9,10,10
-libero_plus,libero_goal,2411,Light Conditions,10,9,9,10,10
-libero_plus,libero_goal,2421,Light Conditions,10,10,10,10,10
-libero_plus,libero_goal,2431,Light Conditions,10,10,10,10,10
-libero_plus,libero_goal,2441,Light Conditions,10,10,10,10,10
-libero_plus,libero_goal,2451,Light Conditions,10,10,10,10,10
-libero_plus,libero_goal,2461,Light Conditions,10,10,10,10,10
-libero_plus,libero_goal,2471,Light Conditions,10,10,10,10,10
-libero_plus,libero_goal,2481,Light Conditions,10,10,10,10,10
-libero_plus,libero_goal,2491,Light Conditions,10,10,10,10,10
-libero_plus,libero_goal,2501,Light Conditions,10,10,10,10,10
-libero_plus,libero_goal,2511,Light Conditions,10,9,10,10,10
-libero_plus,libero_goal,2521,Light Conditions,10,10,9,10,10
-libero_plus,libero_goal,2531,Light Conditions,10,10,10,10,10
-libero_plus,libero_goal,2541,Light Conditions,10,10,9,10,10
-libero_plus,libero_goal,2551,Light Conditions,10,10,10,10,10
-libero_plus,libero_goal,2561,Light Conditions,10,10,10,10,10
-libero_plus,libero_goal,2571,Light Conditions,10,10,10,10,10
-libero_plus,libero_goal,2581,Light Conditions,10,10,10,10,10
-libero_plus,libero_goal,2591,Light Conditions,1,1,1,1,1
-libero_plus,libero_object,1,Background Textures,10,10,10,10,10
-libero_plus,libero_object,11,Background Textures,10,10,10,10,10
-libero_plus,libero_object,21,Background Textures,10,10,10,10,10
-libero_plus,libero_object,31,Background Textures,10,10,10,9,10
-libero_plus,libero_object,41,Background Textures,10,10,10,10,10
-libero_plus,libero_object,51,Background Textures,10,10,10,10,10
-libero_plus,libero_object,61,Background Textures,10,10,10,10,10
-libero_plus,libero_object,71,Background Textures,10,10,10,10,9
-libero_plus,libero_object,81,Background Textures,10,10,10,10,10
-libero_plus,libero_object,91,Background Textures,10,10,10,10,10
-libero_plus,libero_object,101,Background Textures,10,10,10,10,10
-libero_plus,libero_object,111,Background Textures,10,10,10,10,10
-libero_plus,libero_object,121,Background Textures,10,10,10,10,10
-libero_plus,libero_object,131,Background Textures,10,10,10,10,10
-libero_plus,libero_object,141,Background Textures,10,10,10,10,10
-libero_plus,libero_object,151,Background Textures,10,10,10,10,10
-libero_plus,libero_object,161,Background Textures,10,10,10,10,10
-libero_plus,libero_object,171,Background Textures,10,10,10,10,10
-libero_plus,libero_object,181,Background Textures,10,10,10,10,10
-libero_plus,libero_object,191,Background Textures,10,10,10,10,10
-libero_plus,libero_object,201,Background Textures,10,10,10,10,10
-libero_plus,libero_object,211,Background Textures,10,10,10,10,10
-libero_plus,libero_object,221,Background Textures,10,10,10,10,10
-libero_plus,libero_object,231,Background Textures,10,10,10,10,10
-libero_plus,libero_object,241,Background Textures,8,8,7,8,7
-libero_plus,libero_object,241,Robot Initial States,2,2,2,2,2
-libero_plus,libero_object,251,Robot Initial States,10,10,9,10,10
-libero_plus,libero_object,261,Robot Initial States,10,5,8,8,6
-libero_plus,libero_object,271,Robot Initial States,10,7,8,7,4
-libero_plus,libero_object,281,Robot Initial States,10,4,9,7,7
-libero_plus,libero_object,291,Robot Initial States,10,8,8,10,10
-libero_plus,libero_object,301,Robot Initial States,10,7,10,9,8
-libero_plus,libero_object,311,Robot Initial States,10,7,7,7,7
-libero_plus,libero_object,321,Robot Initial States,10,6,6,6,6
-libero_plus,libero_object,331,Robot Initial States,10,10,10,10,9
-libero_plus,libero_object,341,Robot Initial States,10,8,10,8,8
-libero_plus,libero_object,351,Robot Initial States,10,7,9,8,7
-libero_plus,libero_object,361,Robot Initial States,10,7,7,8,7
-libero_plus,libero_object,371,Robot Initial States,10,9,9,10,9
-libero_plus,libero_object,381,Robot Initial States,10,7,6,7,8
-libero_plus,libero_object,391,Robot Initial States,10,7,8,7,7
-libero_plus,libero_object,401,Robot Initial States,10,4,5,6,5
-libero_plus,libero_object,411,Robot Initial States,10,8,8,7,6
-libero_plus,libero_object,421,Robot Initial States,10,6,9,9,8
-libero_plus,libero_object,431,Robot Initial States,10,5,6,5,5
-libero_plus,libero_object,441,Robot Initial States,10,6,5,6,5
-libero_plus,libero_object,451,Robot Initial States,10,10,10,10,8
-libero_plus,libero_object,461,Robot Initial States,10,8,9,9,8
-libero_plus,libero_object,471,Robot Initial States,10,8,7,7,7
-libero_plus,libero_object,481,Robot Initial States,10,10,10,10,10
-libero_plus,libero_object,491,Robot Initial States,10,7,10,9,8
-libero_plus,libero_object,501,Robot Initial States,10,8,9,9,9
-libero_plus,libero_object,511,Robot Initial States,10,6,8,7,5
-libero_plus,libero_object,521,Robot Initial States,10,9,9,9,10
-libero_plus,libero_object,531,Robot Initial States,10,8,9,9,8
-libero_plus,libero_object,541,Robot Initial States,10,8,6,9,9
-libero_plus,libero_object,551,Robot Initial States,10,4,5,6,8
-libero_plus,libero_object,561,Robot Initial States,10,7,9,9,9
-libero_plus,libero_object,571,Robot Initial States,10,9,10,9,10
-libero_plus,libero_object,581,Robot Initial States,10,7,9,8,8
-libero_plus,libero_object,591,Robot Initial States,10,8,7,9,9
-libero_plus,libero_object,601,Robot Initial States,10,9,10,10,10
-libero_plus,libero_object,611,Robot Initial States,10,8,9,9,9
-libero_plus,libero_object,621,Robot Initial States,10,6,5,6,6
-libero_plus,libero_object,631,Robot Initial States,10,4,5,4,4
-libero_plus,libero_object,641,Robot Initial States,6,4,2,3,3
-libero_plus,libero_object,641,Camera Viewpoints,4,4,3,4,4
-libero_plus,libero_object,651,Camera Viewpoints,10,10,9,10,10
-libero_plus,libero_object,661,Camera Viewpoints,10,10,9,10,10
-libero_plus,libero_object,671,Camera Viewpoints,10,10,10,10,10
-libero_plus,libero_object,681,Camera Viewpoints,10,10,10,10,10
-libero_plus,libero_object,691,Camera Viewpoints,10,10,10,10,10
-libero_plus,libero_object,701,Camera Viewpoints,10,10,10,10,10
-libero_plus,libero_object,711,Camera Viewpoints,10,10,10,10,10
-libero_plus,libero_object,721,Camera Viewpoints,10,9,10,10,9
-libero_plus,libero_object,731,Camera Viewpoints,10,10,10,10,10
-libero_plus,libero_object,741,Camera Viewpoints,10,9,8,9,10
-libero_plus,libero_object,751,Camera Viewpoints,10,9,10,10,10
-libero_plus,libero_object,761,Camera Viewpoints,10,8,10,10,9
-libero_plus,libero_object,771,Camera Viewpoints,10,10,10,9,8
-libero_plus,libero_object,781,Camera Viewpoints,10,10,10,10,10
-libero_plus,libero_object,791,Camera Viewpoints,10,10,10,10,10
-libero_plus,libero_object,801,Camera Viewpoints,10,5,8,10,6
-libero_plus,libero_object,811,Camera Viewpoints,10,4,2,9,6
-libero_plus,libero_object,821,Camera Viewpoints,10,2,5,8,5
-libero_plus,libero_object,831,Camera Viewpoints,10,10,10,10,9
-libero_plus,libero_object,841,Camera Viewpoints,10,10,10,10,10
-libero_plus,libero_object,851,Camera Viewpoints,10,3,9,9,7
-libero_plus,libero_object,861,Camera Viewpoints,10,7,10,10,10
-libero_plus,libero_object,871,Camera Viewpoints,10,3,10,9,9
-libero_plus,libero_object,881,Camera Viewpoints,10,9,10,10,10
-libero_plus,libero_object,891,Camera Viewpoints,10,9,10,9,10
-libero_plus,libero_object,901,Camera Viewpoints,10,5,10,9,9
-libero_plus,libero_object,911,Camera Viewpoints,10,6,10,9,10
-libero_plus,libero_object,921,Camera Viewpoints,10,9,10,10,10
-libero_plus,libero_object,931,Camera Viewpoints,10,10,10,10,10
-libero_plus,libero_object,941,Camera Viewpoints,10,10,10,10,9
-libero_plus,libero_object,951,Camera Viewpoints,10,10,10,10,10
-libero_plus,libero_object,961,Camera Viewpoints,10,10,10,10,10
-libero_plus,libero_object,971,Camera Viewpoints,10,9,10,10,10
-libero_plus,libero_object,981,Camera Viewpoints,10,9,10,10,9
-libero_plus,libero_object,991,Camera Viewpoints,10,9,10,10,10
-libero_plus,libero_object,1001,Camera Viewpoints,10,9,10,10,10
-libero_plus,libero_object,1011,Camera Viewpoints,10,10,10,10,10
-libero_plus,libero_object,1021,Camera Viewpoints,10,8,10,10,10
-libero_plus,libero_object,1031,Camera Viewpoints,10,10,10,10,10
-libero_plus,libero_object,1041,Camera Viewpoints,2,2,2,2,2
-libero_plus,libero_object,1041,Language Instructions,8,8,8,8,8
-libero_plus,libero_object,1051,Language Instructions,10,10,10,10,10
-libero_plus,libero_object,1061,Language Instructions,10,10,8,9,10
-libero_plus,libero_object,1071,Language Instructions,10,10,9,10,10
-libero_plus,libero_object,1081,Language Instructions,10,10,9,10,10
-libero_plus,libero_object,1091,Language Instructions,10,10,9,10,10
-libero_plus,libero_object,1101,Language Instructions,10,10,10,10,10
-libero_plus,libero_object,1111,Language Instructions,10,8,10,10,10
-libero_plus,libero_object,1121,Language Instructions,10,10,10,10,9
-libero_plus,libero_object,1131,Language Instructions,10,10,10,10,10
-libero_plus,libero_object,1141,Language Instructions,10,10,9,10,10
-libero_plus,libero_object,1151,Language Instructions,10,9,10,10,10
-libero_plus,libero_object,1161,Language Instructions,10,9,9,9,9
-libero_plus,libero_object,1171,Language Instructions,10,9,7,8,7
-libero_plus,libero_object,1181,Language Instructions,10,8,9,8,8
-libero_plus,libero_object,1191,Language Instructions,10,8,9,9,7
-libero_plus,libero_object,1201,Language Instructions,10,10,10,10,10
-libero_plus,libero_object,1211,Language Instructions,10,10,10,10,10
-libero_plus,libero_object,1221,Language Instructions,10,10,10,10,9
-libero_plus,libero_object,1231,Language Instructions,10,9,9,9,9
-libero_plus,libero_object,1241,Language Instructions,10,10,10,10,8
-libero_plus,libero_object,1251,Language Instructions,10,10,10,10,8
-libero_plus,libero_object,1261,Language Instructions,10,10,10,10,10
-libero_plus,libero_object,1271,Language Instructions,10,10,10,10,10
-libero_plus,libero_object,1281,Language Instructions,10,10,10,10,10
-libero_plus,libero_object,1291,Language Instructions,10,9,10,10,9
-libero_plus,libero_object,1301,Language Instructions,10,10,10,10,10
-libero_plus,libero_object,1311,Language Instructions,10,10,10,10,10
-libero_plus,libero_object,1321,Language Instructions,10,10,10,10,10
-libero_plus,libero_object,1331,Language Instructions,10,10,10,10,10
-libero_plus,libero_object,1341,Language Instructions,10,10,10,10,10
-libero_plus,libero_object,1351,Language Instructions,10,8,8,8,8
-libero_plus,libero_object,1361,Language Instructions,10,10,10,10,10
-libero_plus,libero_object,1371,Language Instructions,10,3,3,3,3
-libero_plus,libero_object,1381,Language Instructions,10,6,6,6,6
-libero_plus,libero_object,1391,Language Instructions,6,5,5,5,5
-libero_plus,libero_object,1391,Sensor Noise,4,4,4,4,4
-libero_plus,libero_object,1401,Sensor Noise,10,10,10,10,10
-libero_plus,libero_object,1411,Sensor Noise,10,6,10,9,6
-libero_plus,libero_object,1421,Sensor Noise,10,7,10,10,8
-libero_plus,libero_object,1431,Sensor Noise,10,10,10,10,9
-libero_plus,libero_object,1441,Sensor Noise,10,10,10,10,10
-libero_plus,libero_object,1451,Sensor Noise,10,10,10,10,10
-libero_plus,libero_object,1461,Sensor Noise,10,10,10,10,10
-libero_plus,libero_object,1471,Sensor Noise,10,10,10,10,10
-libero_plus,libero_object,1481,Sensor Noise,10,10,10,10,10
-libero_plus,libero_object,1491,Sensor Noise,10,10,10,10,10
-libero_plus,libero_object,1501,Sensor Noise,10,10,10,10,10
-libero_plus,libero_object,1511,Sensor Noise,10,10,10,10,10
-libero_plus,libero_object,1521,Sensor Noise,10,10,10,10,10
-libero_plus,libero_object,1531,Sensor Noise,10,10,10,10,10
-libero_plus,libero_object,1541,Sensor Noise,10,9,10,10,10
-libero_plus,libero_object,1551,Sensor Noise,10,10,10,10,10
-libero_plus,libero_object,1561,Sensor Noise,10,9,10,9,10
-libero_plus,libero_object,1571,Sensor Noise,10,10,10,10,10
-libero_plus,libero_object,1581,Sensor Noise,10,10,10,9,10
-libero_plus,libero_object,1591,Sensor Noise,10,9,10,9,10
-libero_plus,libero_object,1601,Sensor Noise,10,10,10,10,10
-libero_plus,libero_object,1611,Sensor Noise,10,9,10,10,10
-libero_plus,libero_object,1621,Sensor Noise,10,5,10,10,7
-libero_plus,libero_object,1631,Sensor Noise,10,10,10,10,10
-libero_plus,libero_object,1641,Sensor Noise,10,10,10,10,9
-libero_plus,libero_object,1651,Sensor Noise,10,10,10,10,10
-libero_plus,libero_object,1661,Sensor Noise,10,8,10,10,8
-libero_plus,libero_object,1671,Sensor Noise,10,9,9,10,10
-libero_plus,libero_object,1681,Sensor Noise,10,9,10,10,10
-libero_plus,libero_object,1691,Sensor Noise,10,10,9,10,10
-libero_plus,libero_object,1701,Sensor Noise,10,10,10,10,10
-libero_plus,libero_object,1711,Sensor Noise,10,10,9,10,10
-libero_plus,libero_object,1721,Sensor Noise,10,10,10,10,10
-libero_plus,libero_object,1731,Sensor Noise,10,10,10,10,10
-libero_plus,libero_object,1741,Sensor Noise,10,10,10,9,9
-libero_plus,libero_object,1751,Sensor Noise,10,10,10,10,8
-libero_plus,libero_object,1761,Sensor Noise,10,10,10,10,10
-libero_plus,libero_object,1771,Sensor Noise,10,10,10,10,10
-libero_plus,libero_object,1781,Sensor Noise,10,10,9,10,10
-libero_plus,libero_object,1791,Sensor Noise,10,10,10,10,10
-libero_plus,libero_object,1801,Sensor Noise,10,10,10,10,10
-libero_plus,libero_object,1811,Sensor Noise,8,8,8,8,8
-libero_plus,libero_object,1811,Objects Layout,2,2,2,2,2
-libero_plus,libero_object,1821,Objects Layout,10,9,10,10,9
-libero_plus,libero_object,1831,Objects Layout,10,10,10,10,10
-libero_plus,libero_object,1841,Objects Layout,10,10,10,10,10
-libero_plus,libero_object,1851,Objects Layout,10,8,9,8,9
-libero_plus,libero_object,1861,Objects Layout,10,9,10,9,10
-libero_plus,libero_object,1871,Objects Layout,10,9,9,10,10
-libero_plus,libero_object,1881,Objects Layout,10,9,10,9,10
-libero_plus,libero_object,1891,Objects Layout,10,6,7,7,6
-libero_plus,libero_object,1901,Objects Layout,10,10,8,9,9
-libero_plus,libero_object,1911,Objects Layout,10,10,8,10,10
-libero_plus,libero_object,1921,Objects Layout,10,10,9,10,10
-libero_plus,libero_object,1931,Objects Layout,10,9,10,9,10
-libero_plus,libero_object,1941,Objects Layout,10,9,9,9,8
-libero_plus,libero_object,1951,Objects Layout,10,10,10,10,10
-libero_plus,libero_object,1961,Objects Layout,10,10,10,10,10
-libero_plus,libero_object,1971,Objects Layout,10,8,8,7,6
-libero_plus,libero_object,1981,Objects Layout,10,8,8,8,8
-libero_plus,libero_object,1991,Objects Layout,10,10,10,10,10
-libero_plus,libero_object,2001,Objects Layout,10,7,8,8,8
-libero_plus,libero_object,2011,Objects Layout,10,10,10,10,10
-libero_plus,libero_object,2021,Objects Layout,10,9,9,9,10
-libero_plus,libero_object,2031,Objects Layout,10,7,9,9,9
-libero_plus,libero_object,2041,Objects Layout,10,10,10,10,10
-libero_plus,libero_object,2051,Objects Layout,10,10,10,10,10
-libero_plus,libero_object,2061,Objects Layout,10,10,10,10,10
-libero_plus,libero_object,2071,Objects Layout,10,7,5,7,7
-libero_plus,libero_object,2081,Objects Layout,10,9,8,9,8
-libero_plus,libero_object,2091,Objects Layout,10,10,10,10,10
-libero_plus,libero_object,2101,Objects Layout,10,10,10,10,10
-libero_plus,libero_object,2111,Objects Layout,10,9,10,10,8
-libero_plus,libero_object,2121,Objects Layout,10,5,6,6,5
-libero_plus,libero_object,2131,Objects Layout,10,10,10,10,9
-libero_plus,libero_object,2141,Objects Layout,10,10,10,10,10
-libero_plus,libero_object,2151,Objects Layout,10,10,10,10,10
-libero_plus,libero_object,2161,Objects Layout,10,7,5,6,8
-libero_plus,libero_object,2171,Objects Layout,10,9,8,9,8
-libero_plus,libero_object,2181,Objects Layout,10,10,10,10,10
-libero_plus,libero_object,2191,Objects Layout,10,10,10,10,10
-libero_plus,libero_object,2201,Objects Layout,10,8,10,8,9
-libero_plus,libero_object,2211,Objects Layout,10,7,8,8,8
-libero_plus,libero_object,2221,Objects Layout,1,1,1,1,1
-libero_plus,libero_object,2221,Light Conditions,9,8,9,9,9
-libero_plus,libero_object,2231,Light Conditions,10,10,10,10,10
-libero_plus,libero_object,2241,Light Conditions,10,10,10,10,10
-libero_plus,libero_object,2251,Light Conditions,10,9,10,10,10
-libero_plus,libero_object,2261,Light Conditions,10,9,10,10,10
-libero_plus,libero_object,2271,Light Conditions,10,10,10,10,10
-libero_plus,libero_object,2281,Light Conditions,10,10,10,10,10
-libero_plus,libero_object,2291,Light Conditions,10,10,9,10,10
-libero_plus,libero_object,2301,Light Conditions,10,10,9,10,10
-libero_plus,libero_object,2311,Light Conditions,10,10,9,10,9
-libero_plus,libero_object,2321,Light Conditions,10,10,10,10,10
-libero_plus,libero_object,2331,Light Conditions,10,10,10,10,10
-libero_plus,libero_object,2341,Light Conditions,10,10,10,10,10
-libero_plus,libero_object,2351,Light Conditions,10,10,10,10,10
-libero_plus,libero_object,2361,Light Conditions,10,8,10,10,10
-libero_plus,libero_object,2371,Light Conditions,10,10,10,10,10
-libero_plus,libero_object,2381,Light Conditions,10,10,10,10,10
-libero_plus,libero_object,2391,Light Conditions,10,10,10,10,9
-libero_plus,libero_object,2401,Light Conditions,10,10,10,10,10
-libero_plus,libero_object,2411,Light Conditions,10,10,9,10,10
-libero_plus,libero_object,2421,Light Conditions,10,10,10,10,10
-libero_plus,libero_object,2431,Light Conditions,10,10,10,10,10
-libero_plus,libero_object,2441,Light Conditions,10,10,10,10,10
-libero_plus,libero_object,2451,Light Conditions,10,10,10,10,10
-libero_plus,libero_object,2461,Light Conditions,10,10,10,10,10
-libero_plus,libero_object,2471,Light Conditions,10,10,10,8,9
-libero_plus,libero_object,2481,Light Conditions,10,10,10,10,10
-libero_plus,libero_object,2491,Light Conditions,10,10,10,10,10
-libero_plus,libero_object,2501,Light Conditions,10,10,10,10,10
-libero_plus,libero_object,2511,Light Conditions,8,8,8,8,8
-libero_plus,libero_spatial,1,Background Textures,10,10,10,10,10
-libero_plus,libero_spatial,11,Background Textures,10,10,10,10,10
-libero_plus,libero_spatial,21,Background Textures,10,10,10,10,10
-libero_plus,libero_spatial,31,Background Textures,10,10,10,10,10
-libero_plus,libero_spatial,41,Background Textures,10,10,9,10,10
-libero_plus,libero_spatial,51,Background Textures,10,10,10,10,10
-libero_plus,libero_spatial,61,Background Textures,10,10,10,10,10
-libero_plus,libero_spatial,71,Background Textures,10,10,10,10,10
-libero_plus,libero_spatial,81,Background Textures,10,9,10,10,9
-libero_plus,libero_spatial,91,Background Textures,10,8,10,10,8
-libero_plus,libero_spatial,101,Background Textures,10,9,10,10,9
-libero_plus,libero_spatial,111,Background Textures,10,10,10,10,10
-libero_plus,libero_spatial,121,Background Textures,10,10,10,10,10
-libero_plus,libero_spatial,131,Background Textures,10,10,10,10,10
-libero_plus,libero_spatial,141,Background Textures,10,10,9,10,9
-libero_plus,libero_spatial,151,Background Textures,10,10,10,10,9
-libero_plus,libero_spatial,161,Background Textures,10,10,10,9,10
-libero_plus,libero_spatial,171,Background Textures,10,10,10,10,9
-libero_plus,libero_spatial,181,Background Textures,10,10,10,10,10
-libero_plus,libero_spatial,191,Background Textures,10,10,10,10,10
-libero_plus,libero_spatial,201,Background Textures,10,10,10,10,10
-libero_plus,libero_spatial,211,Background Textures,10,9,8,10,10
-libero_plus,libero_spatial,221,Background Textures,10,10,10,9,10
-libero_plus,libero_spatial,231,Background Textures,10,10,10,10,10
-libero_plus,libero_spatial,241,Background Textures,10,10,10,10,10
-libero_plus,libero_spatial,251,Background Textures,8,8,7,8,8
-libero_plus,libero_spatial,251,Robot Initial States,2,2,2,2,2
-libero_plus,libero_spatial,261,Robot Initial States,10,10,9,10,10
-libero_plus,libero_spatial,271,Robot Initial States,10,10,8,10,9
-libero_plus,libero_spatial,281,Robot Initial States,10,9,8,9,9
-libero_plus,libero_spatial,291,Robot Initial States,10,10,10,10,10
-libero_plus,libero_spatial,301,Robot Initial States,10,9,9,9,9
-libero_plus,libero_spatial,311,Robot Initial States,10,8,10,8,10
-libero_plus,libero_spatial,321,Robot Initial States,10,6,9,9,7
-libero_plus,libero_spatial,331,Robot Initial States,10,10,10,10,10
-libero_plus,libero_spatial,341,Robot Initial States,10,10,10,10,10
-libero_plus,libero_spatial,351,Robot Initial States,10,8,9,9,8
-libero_plus,libero_spatial,361,Robot Initial States,10,10,10,10,10
-libero_plus,libero_spatial,371,Robot Initial States,10,10,10,9,10
-libero_plus,libero_spatial,381,Robot Initial States,10,10,8,10,10
-libero_plus,libero_spatial,391,Robot Initial States,10,7,8,8,9
-libero_plus,libero_spatial,401,Robot Initial States,10,7,8,8,8
-libero_plus,libero_spatial,411,Robot Initial States,10,5,6,4,5
-libero_plus,libero_spatial,421,Robot Initial States,10,3,5,5,6
-libero_plus,libero_spatial,431,Robot Initial States,10,5,9,8,9
-libero_plus,libero_spatial,441,Robot Initial States,10,5,6,7,6
-libero_plus,libero_spatial,451,Robot Initial States,10,6,8,7,6
-libero_plus,libero_spatial,461,Robot Initial States,10,10,9,10,10
-libero_plus,libero_spatial,471,Robot Initial States,10,10,10,10,10
-libero_plus,libero_spatial,481,Robot Initial States,10,7,7,8,9
-libero_plus,libero_spatial,491,Robot Initial States,10,9,5,7,7
-libero_plus,libero_spatial,501,Robot Initial States,10,10,6,9,10
-libero_plus,libero_spatial,511,Robot Initial States,10,6,4,5,5
-libero_plus,libero_spatial,521,Robot Initial States,10,5,7,7,6
-libero_plus,libero_spatial,531,Robot Initial States,10,10,8,10,10
-libero_plus,libero_spatial,541,Robot Initial States,10,10,9,10,10
-libero_plus,libero_spatial,551,Robot Initial States,10,10,9,9,10
-libero_plus,libero_spatial,561,Robot Initial States,10,9,8,8,7
-libero_plus,libero_spatial,571,Robot Initial States,10,8,10,8,9
-libero_plus,libero_spatial,581,Robot Initial States,10,9,9,9,10
-libero_plus,libero_spatial,591,Robot Initial States,10,8,8,7,7
-libero_plus,libero_spatial,601,Robot Initial States,8,6,6,7,6
-libero_plus,libero_spatial,601,Camera Viewpoints,2,2,2,2,2
-libero_plus,libero_spatial,611,Camera Viewpoints,10,9,9,10,10
-libero_plus,libero_spatial,621,Camera Viewpoints,10,9,10,10,10
-libero_plus,libero_spatial,631,Camera Viewpoints,10,8,10,10,10
-libero_plus,libero_spatial,641,Camera Viewpoints,10,9,10,9,8
-libero_plus,libero_spatial,651,Camera Viewpoints,10,10,10,10,10
-libero_plus,libero_spatial,661,Camera Viewpoints,10,10,10,10,9
-libero_plus,libero_spatial,671,Camera Viewpoints,10,10,10,10,10
-libero_plus,libero_spatial,681,Camera Viewpoints,10,10,10,8,8
-libero_plus,libero_spatial,691,Camera Viewpoints,10,10,10,9,7
-libero_plus,libero_spatial,701,Camera Viewpoints,10,8,9,9,9
-libero_plus,libero_spatial,711,Camera Viewpoints,10,9,9,9,10
-libero_plus,libero_spatial,721,Camera Viewpoints,10,8,10,10,9
-libero_plus,libero_spatial,731,Camera Viewpoints,10,5,9,9,6
-libero_plus,libero_spatial,741,Camera Viewpoints,10,5,10,10,6
-libero_plus,libero_spatial,751,Camera Viewpoints,10,5,8,9,5
-libero_plus,libero_spatial,761,Camera Viewpoints,10,0,10,10,1
-libero_plus,libero_spatial,771,Camera Viewpoints,10,0,7,9,2
-libero_plus,libero_spatial,781,Camera Viewpoints,10,6,9,10,6
-libero_plus,libero_spatial,791,Camera Viewpoints,10,9,9,10,8
-libero_plus,libero_spatial,801,Camera Viewpoints,10,1,7,10,1
-libero_plus,libero_spatial,811,Camera Viewpoints,10,4,7,10,6
-libero_plus,libero_spatial,821,Camera Viewpoints,10,3,6,8,6
-libero_plus,libero_spatial,831,Camera Viewpoints,10,9,10,10,10
-libero_plus,libero_spatial,841,Camera Viewpoints,10,4,9,10,6
-libero_plus,libero_spatial,851,Camera Viewpoints,10,8,10,10,6
-libero_plus,libero_spatial,861,Camera Viewpoints,10,10,10,10,8
-libero_plus,libero_spatial,871,Camera Viewpoints,10,4,10,10,10
-libero_plus,libero_spatial,881,Camera Viewpoints,10,9,10,10,10
-libero_plus,libero_spatial,891,Camera Viewpoints,10,8,10,10,9
-libero_plus,libero_spatial,901,Camera Viewpoints,10,9,10,10,9
-libero_plus,libero_spatial,911,Camera Viewpoints,10,10,10,10,10
-libero_plus,libero_spatial,921,Camera Viewpoints,10,10,10,10,10
-libero_plus,libero_spatial,931,Camera Viewpoints,10,10,9,10,10
-libero_plus,libero_spatial,941,Camera Viewpoints,10,8,9,10,9
-libero_plus,libero_spatial,951,Camera Viewpoints,10,7,8,7,10
-libero_plus,libero_spatial,961,Camera Viewpoints,10,9,7,10,8
-libero_plus,libero_spatial,971,Camera Viewpoints,10,10,9,10,10
-libero_plus,libero_spatial,981,Camera Viewpoints,4,4,3,3,4
-libero_plus,libero_spatial,981,Language Instructions,6,6,6,6,6
-libero_plus,libero_spatial,991,Language Instructions,10,10,10,10,10
-libero_plus,libero_spatial,1001,Language Instructions,10,10,10,10,10
-libero_plus,libero_spatial,1011,Language Instructions,10,10,10,10,9
-libero_plus,libero_spatial,1021,Language Instructions,10,10,10,10,10
-libero_plus,libero_spatial,1031,Language Instructions,10,10,10,10,10
-libero_plus,libero_spatial,1041,Language Instructions,10,10,10,10,10
-libero_plus,libero_spatial,1051,Language Instructions,10,10,10,10,10
-libero_plus,libero_spatial,1061,Language Instructions,10,10,10,10,10
-libero_plus,libero_spatial,1071,Language Instructions,10,10,10,10,10
-libero_plus,libero_spatial,1081,Language Instructions,10,10,10,10,10
-libero_plus,libero_spatial,1091,Language Instructions,10,9,10,10,9
-libero_plus,libero_spatial,1101,Language Instructions,10,10,10,10,10
-libero_plus,libero_spatial,1111,Language Instructions,10,10,10,10,10
-libero_plus,libero_spatial,1121,Language Instructions,10,10,10,10,10
-libero_plus,libero_spatial,1131,Language Instructions,10,10,10,10,10
-libero_plus,libero_spatial,1141,Language Instructions,10,7,7,6,5
-libero_plus,libero_spatial,1151,Language Instructions,10,7,7,7,6
-libero_plus,libero_spatial,1161,Language Instructions,10,5,5,6,7
-libero_plus,libero_spatial,1171,Language Instructions,10,10,10,9,10
-libero_plus,libero_spatial,1181,Language Instructions,10,10,10,10,10
-libero_plus,libero_spatial,1191,Language Instructions,10,10,10,10,10
-libero_plus,libero_spatial,1201,Language Instructions,10,10,10,10,10
-libero_plus,libero_spatial,1211,Language Instructions,10,10,10,10,10
-libero_plus,libero_spatial,1221,Language Instructions,10,10,10,10,10
-libero_plus,libero_spatial,1231,Language Instructions,10,10,10,10,10
-libero_plus,libero_spatial,1241,Language Instructions,10,9,7,7,7
-libero_plus,libero_spatial,1251,Language Instructions,10,6,2,3,3
-libero_plus,libero_spatial,1261,Language Instructions,10,5,0,3,3
-libero_plus,libero_spatial,1271,Language Instructions,10,8,2,7,7
-libero_plus,libero_spatial,1281,Language Instructions,10,10,8,10,10
-libero_plus,libero_spatial,1291,Language Instructions,10,10,9,10,10
-libero_plus,libero_spatial,1301,Language Instructions,10,10,10,10,10
-libero_plus,libero_spatial,1311,Language Instructions,10,10,10,10,10
-libero_plus,libero_spatial,1321,Language Instructions,10,10,10,10,10
-libero_plus,libero_spatial,1331,Language Instructions,10,9,9,9,10
-libero_plus,libero_spatial,1341,Language Instructions,10,9,7,8,9
-libero_plus,libero_spatial,1351,Language Instructions,10,9,10,9,9
-libero_plus,libero_spatial,1361,Language Instructions,10,9,8,9,7
-libero_plus,libero_spatial,1371,Language Instructions,4,2,1,2,3
-libero_plus,libero_spatial,1371,Sensor Noise,6,6,6,6,6
-libero_plus,libero_spatial,1381,Sensor Noise,10,10,10,10,10
-libero_plus,libero_spatial,1391,Sensor Noise,10,10,10,10,10
-libero_plus,libero_spatial,1401,Sensor Noise,10,10,10,10,10
-libero_plus,libero_spatial,1411,Sensor Noise,10,8,10,10,9
-libero_plus,libero_spatial,1421,Sensor Noise,10,10,9,10,10
-libero_plus,libero_spatial,1431,Sensor Noise,10,9,10,10,10
-libero_plus,libero_spatial,1441,Sensor Noise,10,10,10,10,10
-libero_plus,libero_spatial,1451,Sensor Noise,10,10,9,9,9
-libero_plus,libero_spatial,1461,Sensor Noise,10,8,9,9,10
-libero_plus,libero_spatial,1471,Sensor Noise,10,9,9,10,10
-libero_plus,libero_spatial,1481,Sensor Noise,10,9,9,10,9
-libero_plus,libero_spatial,1491,Sensor Noise,10,9,10,9,8
-libero_plus,libero_spatial,1501,Sensor Noise,10,9,8,9,9
-libero_plus,libero_spatial,1511,Sensor Noise,10,6,7,8,9
-libero_plus,libero_spatial,1521,Sensor Noise,10,5,9,10,9
-libero_plus,libero_spatial,1531,Sensor Noise,10,5,8,10,8
-libero_plus,libero_spatial,1541,Sensor Noise,10,10,9,9,10
-libero_plus,libero_spatial,1551,Sensor Noise,10,10,10,10,10
-libero_plus,libero_spatial,1561,Sensor Noise,10,5,6,9,7
-libero_plus,libero_spatial,1571,Sensor Noise,10,7,8,10,9
-libero_plus,libero_spatial,1581,Sensor Noise,10,10,10,10,10
-libero_plus,libero_spatial,1591,Sensor Noise,10,10,9,10,10
-libero_plus,libero_spatial,1601,Sensor Noise,10,9,10,10,10
-libero_plus,libero_spatial,1611,Sensor Noise,10,10,10,10,10
-libero_plus,libero_spatial,1621,Sensor Noise,10,9,9,10,8
-libero_plus,libero_spatial,1631,Sensor Noise,10,9,9,9,9
-libero_plus,libero_spatial,1641,Sensor Noise,10,10,10,10,9
-libero_plus,libero_spatial,1651,Sensor Noise,10,10,10,9,10
-libero_plus,libero_spatial,1661,Sensor Noise,10,10,9,10,9
-libero_plus,libero_spatial,1671,Sensor Noise,10,9,10,10,9
-libero_plus,libero_spatial,1681,Sensor Noise,10,10,10,9,10
-libero_plus,libero_spatial,1691,Sensor Noise,10,9,8,9,9
-libero_plus,libero_spatial,1701,Sensor Noise,10,10,9,10,9
-libero_plus,libero_spatial,1711,Sensor Noise,10,8,10,9,9
-libero_plus,libero_spatial,1721,Sensor Noise,5,5,5,5,5
-libero_plus,libero_spatial,1721,Objects Layout,5,5,5,5,5
-libero_plus,libero_spatial,1731,Objects Layout,10,10,10,10,10
-libero_plus,libero_spatial,1741,Objects Layout,10,10,10,10,10
-libero_plus,libero_spatial,1751,Objects Layout,10,10,10,10,10
-libero_plus,libero_spatial,1761,Objects Layout,10,10,9,10,9
-libero_plus,libero_spatial,1771,Objects Layout,10,10,10,10,10
-libero_plus,libero_spatial,1781,Objects Layout,10,10,10,10,10
-libero_plus,libero_spatial,1791,Objects Layout,10,10,10,10,10
-libero_plus,libero_spatial,1801,Objects Layout,10,10,10,10,10
-libero_plus,libero_spatial,1811,Objects Layout,10,8,10,10,10
-libero_plus,libero_spatial,1821,Objects Layout,10,10,9,10,10
-libero_plus,libero_spatial,1831,Objects Layout,10,9,10,10,10
-libero_plus,libero_spatial,1841,Objects Layout,10,10,10,10,9
-libero_plus,libero_spatial,1851,Objects Layout,10,10,10,10,10
-libero_plus,libero_spatial,1861,Objects Layout,10,10,10,10,10
-libero_plus,libero_spatial,1871,Objects Layout,10,10,9,10,10
-libero_plus,libero_spatial,1881,Objects Layout,10,10,10,10,10
-libero_plus,libero_spatial,1891,Objects Layout,10,10,10,10,10
-libero_plus,libero_spatial,1901,Objects Layout,10,9,9,9,9
-libero_plus,libero_spatial,1911,Objects Layout,10,10,10,10,10
-libero_plus,libero_spatial,1921,Objects Layout,10,9,10,10,10
-libero_plus,libero_spatial,1931,Objects Layout,10,10,10,10,10
-libero_plus,libero_spatial,1941,Objects Layout,10,9,10,10,10
-libero_plus,libero_spatial,1951,Objects Layout,10,10,10,10,9
-libero_plus,libero_spatial,1961,Objects Layout,10,10,10,10,10
-libero_plus,libero_spatial,1971,Objects Layout,10,10,10,10,10
-libero_plus,libero_spatial,1981,Objects Layout,10,10,9,6,10
-libero_plus,libero_spatial,1991,Objects Layout,10,10,10,10,9
-libero_plus,libero_spatial,2001,Objects Layout,10,10,10,10,10
-libero_plus,libero_spatial,2011,Objects Layout,10,10,10,10,10
-libero_plus,libero_spatial,2021,Objects Layout,10,10,10,10,10
-libero_plus,libero_spatial,2031,Objects Layout,10,10,10,10,10
-libero_plus,libero_spatial,2041,Objects Layout,10,10,9,10,10
-libero_plus,libero_spatial,2051,Objects Layout,10,10,10,10,10
-libero_plus,libero_spatial,2061,Objects Layout,10,10,10,10,10
-libero_plus,libero_spatial,2071,Objects Layout,10,10,7,10,10
-libero_plus,libero_spatial,2081,Objects Layout,10,10,10,10,10
-libero_plus,libero_spatial,2091,Objects Layout,10,10,10,9,9
-libero_plus,libero_spatial,2101,Objects Layout,10,10,9,9,10
-libero_plus,libero_spatial,2111,Light Conditions,10,10,10,10,10
-libero_plus,libero_spatial,2121,Light Conditions,10,10,10,10,10
-libero_plus,libero_spatial,2131,Light Conditions,10,10,10,10,10
-libero_plus,libero_spatial,2141,Light Conditions,10,10,10,10,10
-libero_plus,libero_spatial,2151,Light Conditions,10,10,10,10,10
-libero_plus,libero_spatial,2161,Light Conditions,10,10,10,10,10
-libero_plus,libero_spatial,2171,Light Conditions,10,10,10,10,10
-libero_plus,libero_spatial,2181,Light Conditions,10,10,10,8,10
-libero_plus,libero_spatial,2191,Light Conditions,10,10,10,10,10
-libero_plus,libero_spatial,2201,Light Conditions,10,9,9,10,10
-libero_plus,libero_spatial,2211,Light Conditions,10,9,10,9,10
-libero_plus,libero_spatial,2221,Light Conditions,10,8,9,10,10
-libero_plus,libero_spatial,2231,Light Conditions,10,6,10,10,10
-libero_plus,libero_spatial,2241,Light Conditions,10,10,9,10,10
-libero_plus,libero_spatial,2251,Light Conditions,10,10,10,10,10
-libero_plus,libero_spatial,2261,Light Conditions,10,10,10,10,10
-libero_plus,libero_spatial,2271,Light Conditions,10,10,9,10,10
-libero_plus,libero_spatial,2281,Light Conditions,10,10,10,10,10
-libero_plus,libero_spatial,2291,Light Conditions,10,9,8,8,8
-libero_plus,libero_spatial,2301,Light Conditions,10,10,10,10,10
-libero_plus,libero_spatial,2311,Light Conditions,10,9,9,10,10
-libero_plus,libero_spatial,2321,Light Conditions,10,8,9,10,9
-libero_plus,libero_spatial,2331,Light Conditions,10,10,8,9,10
-libero_plus,libero_spatial,2341,Light Conditions,10,10,9,10,9
-libero_plus,libero_spatial,2351,Light Conditions,10,10,10,10,10
-libero_plus,libero_spatial,2361,Light Conditions,10,10,10,10,10
-libero_plus,libero_spatial,2371,Light Conditions,10,10,9,10,10
-libero_plus,libero_spatial,2381,Light Conditions,10,10,9,10,9
-libero_plus,libero_spatial,2391,Light Conditions,10,10,8,8,10
-libero_plus,libero_spatial,2401,Light Conditions,2,1,2,2,2
-libero,libero_10,1,libero_10,10,9,10,10,10
-libero,libero_10,11,libero_10,10,9,9,9,8
-libero,libero_10,21,libero_10,10,10,10,10,10
-libero,libero_10,31,libero_10,10,10,9,9,10
-libero,libero_10,41,libero_10,10,10,8,9,9
-libero,libero_10,51,libero_10,10,10,10,10,10
-libero,libero_10,61,libero_10,10,9,10,10,10
-libero,libero_10,71,libero_10,10,10,9,10,10
-libero,libero_10,81,libero_10,10,10,9,10,10
-libero,libero_10,91,libero_10,10,10,10,10,9
-libero,libero_10,101,libero_10,10,10,10,10,9
-libero,libero_10,111,libero_10,10,10,8,10,10
-libero,libero_10,121,libero_10,10,9,10,10,10
-libero,libero_10,131,libero_10,10,10,10,10,10
-libero,libero_10,141,libero_10,10,10,10,10,10
-libero,libero_10,151,libero_10,10,10,8,10,10
-libero,libero_10,161,libero_10,10,10,8,10,10
-libero,libero_10,171,libero_10,10,10,10,10,10
-libero,libero_10,181,libero_10,10,10,10,10,10
-libero,libero_10,191,libero_10,10,10,10,10,10
-libero,libero_10,201,libero_10,10,10,8,9,9
-libero,libero_10,211,libero_10,10,10,8,10,10
-libero,libero_10,221,libero_10,10,10,10,10,10
-libero,libero_10,231,libero_10,10,10,9,9,9
-libero,libero_10,241,libero_10,10,10,7,9,10
-libero,libero_10,251,libero_10,10,10,9,10,10
-libero,libero_10,261,libero_10,10,9,9,9,9
-libero,libero_10,271,libero_10,10,9,9,9,9
-libero,libero_10,281,libero_10,10,10,10,9,10
-libero,libero_10,291,libero_10,10,8,8,8,8
-libero,libero_10,301,libero_10,10,10,9,10,9
-libero,libero_10,311,libero_10,10,9,9,10,7
-libero,libero_10,321,libero_10,10,4,6,8,9
-libero,libero_10,331,libero_10,10,8,10,9,9
-libero,libero_10,341,libero_10,10,10,10,9,10
-libero,libero_10,351,libero_10,10,10,10,10,10
-libero,libero_10,361,libero_10,10,10,10,9,10
-libero,libero_10,371,libero_10,10,10,10,10,10
-libero,libero_10,381,libero_10,10,10,10,10,10
-libero,libero_10,391,libero_10,10,10,10,10,10
-libero,libero_10,401,libero_10,10,8,7,9,8
-libero,libero_10,411,libero_10,10,7,9,6,6
-libero,libero_10,421,libero_10,10,7,7,5,6
-libero,libero_10,431,libero_10,10,7,7,7,8
-libero,libero_10,441,libero_10,10,6,9,7,5
-libero,libero_10,451,libero_10,10,10,8,10,10
-libero,libero_10,461,libero_10,10,9,9,10,10
-libero,libero_10,471,libero_10,10,9,10,10,10
-libero,libero_10,481,libero_10,10,9,9,10,10
-libero,libero_10,491,libero_10,10,9,10,10,10
-libero,libero_goal,1,libero_goal,10,9,10,10,10
-libero,libero_goal,11,libero_goal,10,9,10,9,10
-libero,libero_goal,21,libero_goal,10,10,10,10,10
-libero,libero_goal,31,libero_goal,10,10,9,8,10
-libero,libero_goal,41,libero_goal,10,10,10,10,10
-libero,libero_goal,51,libero_goal,10,10,10,10,10
-libero,libero_goal,61,libero_goal,10,10,10,10,10
-libero,libero_goal,71,libero_goal,10,10,10,10,9
-libero,libero_goal,81,libero_goal,10,9,10,10,10
-libero,libero_goal,91,libero_goal,10,10,10,10,10
-libero,libero_goal,101,libero_goal,10,10,10,9,10
-libero,libero_goal,111,libero_goal,10,10,10,10,10
-libero,libero_goal,121,libero_goal,10,10,10,10,10
-libero,libero_goal,131,libero_goal,10,10,10,10,10
-libero,libero_goal,141,libero_goal,10,10,9,10,10
-libero,libero_goal,151,libero_goal,10,9,8,8,8
-libero,libero_goal,161,libero_goal,10,9,10,9,10
-libero,libero_goal,171,libero_goal,10,9,8,9,9
-libero,libero_goal,181,libero_goal,10,10,10,10,10
-libero,libero_goal,191,libero_goal,10,10,10,10,10
-libero,libero_goal,201,libero_goal,10,10,10,9,9
-libero,libero_goal,211,libero_goal,10,10,10,10,10
-libero,libero_goal,221,libero_goal,10,10,10,10,10
-libero,libero_goal,231,libero_goal,10,10,10,10,9
-libero,libero_goal,241,libero_goal,10,10,10,10,10
-libero,libero_goal,251,libero_goal,10,10,10,10,10
-libero,libero_goal,261,libero_goal,10,10,10,9,10
-libero,libero_goal,271,libero_goal,10,10,10,10,10
-libero,libero_goal,281,libero_goal,10,9,10,10,10
-libero,libero_goal,291,libero_goal,10,9,10,9,10
-libero,libero_goal,301,libero_goal,10,10,10,10,10
-libero,libero_goal,311,libero_goal,10,10,10,10,10
-libero,libero_goal,321,libero_goal,10,10,10,10,10
-libero,libero_goal,331,libero_goal,10,10,10,10,10
-libero,libero_goal,341,libero_goal,10,10,9,9,10
-libero,libero_goal,351,libero_goal,10,10,10,10,10
-libero,libero_goal,361,libero_goal,10,10,10,10,10
-libero,libero_goal,371,libero_goal,10,10,10,10,10
-libero,libero_goal,381,libero_goal,10,10,10,10,10
-libero,libero_goal,391,libero_goal,10,10,10,10,10
-libero,libero_goal,401,libero_goal,10,10,9,10,10
-libero,libero_goal,411,libero_goal,10,10,10,10,10
-libero,libero_goal,421,libero_goal,10,10,10,10,9
-libero,libero_goal,431,libero_goal,10,10,9,10,10
-libero,libero_goal,441,libero_goal,10,10,10,10,10
-libero,libero_goal,451,libero_goal,10,9,10,10,10
-libero,libero_goal,461,libero_goal,10,9,10,10,10
-libero,libero_goal,471,libero_goal,10,9,9,10,10
-libero,libero_goal,481,libero_goal,10,10,10,10,10
-libero,libero_goal,491,libero_goal,10,10,10,10,10
-libero,libero_object,1,libero_object,10,10,10,10,10
-libero,libero_object,11,libero_object,10,10,10,10,10
-libero,libero_object,21,libero_object,10,10,10,10,10
-libero,libero_object,31,libero_object,10,10,10,10,10
-libero,libero_object,41,libero_object,10,10,10,10,10
-libero,libero_object,51,libero_object,10,10,10,10,10
-libero,libero_object,61,libero_object,10,10,10,10,10
-libero,libero_object,71,libero_object,10,10,10,9,10
-libero,libero_object,81,libero_object,10,10,10,10,10
-libero,libero_object,91,libero_object,10,10,10,10,10
-libero,libero_object,101,libero_object,10,10,10,10,10
-libero,libero_object,111,libero_object,10,10,10,9,9
-libero,libero_object,121,libero_object,10,9,10,9,10
-libero,libero_object,131,libero_object,10,10,10,10,10
-libero,libero_object,141,libero_object,10,10,10,10,10
-libero,libero_object,151,libero_object,10,10,10,10,10
-libero,libero_object,161,libero_object,10,10,10,10,9
-libero,libero_object,171,libero_object,10,10,10,10,10
-libero,libero_object,181,libero_object,10,8,9,8,10
-libero,libero_object,191,libero_object,10,10,10,10,9
-libero,libero_object,201,libero_object,10,10,10,10,10
-libero,libero_object,211,libero_object,10,10,9,10,10
-libero,libero_object,221,libero_object,10,10,10,10,10
-libero,libero_object,231,libero_object,10,10,10,10,10
-libero,libero_object,241,libero_object,10,9,10,10,10
-libero,libero_object,251,libero_object,10,10,10,10,10
-libero,libero_object,261,libero_object,10,9,10,10,10
-libero,libero_object,271,libero_object,10,9,10,10,9
-libero,libero_object,281,libero_object,10,10,10,10,10
-libero,libero_object,291,libero_object,10,10,9,10,10
-libero,libero_object,301,libero_object,10,10,10,10,10
-libero,libero_object,311,libero_object,10,10,10,10,10
-libero,libero_object,321,libero_object,10,10,9,10,9
-libero,libero_object,331,libero_object,10,10,10,10,10
-libero,libero_object,341,libero_object,10,10,10,10,10
-libero,libero_object,351,libero_object,10,9,10,10,10
-libero,libero_object,361,libero_object,10,10,10,10,10
-libero,libero_object,371,libero_object,10,10,10,10,10
-libero,libero_object,381,libero_object,10,10,10,10,10
-libero,libero_object,391,libero_object,10,10,10,10,10
-libero,libero_object,401,libero_object,10,10,10,10,10
-libero,libero_object,411,libero_object,10,10,10,10,10
-libero,libero_object,421,libero_object,10,10,10,10,10
-libero,libero_object,431,libero_object,10,9,10,10,10
-libero,libero_object,441,libero_object,10,10,10,10,10
-libero,libero_object,451,libero_object,10,10,10,10,10
-libero,libero_object,461,libero_object,10,10,10,10,10
-libero,libero_object,471,libero_object,10,9,9,9,10
-libero,libero_object,481,libero_object,10,10,10,10,10
-libero,libero_object,491,libero_object,10,10,10,10,10
-libero,libero_spatial,1,libero_spatial,10,10,10,10,10
-libero,libero_spatial,11,libero_spatial,10,10,10,10,10
-libero,libero_spatial,21,libero_spatial,10,10,10,10,10
-libero,libero_spatial,31,libero_spatial,10,10,10,10,10
-libero,libero_spatial,41,libero_spatial,10,10,10,10,10
-libero,libero_spatial,51,libero_spatial,10,10,10,10,10
-libero,libero_spatial,61,libero_spatial,10,10,10,10,10
-libero,libero_spatial,71,libero_spatial,10,10,9,10,10
-libero,libero_spatial,81,libero_spatial,10,10,10,10,10
-libero,libero_spatial,91,libero_spatial,10,10,10,10,10
-libero,libero_spatial,101,libero_spatial,10,10,10,10,10
-libero,libero_spatial,111,libero_spatial,10,10,10,10,10
-libero,libero_spatial,121,libero_spatial,10,10,10,10,10
-libero,libero_spatial,131,libero_spatial,10,10,10,10,10
-libero,libero_spatial,141,libero_spatial,10,10,10,10,10
-libero,libero_spatial,151,libero_spatial,10,10,10,10,10
-libero,libero_spatial,161,libero_spatial,10,9,10,10,10
-libero,libero_spatial,171,libero_spatial,10,10,10,9,10
-libero,libero_spatial,181,libero_spatial,10,10,10,10,10
-libero,libero_spatial,191,libero_spatial,10,10,9,10,9
-libero,libero_spatial,201,libero_spatial,10,10,10,10,9
-libero,libero_spatial,211,libero_spatial,10,9,10,10,10
-libero,libero_spatial,221,libero_spatial,10,10,9,9,10
-libero,libero_spatial,231,libero_spatial,10,9,10,10,10
-libero,libero_spatial,241,libero_spatial,10,10,10,10,10
-libero,libero_spatial,251,libero_spatial,10,10,8,10,10
-libero,libero_spatial,261,libero_spatial,10,10,10,10,10
-libero,libero_spatial,271,libero_spatial,10,10,10,10,10
-libero,libero_spatial,281,libero_spatial,10,10,9,9,10
-libero,libero_spatial,291,libero_spatial,10,10,10,10,10
-libero,libero_spatial,301,libero_spatial,10,10,9,10,10
-libero,libero_spatial,311,libero_spatial,10,10,10,10,10
-libero,libero_spatial,321,libero_spatial,10,10,10,10,10
-libero,libero_spatial,331,libero_spatial,10,10,10,10,10
-libero,libero_spatial,341,libero_spatial,10,10,10,10,10
-libero,libero_spatial,351,libero_spatial,10,10,9,10,10
-libero,libero_spatial,361,libero_spatial,10,10,9,10,10
-libero,libero_spatial,371,libero_spatial,10,10,9,10,10
-libero,libero_spatial,381,libero_spatial,10,10,10,9,10
-libero,libero_spatial,391,libero_spatial,10,9,10,10,10
-libero,libero_spatial,401,libero_spatial,10,10,10,10,10
-libero,libero_spatial,411,libero_spatial,10,10,10,10,10
-libero,libero_spatial,421,libero_spatial,10,10,10,10,10
-libero,libero_spatial,431,libero_spatial,10,10,9,10,10
-libero,libero_spatial,441,libero_spatial,10,10,10,10,10
-libero,libero_spatial,451,libero_spatial,10,10,10,9,9
-libero,libero_spatial,461,libero_spatial,10,10,8,10,10
-libero,libero_spatial,471,libero_spatial,10,10,9,10,10
-libero,libero_spatial,481,libero_spatial,10,10,10,9,9
-libero,libero_spatial,491,libero_spatial,10,10,10,10,10
+benchmark,suite,start,category,total,G0,G1,G2,G3,G1b
+libero_plus,libero_10,1,Background Textures,10,9,9,10,10,10
+libero_plus,libero_10,11,Background Textures,10,10,10,10,10,10
+libero_plus,libero_10,21,Background Textures,10,10,9,9,8,10
+libero_plus,libero_10,31,Background Textures,10,9,9,10,10,10
+libero_plus,libero_10,41,Background Textures,10,10,8,10,9,10
+libero_plus,libero_10,51,Background Textures,10,10,9,10,9,8
+libero_plus,libero_10,61,Background Textures,10,10,8,10,10,7
+libero_plus,libero_10,71,Background Textures,10,10,8,9,10,9
+libero_plus,libero_10,81,Background Textures,10,9,10,9,10,10
+libero_plus,libero_10,91,Background Textures,10,10,10,10,10,9
+libero_plus,libero_10,101,Background Textures,10,8,9,9,10,10
+libero_plus,libero_10,111,Background Textures,10,4,8,5,5,7
+libero_plus,libero_10,121,Background Textures,10,7,7,4,8,3
+libero_plus,libero_10,131,Background Textures,10,7,7,7,8,9
+libero_plus,libero_10,141,Background Textures,10,10,10,10,10,10
+libero_plus,libero_10,151,Background Textures,10,10,10,9,10,10
+libero_plus,libero_10,161,Background Textures,10,10,10,10,10,10
+libero_plus,libero_10,171,Background Textures,10,10,10,10,10,10
+libero_plus,libero_10,181,Background Textures,10,10,10,10,10,10
+libero_plus,libero_10,191,Background Textures,10,9,9,10,9,9
+libero_plus,libero_10,201,Background Textures,10,9,8,8,7,8
+libero_plus,libero_10,211,Background Textures,10,8,8,8,7,9
+libero_plus,libero_10,221,Background Textures,10,10,10,10,8,10
+libero_plus,libero_10,231,Background Textures,10,10,10,10,9,9
+libero_plus,libero_10,241,Background Textures,10,9,9,9,6,8
+libero_plus,libero_10,251,Background Textures,10,9,5,8,10,8
+libero_plus,libero_10,261,Background Textures,10,9,10,9,10,10
+libero_plus,libero_10,271,Background Textures,10,9,9,7,9,8
+libero_plus,libero_10,281,Background Textures,9,9,9,9,9,9
+libero_plus,libero_10,281,Robot Initial States,1,1,1,1,1,1
+libero_plus,libero_10,291,Robot Initial States,10,8,9,9,8,9
+libero_plus,libero_10,301,Robot Initial States,10,5,7,7,7,8
+libero_plus,libero_10,311,Robot Initial States,10,5,4,4,4,3
+libero_plus,libero_10,321,Robot Initial States,10,6,6,6,4,5
+libero_plus,libero_10,331,Robot Initial States,10,10,10,10,10,10
+libero_plus,libero_10,341,Robot Initial States,10,8,7,6,7,8
+libero_plus,libero_10,351,Robot Initial States,10,5,7,7,6,8
+libero_plus,libero_10,361,Robot Initial States,10,9,8,8,8,7
+libero_plus,libero_10,371,Robot Initial States,10,9,10,10,10,10
+libero_plus,libero_10,381,Robot Initial States,10,7,10,8,9,9
+libero_plus,libero_10,391,Robot Initial States,10,9,9,9,9,10
+libero_plus,libero_10,401,Robot Initial States,10,8,6,8,10,9
+libero_plus,libero_10,411,Robot Initial States,10,10,10,10,10,10
+libero_plus,libero_10,421,Robot Initial States,10,10,9,10,10,10
+libero_plus,libero_10,431,Robot Initial States,10,8,6,6,7,7
+libero_plus,libero_10,441,Robot Initial States,10,6,6,7,7,7
+libero_plus,libero_10,451,Robot Initial States,10,8,9,8,7,6
+libero_plus,libero_10,461,Robot Initial States,10,6,5,7,6,6
+libero_plus,libero_10,471,Robot Initial States,10,5,7,5,6,6
+libero_plus,libero_10,481,Robot Initial States,10,5,5,5,4,3
+libero_plus,libero_10,491,Robot Initial States,10,9,9,8,7,8
+libero_plus,libero_10,501,Robot Initial States,10,8,8,8,7,7
+libero_plus,libero_10,511,Robot Initial States,10,9,8,10,9,9
+libero_plus,libero_10,521,Robot Initial States,10,7,8,8,6,7
+libero_plus,libero_10,531,Robot Initial States,10,9,7,8,9,8
+libero_plus,libero_10,541,Robot Initial States,10,7,9,7,7,5
+libero_plus,libero_10,551,Robot Initial States,10,8,4,4,4,3
+libero_plus,libero_10,561,Robot Initial States,10,5,6,5,7,3
+libero_plus,libero_10,571,Robot Initial States,10,9,9,8,9,8
+libero_plus,libero_10,581,Robot Initial States,10,8,8,5,8,7
+libero_plus,libero_10,591,Robot Initial States,10,6,8,7,8,7
+libero_plus,libero_10,601,Robot Initial States,10,9,5,7,8,5
+libero_plus,libero_10,611,Robot Initial States,10,8,4,7,8,8
+libero_plus,libero_10,621,Robot Initial States,10,5,5,5,8,5
+libero_plus,libero_10,631,Robot Initial States,10,5,5,5,3,4
+libero_plus,libero_10,641,Robot Initial States,10,10,9,10,9,9
+libero_plus,libero_10,651,Robot Initial States,10,9,8,9,8,9
+libero_plus,libero_10,661,Robot Initial States,10,8,6,9,9,7
+libero_plus,libero_10,671,Robot Initial States,10,6,6,5,6,5
+libero_plus,libero_10,681,Robot Initial States,2,2,2,2,2,2
+libero_plus,libero_10,681,Camera Viewpoints,8,8,8,8,8,8
+libero_plus,libero_10,691,Camera Viewpoints,10,10,9,10,10,10
+libero_plus,libero_10,701,Camera Viewpoints,10,10,10,10,10,10
+libero_plus,libero_10,711,Camera Viewpoints,10,10,10,10,10,10
+libero_plus,libero_10,721,Camera Viewpoints,10,10,10,10,10,9
+libero_plus,libero_10,731,Camera Viewpoints,10,9,10,10,9,10
+libero_plus,libero_10,741,Camera Viewpoints,10,10,9,10,10,7
+libero_plus,libero_10,751,Camera Viewpoints,10,4,9,10,5,7
+libero_plus,libero_10,761,Camera Viewpoints,10,4,5,6,4,5
+libero_plus,libero_10,771,Camera Viewpoints,10,2,5,8,4,8
+libero_plus,libero_10,781,Camera Viewpoints,10,8,10,9,7,9
+libero_plus,libero_10,791,Camera Viewpoints,10,8,10,10,10,10
+libero_plus,libero_10,801,Camera Viewpoints,10,3,9,10,7,10
+libero_plus,libero_10,811,Camera Viewpoints,10,1,7,9,7,8
+libero_plus,libero_10,821,Camera Viewpoints,10,1,8,10,6,8
+libero_plus,libero_10,831,Camera Viewpoints,10,8,7,8,10,6
+libero_plus,libero_10,841,Camera Viewpoints,10,5,8,9,8,8
+libero_plus,libero_10,851,Camera Viewpoints,10,5,7,8,5,4
+libero_plus,libero_10,861,Camera Viewpoints,10,0,4,7,2,4
+libero_plus,libero_10,871,Camera Viewpoints,10,2,6,7,3,5
+libero_plus,libero_10,881,Camera Viewpoints,10,4,9,8,4,9
+libero_plus,libero_10,891,Camera Viewpoints,10,5,8,8,5,7
+libero_plus,libero_10,901,Camera Viewpoints,10,0,10,10,1,7
+libero_plus,libero_10,911,Camera Viewpoints,10,2,10,10,2,10
+libero_plus,libero_10,921,Camera Viewpoints,10,8,8,10,9,9
+libero_plus,libero_10,931,Camera Viewpoints,10,7,10,10,9,10
+libero_plus,libero_10,941,Camera Viewpoints,10,0,6,6,1,6
+libero_plus,libero_10,951,Camera Viewpoints,10,1,8,8,4,8
+libero_plus,libero_10,961,Camera Viewpoints,10,2,9,6,4,7
+libero_plus,libero_10,971,Camera Viewpoints,10,10,10,10,10,10
+libero_plus,libero_10,981,Camera Viewpoints,10,8,10,10,10,10
+libero_plus,libero_10,991,Camera Viewpoints,10,1,10,10,7,10
+libero_plus,libero_10,1001,Camera Viewpoints,10,6,10,10,9,10
+libero_plus,libero_10,1011,Camera Viewpoints,10,7,10,10,8,10
+libero_plus,libero_10,1021,Camera Viewpoints,10,3,8,6,2,7
+libero_plus,libero_10,1031,Camera Viewpoints,10,3,6,5,2,5
+libero_plus,libero_10,1041,Camera Viewpoints,10,0,3,1,1,1
+libero_plus,libero_10,1051,Camera Viewpoints,10,0,4,1,0,2
+libero_plus,libero_10,1061,Camera Viewpoints,10,0,8,8,0,5
+libero_plus,libero_10,1071,Camera Viewpoints,10,8,10,10,8,9
+libero_plus,libero_10,1081,Camera Viewpoints,10,6,7,7,9,6
+libero_plus,libero_10,1091,Camera Viewpoints,10,4,5,7,5,6
+libero_plus,libero_10,1101,Camera Viewpoints,1,0,0,0,1,0
+libero_plus,libero_10,1101,Language Instructions,9,8,7,7,7,8
+libero_plus,libero_10,1111,Language Instructions,10,9,9,9,10,9
+libero_plus,libero_10,1121,Language Instructions,10,8,7,7,7,7
+libero_plus,libero_10,1131,Language Instructions,10,8,8,8,8,9
+libero_plus,libero_10,1141,Language Instructions,10,7,6,6,6,6
+libero_plus,libero_10,1151,Language Instructions,10,8,8,8,8,8
+libero_plus,libero_10,1161,Language Instructions,10,7,8,8,8,8
+libero_plus,libero_10,1171,Language Instructions,10,10,10,10,10,10
+libero_plus,libero_10,1181,Language Instructions,10,10,10,9,10,10
+libero_plus,libero_10,1191,Language Instructions,10,10,10,10,10,10
+libero_plus,libero_10,1201,Language Instructions,10,10,10,10,10,10
+libero_plus,libero_10,1211,Language Instructions,10,10,10,10,10,9
+libero_plus,libero_10,1221,Language Instructions,10,10,9,10,10,10
+libero_plus,libero_10,1231,Language Instructions,10,10,10,10,10,10
+libero_plus,libero_10,1241,Language Instructions,10,10,10,10,10,10
+libero_plus,libero_10,1251,Language Instructions,10,10,10,10,10,10
+libero_plus,libero_10,1261,Language Instructions,10,10,10,9,9,7
+libero_plus,libero_10,1271,Language Instructions,10,10,10,10,10,10
+libero_plus,libero_10,1281,Language Instructions,10,9,9,10,10,9
+libero_plus,libero_10,1291,Language Instructions,10,10,9,7,8,9
+libero_plus,libero_10,1301,Language Instructions,10,10,10,8,10,10
+libero_plus,libero_10,1311,Language Instructions,10,9,10,9,10,9
+libero_plus,libero_10,1321,Language Instructions,10,10,10,9,9,10
+libero_plus,libero_10,1331,Language Instructions,10,10,10,10,10,10
+libero_plus,libero_10,1341,Language Instructions,10,10,10,10,10,10
+libero_plus,libero_10,1351,Language Instructions,10,10,10,10,10,10
+libero_plus,libero_10,1361,Language Instructions,10,10,10,10,10,10
+libero_plus,libero_10,1371,Language Instructions,10,10,10,10,10,10
+libero_plus,libero_10,1381,Language Instructions,10,9,10,10,10,10
+libero_plus,libero_10,1391,Language Instructions,10,10,10,10,10,10
+libero_plus,libero_10,1401,Language Instructions,10,9,10,10,10,10
+libero_plus,libero_10,1411,Language Instructions,10,9,8,8,8,9
+libero_plus,libero_10,1421,Language Instructions,10,8,9,5,9,9
+libero_plus,libero_10,1431,Language Instructions,10,8,9,7,8,9
+libero_plus,libero_10,1441,Language Instructions,10,5,7,8,9,9
+libero_plus,libero_10,1451,Language Instructions,10,5,7,8,7,9
+libero_plus,libero_10,1461,Language Instructions,10,4,6,5,4,5
+libero_plus,libero_10,1471,Language Instructions,10,5,7,6,6,6
+libero_plus,libero_10,1481,Language Instructions,4,3,2,3,3,4
+libero_plus,libero_10,1481,Sensor Noise,6,5,6,6,6,6
+libero_plus,libero_10,1491,Sensor Noise,10,7,10,10,8,10
+libero_plus,libero_10,1501,Sensor Noise,10,4,9,10,8,10
+libero_plus,libero_10,1511,Sensor Noise,10,8,10,10,10,10
+libero_plus,libero_10,1521,Sensor Noise,10,8,10,10,8,10
+libero_plus,libero_10,1531,Sensor Noise,10,10,10,10,10,10
+libero_plus,libero_10,1541,Sensor Noise,10,5,10,10,6,10
+libero_plus,libero_10,1551,Sensor Noise,10,9,10,10,9,10
+libero_plus,libero_10,1561,Sensor Noise,10,10,10,10,10,10
+libero_plus,libero_10,1571,Sensor Noise,10,8,9,8,7,9
+libero_plus,libero_10,1581,Sensor Noise,10,7,8,8,6,9
+libero_plus,libero_10,1591,Sensor Noise,10,9,9,9,9,10
+libero_plus,libero_10,1601,Sensor Noise,10,10,9,10,9,10
+libero_plus,libero_10,1611,Sensor Noise,10,8,10,10,9,8
+libero_plus,libero_10,1621,Sensor Noise,10,8,7,6,5,7
+libero_plus,libero_10,1631,Sensor Noise,10,8,8,7,8,7
+libero_plus,libero_10,1641,Sensor Noise,10,10,9,10,9,9
+libero_plus,libero_10,1651,Sensor Noise,10,9,8,8,7,8
+libero_plus,libero_10,1661,Sensor Noise,10,9,8,10,9,9
+libero_plus,libero_10,1671,Sensor Noise,10,5,5,6,6,6
+libero_plus,libero_10,1681,Sensor Noise,10,8,10,10,10,10
+libero_plus,libero_10,1691,Sensor Noise,10,8,8,9,9,8
+libero_plus,libero_10,1701,Sensor Noise,10,7,8,10,8,9
+libero_plus,libero_10,1711,Sensor Noise,10,9,9,8,9,9
+libero_plus,libero_10,1721,Sensor Noise,10,4,10,7,4,9
+libero_plus,libero_10,1731,Sensor Noise,10,5,7,6,8,7
+libero_plus,libero_10,1741,Sensor Noise,10,8,8,10,8,9
+libero_plus,libero_10,1751,Sensor Noise,10,5,9,8,8,9
+libero_plus,libero_10,1761,Sensor Noise,10,9,9,9,9,9
+libero_plus,libero_10,1771,Sensor Noise,10,8,7,8,5,8
+libero_plus,libero_10,1781,Sensor Noise,10,9,10,8,10,10
+libero_plus,libero_10,1791,Sensor Noise,10,10,10,10,9,10
+libero_plus,libero_10,1801,Sensor Noise,10,10,10,10,10,10
+libero_plus,libero_10,1811,Sensor Noise,10,8,10,10,9,10
+libero_plus,libero_10,1821,Sensor Noise,10,8,9,9,9,9
+libero_plus,libero_10,1831,Sensor Noise,10,9,9,9,10,9
+libero_plus,libero_10,1841,Sensor Noise,10,5,4,3,5,6
+libero_plus,libero_10,1851,Sensor Noise,10,2,1,2,2,4
+libero_plus,libero_10,1861,Sensor Noise,10,3,4,4,4,3
+libero_plus,libero_10,1871,Sensor Noise,10,5,7,7,5,4
+libero_plus,libero_10,1881,Sensor Noise,10,6,6,5,6,6
+libero_plus,libero_10,1891,Sensor Noise,10,5,6,7,5,8
+libero_plus,libero_10,1901,Sensor Noise,10,6,6,6,6,7
+libero_plus,libero_10,1911,Sensor Noise,10,7,10,6,7,9
+libero_plus,libero_10,1921,Sensor Noise,10,6,9,6,3,7
+libero_plus,libero_10,1931,Sensor Noise,3,0,1,1,0,1
+libero_plus,libero_10,1931,Objects Layout,7,6,3,3,6,3
+libero_plus,libero_10,1941,Objects Layout,10,10,7,9,8,6
+libero_plus,libero_10,1951,Objects Layout,10,7,6,7,8,6
+libero_plus,libero_10,1961,Objects Layout,10,10,10,9,10,10
+libero_plus,libero_10,1971,Objects Layout,10,10,10,10,10,10
+libero_plus,libero_10,1981,Objects Layout,10,10,10,10,10,8
+libero_plus,libero_10,1991,Objects Layout,10,9,9,9,10,7
+libero_plus,libero_10,2001,Objects Layout,10,7,7,10,10,7
+libero_plus,libero_10,2011,Objects Layout,10,6,9,8,10,9
+libero_plus,libero_10,2021,Objects Layout,10,8,8,3,7,5
+libero_plus,libero_10,2031,Objects Layout,10,7,6,6,6,7
+libero_plus,libero_10,2041,Objects Layout,10,6,8,5,7,7
+libero_plus,libero_10,2051,Objects Layout,10,8,7,9,10,9
+libero_plus,libero_10,2061,Objects Layout,10,9,9,10,10,10
+libero_plus,libero_10,2071,Objects Layout,10,10,10,10,10,10
+libero_plus,libero_10,2081,Objects Layout,10,9,10,9,9,9
+libero_plus,libero_10,2091,Objects Layout,10,10,9,10,10,10
+libero_plus,libero_10,2101,Objects Layout,10,9,8,9,9,9
+libero_plus,libero_10,2111,Objects Layout,10,10,10,10,10,10
+libero_plus,libero_10,2121,Objects Layout,10,10,9,10,10,9
+libero_plus,libero_10,2131,Objects Layout,10,10,10,10,10,10
+libero_plus,libero_10,2141,Objects Layout,10,9,10,10,9,10
+libero_plus,libero_10,2151,Objects Layout,10,10,10,10,10,9
+libero_plus,libero_10,2161,Objects Layout,10,9,9,10,10,10
+libero_plus,libero_10,2171,Objects Layout,10,8,8,9,10,8
+libero_plus,libero_10,2181,Objects Layout,10,9,10,10,10,9
+libero_plus,libero_10,2191,Objects Layout,10,9,10,5,10,9
+libero_plus,libero_10,2201,Objects Layout,10,8,8,8,8,8
+libero_plus,libero_10,2211,Objects Layout,10,6,5,5,5,5
+libero_plus,libero_10,2221,Objects Layout,10,10,10,10,10,10
+libero_plus,libero_10,2231,Objects Layout,10,9,10,10,10,8
+libero_plus,libero_10,2241,Objects Layout,5,5,5,5,5,5
+libero_plus,libero_10,2241,Light Conditions,5,5,5,5,5,5
+libero_plus,libero_10,2251,Light Conditions,10,10,10,10,8,10
+libero_plus,libero_10,2261,Light Conditions,10,10,10,10,9,10
+libero_plus,libero_10,2271,Light Conditions,10,9,9,10,10,10
+libero_plus,libero_10,2281,Light Conditions,10,10,8,9,10,10
+libero_plus,libero_10,2291,Light Conditions,10,10,10,10,10,10
+libero_plus,libero_10,2301,Light Conditions,10,10,10,10,10,10
+libero_plus,libero_10,2311,Light Conditions,10,10,9,10,10,9
+libero_plus,libero_10,2321,Light Conditions,10,10,10,10,10,10
+libero_plus,libero_10,2331,Light Conditions,10,8,10,9,10,10
+libero_plus,libero_10,2341,Light Conditions,10,7,9,9,9,9
+libero_plus,libero_10,2351,Light Conditions,10,8,8,8,8,8
+libero_plus,libero_10,2361,Light Conditions,10,9,10,10,10,10
+libero_plus,libero_10,2371,Light Conditions,10,8,9,9,10,10
+libero_plus,libero_10,2381,Light Conditions,10,6,9,4,7,7
+libero_plus,libero_10,2391,Light Conditions,10,9,8,9,9,9
+libero_plus,libero_10,2401,Light Conditions,10,10,10,10,10,10
+libero_plus,libero_10,2411,Light Conditions,10,10,10,10,10,10
+libero_plus,libero_10,2421,Light Conditions,10,10,9,10,10,10
+libero_plus,libero_10,2431,Light Conditions,10,10,10,10,9,10
+libero_plus,libero_10,2441,Light Conditions,10,10,9,9,10,10
+libero_plus,libero_10,2451,Light Conditions,10,10,10,7,10,10
+libero_plus,libero_10,2461,Light Conditions,10,10,10,7,8,9
+libero_plus,libero_10,2471,Light Conditions,10,10,10,10,10,9
+libero_plus,libero_10,2481,Light Conditions,10,9,10,10,10,10
+libero_plus,libero_10,2491,Light Conditions,10,10,9,9,10,10
+libero_plus,libero_10,2501,Light Conditions,10,10,10,10,10,10
+libero_plus,libero_10,2511,Light Conditions,9,9,9,9,8,8
+libero_plus,libero_goal,1,Background Textures,10,10,5,10,10,9
+libero_plus,libero_goal,11,Background Textures,10,10,6,10,10,9
+libero_plus,libero_goal,21,Background Textures,10,10,7,10,10,6
+libero_plus,libero_goal,31,Background Textures,10,8,9,9,7,8
+libero_plus,libero_goal,41,Background Textures,10,8,9,8,9,10
+libero_plus,libero_goal,51,Background Textures,10,9,10,7,9,9
+libero_plus,libero_goal,61,Background Textures,10,6,9,7,8,8
+libero_plus,libero_goal,71,Background Textures,10,10,10,8,8,9
+libero_plus,libero_goal,81,Background Textures,10,10,9,9,10,10
+libero_plus,libero_goal,91,Background Textures,10,10,10,9,10,10
+libero_plus,libero_goal,101,Background Textures,10,9,10,10,10,10
+libero_plus,libero_goal,111,Background Textures,10,9,10,9,9,9
+libero_plus,libero_goal,121,Background Textures,10,10,10,10,10,10
+libero_plus,libero_goal,131,Background Textures,10,10,10,10,10,10
+libero_plus,libero_goal,141,Background Textures,10,8,10,10,9,10
+libero_plus,libero_goal,151,Background Textures,10,10,10,10,10,10
+libero_plus,libero_goal,161,Background Textures,10,10,9,10,9,8
+libero_plus,libero_goal,171,Background Textures,10,10,10,10,10,10
+libero_plus,libero_goal,181,Background Textures,10,9,10,10,10,10
+libero_plus,libero_goal,191,Background Textures,10,7,10,7,10,9
+libero_plus,libero_goal,201,Background Textures,10,9,9,10,9,9
+libero_plus,libero_goal,211,Background Textures,10,10,9,9,10,9
+libero_plus,libero_goal,221,Background Textures,10,8,9,9,9,10
+libero_plus,libero_goal,231,Background Textures,10,10,10,10,10,10
+libero_plus,libero_goal,241,Background Textures,10,10,10,10,10,10
+libero_plus,libero_goal,251,Background Textures,10,10,10,10,10,10
+libero_plus,libero_goal,261,Background Textures,10,10,10,10,10,10
+libero_plus,libero_goal,271,Background Textures,10,10,10,10,10,10
+libero_plus,libero_goal,281,Background Textures,1,1,1,1,1,1
+libero_plus,libero_goal,281,Robot Initial States,9,7,7,7,7,7
+libero_plus,libero_goal,291,Robot Initial States,10,3,5,5,5,5
+libero_plus,libero_goal,301,Robot Initial States,10,4,6,4,3,6
+libero_plus,libero_goal,311,Robot Initial States,10,1,4,4,3,5
+libero_plus,libero_goal,321,Robot Initial States,10,7,9,9,7,9
+libero_plus,libero_goal,331,Robot Initial States,10,10,10,10,10,10
+libero_plus,libero_goal,341,Robot Initial States,10,7,7,6,7,6
+libero_plus,libero_goal,351,Robot Initial States,10,9,7,8,7,7
+libero_plus,libero_goal,361,Robot Initial States,10,10,10,10,10,10
+libero_plus,libero_goal,371,Robot Initial States,10,8,10,10,10,10
+libero_plus,libero_goal,381,Robot Initial States,10,9,8,9,9,9
+libero_plus,libero_goal,391,Robot Initial States,10,5,9,7,7,9
+libero_plus,libero_goal,401,Robot Initial States,10,8,8,9,9,9
+libero_plus,libero_goal,411,Robot Initial States,10,5,8,6,6,8
+libero_plus,libero_goal,421,Robot Initial States,10,4,3,4,4,4
+libero_plus,libero_goal,431,Robot Initial States,10,2,5,5,3,4
+libero_plus,libero_goal,441,Robot Initial States,10,3,3,3,4,3
+libero_plus,libero_goal,451,Robot Initial States,10,10,10,10,10,10
+libero_plus,libero_goal,461,Robot Initial States,10,10,9,10,10,9
+libero_plus,libero_goal,471,Robot Initial States,10,10,10,9,9,10
+libero_plus,libero_goal,481,Robot Initial States,10,7,9,9,8,9
+libero_plus,libero_goal,491,Robot Initial States,10,7,7,7,9,7
+libero_plus,libero_goal,501,Robot Initial States,10,4,6,4,7,7
+libero_plus,libero_goal,511,Robot Initial States,10,2,3,2,3,2
+libero_plus,libero_goal,521,Robot Initial States,10,5,5,3,2,3
+libero_plus,libero_goal,531,Robot Initial States,10,10,9,10,10,10
+libero_plus,libero_goal,541,Robot Initial States,10,10,10,10,9,9
+libero_plus,libero_goal,551,Robot Initial States,10,8,8,8,8,10
+libero_plus,libero_goal,561,Robot Initial States,10,8,9,7,9,9
+libero_plus,libero_goal,571,Robot Initial States,10,9,10,8,8,8
+libero_plus,libero_goal,581,Robot Initial States,10,10,10,10,10,10
+libero_plus,libero_goal,591,Robot Initial States,10,10,10,10,10,10
+libero_plus,libero_goal,601,Robot Initial States,10,10,10,10,10,10
+libero_plus,libero_goal,611,Robot Initial States,10,9,9,10,9,10
+libero_plus,libero_goal,621,Robot Initial States,10,8,9,10,8,9
+libero_plus,libero_goal,631,Robot Initial States,10,9,8,10,9,9
+libero_plus,libero_goal,641,Robot Initial States,10,9,9,9,9,9
+libero_plus,libero_goal,651,Robot Initial States,10,8,8,8,8,9
+libero_plus,libero_goal,661,Robot Initial States,10,8,8,9,10,10
+libero_plus,libero_goal,671,Robot Initial States,10,3,5,5,3,5
+libero_plus,libero_goal,681,Robot Initial States,10,4,3,3,5,5
+libero_plus,libero_goal,691,Camera Viewpoints,10,10,9,10,9,8
+libero_plus,libero_goal,701,Camera Viewpoints,10,9,4,8,8,5
+libero_plus,libero_goal,711,Camera Viewpoints,10,10,10,9,9,10
+libero_plus,libero_goal,721,Camera Viewpoints,10,8,10,10,10,10
+libero_plus,libero_goal,731,Camera Viewpoints,10,9,10,10,8,10
+libero_plus,libero_goal,741,Camera Viewpoints,10,10,10,10,10,10
+libero_plus,libero_goal,751,Camera Viewpoints,10,8,10,10,10,10
+libero_plus,libero_goal,761,Camera Viewpoints,10,9,10,10,10,10
+libero_plus,libero_goal,771,Camera Viewpoints,10,10,10,10,9,10
+libero_plus,libero_goal,781,Camera Viewpoints,10,2,10,10,5,10
+libero_plus,libero_goal,791,Camera Viewpoints,10,8,9,10,8,10
+libero_plus,libero_goal,801,Camera Viewpoints,10,6,9,10,8,10
+libero_plus,libero_goal,811,Camera Viewpoints,10,5,8,9,7,10
+libero_plus,libero_goal,821,Camera Viewpoints,10,3,10,9,5,9
+libero_plus,libero_goal,831,Camera Viewpoints,10,8,10,9,8,10
+libero_plus,libero_goal,841,Camera Viewpoints,10,10,10,9,10,10
+libero_plus,libero_goal,851,Camera Viewpoints,10,10,10,10,8,10
+libero_plus,libero_goal,861,Camera Viewpoints,10,9,10,10,10,10
+libero_plus,libero_goal,871,Camera Viewpoints,10,10,10,10,9,10
+libero_plus,libero_goal,881,Camera Viewpoints,10,4,7,9,9,7
+libero_plus,libero_goal,891,Camera Viewpoints,10,4,6,8,5,7
+libero_plus,libero_goal,901,Camera Viewpoints,10,0,6,4,0,4
+libero_plus,libero_goal,911,Camera Viewpoints,10,0,7,8,0,4
+libero_plus,libero_goal,921,Camera Viewpoints,10,0,3,7,3,6
+libero_plus,libero_goal,931,Camera Viewpoints,10,9,10,10,10,10
+libero_plus,libero_goal,941,Camera Viewpoints,10,10,10,10,10,10
+libero_plus,libero_goal,951,Camera Viewpoints,10,10,9,10,10,10
+libero_plus,libero_goal,961,Camera Viewpoints,10,9,10,10,10,10
+libero_plus,libero_goal,971,Camera Viewpoints,10,10,10,10,10,10
+libero_plus,libero_goal,981,Camera Viewpoints,10,10,10,10,10,10
+libero_plus,libero_goal,991,Camera Viewpoints,10,10,10,10,10,10
+libero_plus,libero_goal,1001,Camera Viewpoints,10,6,10,10,10,10
+libero_plus,libero_goal,1011,Camera Viewpoints,10,8,10,10,10,10
+libero_plus,libero_goal,1021,Camera Viewpoints,10,10,9,10,10,10
+libero_plus,libero_goal,1031,Camera Viewpoints,10,10,10,10,10,10
+libero_plus,libero_goal,1041,Camera Viewpoints,10,10,10,10,10,10
+libero_plus,libero_goal,1051,Camera Viewpoints,10,6,10,10,9,10
+libero_plus,libero_goal,1061,Camera Viewpoints,10,4,10,8,10,10
+libero_plus,libero_goal,1071,Camera Viewpoints,10,9,9,9,9,9
+libero_plus,libero_goal,1081,Camera Viewpoints,10,10,10,10,9,10
+libero_plus,libero_goal,1091,Camera Viewpoints,8,8,8,8,8,8
+libero_plus,libero_goal,1091,Language Instructions,2,2,2,2,2,2
+libero_plus,libero_goal,1101,Language Instructions,10,7,4,7,5,4
+libero_plus,libero_goal,1111,Language Instructions,10,7,7,7,7,6
+libero_plus,libero_goal,1121,Language Instructions,10,5,5,5,5,5
+libero_plus,libero_goal,1131,Language Instructions,10,3,4,4,3,4
+libero_plus,libero_goal,1141,Language Instructions,10,7,9,9,8,9
+libero_plus,libero_goal,1151,Language Instructions,10,9,9,9,9,9
+libero_plus,libero_goal,1161,Language Instructions,10,9,10,10,9,10
+libero_plus,libero_goal,1171,Language Instructions,10,6,5,5,5,5
+libero_plus,libero_goal,1181,Language Instructions,10,8,8,8,8,8
+libero_plus,libero_goal,1191,Language Instructions,10,8,8,8,8,8
+libero_plus,libero_goal,1201,Language Instructions,10,8,10,9,8,10
+libero_plus,libero_goal,1211,Language Instructions,10,9,10,10,9,10
+libero_plus,libero_goal,1221,Language Instructions,10,8,8,9,10,10
+libero_plus,libero_goal,1231,Language Instructions,10,10,10,9,9,10
+libero_plus,libero_goal,1241,Language Instructions,10,9,7,9,8,7
+libero_plus,libero_goal,1251,Language Instructions,10,8,6,6,7,6
+libero_plus,libero_goal,1261,Language Instructions,10,4,3,3,2,3
+libero_plus,libero_goal,1271,Language Instructions,10,7,6,6,6,5
+libero_plus,libero_goal,1281,Language Instructions,10,6,3,4,3,3
+libero_plus,libero_goal,1291,Language Instructions,10,6,6,6,6,6
+libero_plus,libero_goal,1301,Language Instructions,10,5,5,5,5,5
+libero_plus,libero_goal,1311,Language Instructions,10,5,5,4,4,4
+libero_plus,libero_goal,1321,Language Instructions,10,5,5,5,5,5
+libero_plus,libero_goal,1331,Language Instructions,10,6,5,6,6,6
+libero_plus,libero_goal,1341,Language Instructions,10,7,7,7,7,7
+libero_plus,libero_goal,1351,Language Instructions,10,5,5,5,5,5
+libero_plus,libero_goal,1361,Language Instructions,10,7,7,7,7,7
+libero_plus,libero_goal,1371,Language Instructions,10,9,9,9,9,9
+libero_plus,libero_goal,1381,Language Instructions,10,7,7,7,10,7
+libero_plus,libero_goal,1391,Language Instructions,10,8,7,6,8,7
+libero_plus,libero_goal,1401,Language Instructions,10,10,10,8,10,10
+libero_plus,libero_goal,1411,Language Instructions,10,5,5,5,7,4
+libero_plus,libero_goal,1421,Language Instructions,10,8,7,8,8,6
+libero_plus,libero_goal,1431,Language Instructions,10,10,9,10,9,9
+libero_plus,libero_goal,1441,Language Instructions,10,9,9,9,9,9
+libero_plus,libero_goal,1451,Language Instructions,10,10,8,9,8,7
+libero_plus,libero_goal,1461,Language Instructions,10,7,7,7,7,7
+libero_plus,libero_goal,1471,Language Instructions,10,7,7,7,7,7
+libero_plus,libero_goal,1481,Language Instructions,10,7,7,7,7,7
+libero_plus,libero_goal,1491,Language Instructions,10,5,5,5,5,5
+libero_plus,libero_goal,1501,Language Instructions,8,5,5,5,5,5
+libero_plus,libero_goal,1501,Sensor Noise,2,2,2,2,2,1
+libero_plus,libero_goal,1511,Sensor Noise,10,9,9,8,9,9
+libero_plus,libero_goal,1521,Sensor Noise,10,4,7,6,4,7
+libero_plus,libero_goal,1531,Sensor Noise,10,6,8,9,7,10
+libero_plus,libero_goal,1541,Sensor Noise,10,8,8,9,8,8
+libero_plus,libero_goal,1551,Sensor Noise,10,9,9,10,10,10
+libero_plus,libero_goal,1561,Sensor Noise,10,9,10,10,9,10
+libero_plus,libero_goal,1571,Sensor Noise,10,10,10,9,10,10
+libero_plus,libero_goal,1581,Sensor Noise,10,10,10,10,10,10
+libero_plus,libero_goal,1591,Sensor Noise,10,8,10,10,9,10
+libero_plus,libero_goal,1601,Sensor Noise,10,10,10,10,10,10
+libero_plus,libero_goal,1611,Sensor Noise,10,10,10,10,10,9
+libero_plus,libero_goal,1621,Sensor Noise,10,9,9,10,6,10
+libero_plus,libero_goal,1631,Sensor Noise,10,7,8,9,7,9
+libero_plus,libero_goal,1641,Sensor Noise,10,8,9,9,8,10
+libero_plus,libero_goal,1651,Sensor Noise,10,7,10,10,9,9
+libero_plus,libero_goal,1661,Sensor Noise,10,10,10,10,10,10
+libero_plus,libero_goal,1671,Sensor Noise,10,10,9,9,10,9
+libero_plus,libero_goal,1681,Sensor Noise,10,9,10,10,10,10
+libero_plus,libero_goal,1691,Sensor Noise,10,10,10,10,9,10
+libero_plus,libero_goal,1701,Sensor Noise,10,10,10,8,10,10
+libero_plus,libero_goal,1711,Sensor Noise,10,5,6,7,8,6
+libero_plus,libero_goal,1721,Sensor Noise,10,6,8,9,6,7
+libero_plus,libero_goal,1731,Sensor Noise,10,9,8,10,10,10
+libero_plus,libero_goal,1741,Sensor Noise,10,10,10,10,10,10
+libero_plus,libero_goal,1751,Sensor Noise,10,10,10,10,10,10
+libero_plus,libero_goal,1761,Sensor Noise,10,10,10,10,10,10
+libero_plus,libero_goal,1771,Sensor Noise,10,10,10,10,10,10
+libero_plus,libero_goal,1781,Sensor Noise,10,10,10,10,10,10
+libero_plus,libero_goal,1791,Sensor Noise,10,10,10,10,10,10
+libero_plus,libero_goal,1801,Sensor Noise,10,10,10,10,10,10
+libero_plus,libero_goal,1811,Sensor Noise,10,10,10,10,10,10
+libero_plus,libero_goal,1821,Sensor Noise,10,10,10,10,10,10
+libero_plus,libero_goal,1831,Sensor Noise,10,9,9,10,9,10
+libero_plus,libero_goal,1841,Sensor Noise,10,10,8,10,10,10
+libero_plus,libero_goal,1851,Sensor Noise,10,8,10,9,8,10
+libero_plus,libero_goal,1861,Sensor Noise,10,5,7,4,4,8
+libero_plus,libero_goal,1871,Sensor Noise,10,8,9,9,9,10
+libero_plus,libero_goal,1881,Sensor Noise,7,6,7,7,6,7
+libero_plus,libero_goal,1881,Objects Layout,3,3,3,3,3,3
+libero_plus,libero_goal,1891,Objects Layout,10,10,10,10,10,10
+libero_plus,libero_goal,1901,Objects Layout,10,10,10,10,10,10
+libero_plus,libero_goal,1911,Objects Layout,10,9,10,10,9,9
+libero_plus,libero_goal,1921,Objects Layout,10,7,3,7,7,4
+libero_plus,libero_goal,1931,Objects Layout,10,9,9,8,8,8
+libero_plus,libero_goal,1941,Objects Layout,10,10,10,8,9,9
+libero_plus,libero_goal,1951,Objects Layout,10,8,8,7,8,7
+libero_plus,libero_goal,1961,Objects Layout,10,1,1,0,1,1
+libero_plus,libero_goal,1971,Objects Layout,10,3,4,4,3,4
+libero_plus,libero_goal,1981,Objects Layout,10,10,8,9,10,9
+libero_plus,libero_goal,1991,Objects Layout,10,10,9,9,10,9
+libero_plus,libero_goal,2001,Objects Layout,10,5,7,7,7,5
+libero_plus,libero_goal,2011,Objects Layout,10,3,2,2,3,5
+libero_plus,libero_goal,2021,Objects Layout,10,9,9,9,9,9
+libero_plus,libero_goal,2031,Objects Layout,10,10,10,10,10,10
+libero_plus,libero_goal,2041,Objects Layout,10,7,7,7,7,7
+libero_plus,libero_goal,2051,Objects Layout,10,1,0,0,1,0
+libero_plus,libero_goal,2061,Objects Layout,10,4,4,4,4,4
+libero_plus,libero_goal,2071,Objects Layout,10,6,6,6,6,6
+libero_plus,libero_goal,2081,Objects Layout,10,0,0,0,0,0
+libero_plus,libero_goal,2091,Objects Layout,10,6,6,6,6,6
+libero_plus,libero_goal,2101,Objects Layout,10,10,10,10,10,10
+libero_plus,libero_goal,2111,Objects Layout,10,0,0,0,0,0
+libero_plus,libero_goal,2121,Objects Layout,10,3,2,2,2,2
+libero_plus,libero_goal,2131,Objects Layout,10,10,10,10,10,10
+libero_plus,libero_goal,2141,Objects Layout,10,10,10,10,10,10
+libero_plus,libero_goal,2151,Objects Layout,10,3,3,3,3,3
+libero_plus,libero_goal,2161,Objects Layout,10,0,0,0,0,0
+libero_plus,libero_goal,2171,Objects Layout,10,9,9,7,9,9
+libero_plus,libero_goal,2181,Objects Layout,10,10,10,10,10,10
+libero_plus,libero_goal,2191,Objects Layout,10,9,10,9,10,10
+libero_plus,libero_goal,2201,Objects Layout,10,9,4,6,8,4
+libero_plus,libero_goal,2211,Objects Layout,10,6,3,3,4,3
+libero_plus,libero_goal,2221,Objects Layout,10,10,10,10,10,10
+libero_plus,libero_goal,2231,Objects Layout,10,10,9,10,10,10
+libero_plus,libero_goal,2241,Objects Layout,10,10,10,10,10,10
+libero_plus,libero_goal,2251,Objects Layout,10,10,10,10,10,10
+libero_plus,libero_goal,2261,Objects Layout,10,9,9,9,9,9
+libero_plus,libero_goal,2271,Objects Layout,10,10,10,10,10,10
+libero_plus,libero_goal,2281,Objects Layout,10,10,10,10,10,10
+libero_plus,libero_goal,2291,Objects Layout,10,10,10,10,10,10
+libero_plus,libero_goal,2301,Objects Layout,10,10,10,10,10,10
+libero_plus,libero_goal,2311,Objects Layout,2,1,2,2,2,2
+libero_plus,libero_goal,2311,Light Conditions,8,8,7,8,8,8
+libero_plus,libero_goal,2321,Light Conditions,10,10,9,10,10,10
+libero_plus,libero_goal,2331,Light Conditions,10,10,9,10,10,10
+libero_plus,libero_goal,2341,Light Conditions,10,10,10,9,10,10
+libero_plus,libero_goal,2351,Light Conditions,10,9,10,9,10,10
+libero_plus,libero_goal,2361,Light Conditions,10,8,10,10,10,9
+libero_plus,libero_goal,2371,Light Conditions,10,9,10,10,9,10
+libero_plus,libero_goal,2381,Light Conditions,10,9,10,10,10,9
+libero_plus,libero_goal,2391,Light Conditions,10,10,9,10,10,10
+libero_plus,libero_goal,2401,Light Conditions,10,9,9,10,10,10
+libero_plus,libero_goal,2411,Light Conditions,10,9,9,10,10,9
+libero_plus,libero_goal,2421,Light Conditions,10,10,10,10,10,10
+libero_plus,libero_goal,2431,Light Conditions,10,10,10,10,10,10
+libero_plus,libero_goal,2441,Light Conditions,10,10,10,10,10,10
+libero_plus,libero_goal,2451,Light Conditions,10,10,10,10,10,10
+libero_plus,libero_goal,2461,Light Conditions,10,10,10,10,10,10
+libero_plus,libero_goal,2471,Light Conditions,10,10,10,10,10,10
+libero_plus,libero_goal,2481,Light Conditions,10,10,10,10,10,10
+libero_plus,libero_goal,2491,Light Conditions,10,10,10,10,10,10
+libero_plus,libero_goal,2501,Light Conditions,10,10,10,10,10,10
+libero_plus,libero_goal,2511,Light Conditions,10,9,10,10,10,10
+libero_plus,libero_goal,2521,Light Conditions,10,10,9,10,10,10
+libero_plus,libero_goal,2531,Light Conditions,10,10,10,10,10,10
+libero_plus,libero_goal,2541,Light Conditions,10,10,9,10,10,10
+libero_plus,libero_goal,2551,Light Conditions,10,10,10,10,10,10
+libero_plus,libero_goal,2561,Light Conditions,10,10,10,10,10,10
+libero_plus,libero_goal,2571,Light Conditions,10,10,10,10,10,10
+libero_plus,libero_goal,2581,Light Conditions,10,10,10,10,10,10
+libero_plus,libero_goal,2591,Light Conditions,1,1,1,1,1,1
+libero_plus,libero_object,1,Background Textures,10,10,10,10,10,10
+libero_plus,libero_object,11,Background Textures,10,10,10,10,10,10
+libero_plus,libero_object,21,Background Textures,10,10,10,10,10,10
+libero_plus,libero_object,31,Background Textures,10,10,10,9,10,10
+libero_plus,libero_object,41,Background Textures,10,10,10,10,10,10
+libero_plus,libero_object,51,Background Textures,10,10,10,10,10,9
+libero_plus,libero_object,61,Background Textures,10,10,10,10,10,10
+libero_plus,libero_object,71,Background Textures,10,10,10,10,9,8
+libero_plus,libero_object,81,Background Textures,10,10,10,10,10,10
+libero_plus,libero_object,91,Background Textures,10,10,10,10,10,10
+libero_plus,libero_object,101,Background Textures,10,10,10,10,10,10
+libero_plus,libero_object,111,Background Textures,10,10,10,10,10,10
+libero_plus,libero_object,121,Background Textures,10,10,10,10,10,10
+libero_plus,libero_object,131,Background Textures,10,10,10,10,10,10
+libero_plus,libero_object,141,Background Textures,10,10,10,10,10,10
+libero_plus,libero_object,151,Background Textures,10,10,10,10,10,10
+libero_plus,libero_object,161,Background Textures,10,10,10,10,10,10
+libero_plus,libero_object,171,Background Textures,10,10,10,10,10,10
+libero_plus,libero_object,181,Background Textures,10,10,10,10,10,10
+libero_plus,libero_object,191,Background Textures,10,10,10,10,10,10
+libero_plus,libero_object,201,Background Textures,10,10,10,10,10,10
+libero_plus,libero_object,211,Background Textures,10,10,10,10,10,10
+libero_plus,libero_object,221,Background Textures,10,10,10,10,10,10
+libero_plus,libero_object,231,Background Textures,10,10,10,10,10,10
+libero_plus,libero_object,241,Background Textures,8,8,7,8,7,8
+libero_plus,libero_object,241,Robot Initial States,2,2,2,2,2,2
+libero_plus,libero_object,251,Robot Initial States,10,10,9,10,10,10
+libero_plus,libero_object,261,Robot Initial States,10,5,8,8,6,9
+libero_plus,libero_object,271,Robot Initial States,10,7,8,7,4,7
+libero_plus,libero_object,281,Robot Initial States,10,4,9,7,7,10
+libero_plus,libero_object,291,Robot Initial States,10,8,8,10,10,9
+libero_plus,libero_object,301,Robot Initial States,10,7,10,9,8,8
+libero_plus,libero_object,311,Robot Initial States,10,7,7,7,7,7
+libero_plus,libero_object,321,Robot Initial States,10,6,6,6,6,6
+libero_plus,libero_object,331,Robot Initial States,10,10,10,10,9,10
+libero_plus,libero_object,341,Robot Initial States,10,8,10,8,8,10
+libero_plus,libero_object,351,Robot Initial States,10,7,9,8,7,9
+libero_plus,libero_object,361,Robot Initial States,10,7,7,8,7,8
+libero_plus,libero_object,371,Robot Initial States,10,9,9,10,9,10
+libero_plus,libero_object,381,Robot Initial States,10,7,6,7,8,8
+libero_plus,libero_object,391,Robot Initial States,10,7,8,7,7,8
+libero_plus,libero_object,401,Robot Initial States,10,4,5,6,5,6
+libero_plus,libero_object,411,Robot Initial States,10,8,8,7,6,6
+libero_plus,libero_object,421,Robot Initial States,10,6,9,9,8,9
+libero_plus,libero_object,431,Robot Initial States,10,5,6,5,5,7
+libero_plus,libero_object,441,Robot Initial States,10,6,5,6,5,5
+libero_plus,libero_object,451,Robot Initial States,10,10,10,10,8,9
+libero_plus,libero_object,461,Robot Initial States,10,8,9,9,8,9
+libero_plus,libero_object,471,Robot Initial States,10,8,7,7,7,8
+libero_plus,libero_object,481,Robot Initial States,10,10,10,10,10,10
+libero_plus,libero_object,491,Robot Initial States,10,7,10,9,8,9
+libero_plus,libero_object,501,Robot Initial States,10,8,9,9,9,9
+libero_plus,libero_object,511,Robot Initial States,10,6,8,7,5,8
+libero_plus,libero_object,521,Robot Initial States,10,9,9,9,10,9
+libero_plus,libero_object,531,Robot Initial States,10,8,9,9,8,9
+libero_plus,libero_object,541,Robot Initial States,10,8,6,9,9,6
+libero_plus,libero_object,551,Robot Initial States,10,4,5,6,8,6
+libero_plus,libero_object,561,Robot Initial States,10,7,9,9,9,9
+libero_plus,libero_object,571,Robot Initial States,10,9,10,9,10,9
+libero_plus,libero_object,581,Robot Initial States,10,7,9,8,8,8
+libero_plus,libero_object,591,Robot Initial States,10,8,7,9,9,9
+libero_plus,libero_object,601,Robot Initial States,10,9,10,10,10,9
+libero_plus,libero_object,611,Robot Initial States,10,8,9,9,9,9
+libero_plus,libero_object,621,Robot Initial States,10,6,5,6,6,5
+libero_plus,libero_object,631,Robot Initial States,10,4,5,4,4,4
+libero_plus,libero_object,641,Robot Initial States,6,4,2,3,3,2
+libero_plus,libero_object,641,Camera Viewpoints,4,4,3,4,4,4
+libero_plus,libero_object,651,Camera Viewpoints,10,10,9,10,10,9
+libero_plus,libero_object,661,Camera Viewpoints,10,10,9,10,10,10
+libero_plus,libero_object,671,Camera Viewpoints,10,10,10,10,10,10
+libero_plus,libero_object,681,Camera Viewpoints,10,10,10,10,10,10
+libero_plus,libero_object,691,Camera Viewpoints,10,10,10,10,10,10
+libero_plus,libero_object,701,Camera Viewpoints,10,10,10,10,10,10
+libero_plus,libero_object,711,Camera Viewpoints,10,10,10,10,10,10
+libero_plus,libero_object,721,Camera Viewpoints,10,9,10,10,9,10
+libero_plus,libero_object,731,Camera Viewpoints,10,10,10,10,10,10
+libero_plus,libero_object,741,Camera Viewpoints,10,9,8,9,10,9
+libero_plus,libero_object,751,Camera Viewpoints,10,9,10,10,10,10
+libero_plus,libero_object,761,Camera Viewpoints,10,8,10,10,9,10
+libero_plus,libero_object,771,Camera Viewpoints,10,10,10,9,8,10
+libero_plus,libero_object,781,Camera Viewpoints,10,10,10,10,10,10
+libero_plus,libero_object,791,Camera Viewpoints,10,10,10,10,10,10
+libero_plus,libero_object,801,Camera Viewpoints,10,5,8,10,6,7
+libero_plus,libero_object,811,Camera Viewpoints,10,4,2,9,6,6
+libero_plus,libero_object,821,Camera Viewpoints,10,2,5,8,5,6
+libero_plus,libero_object,831,Camera Viewpoints,10,10,10,10,9,10
+libero_plus,libero_object,841,Camera Viewpoints,10,10,10,10,10,9
+libero_plus,libero_object,851,Camera Viewpoints,10,3,9,9,7,9
+libero_plus,libero_object,861,Camera Viewpoints,10,7,10,10,10,10
+libero_plus,libero_object,871,Camera Viewpoints,10,3,10,9,9,9
+libero_plus,libero_object,881,Camera Viewpoints,10,9,10,10,10,10
+libero_plus,libero_object,891,Camera Viewpoints,10,9,10,9,10,10
+libero_plus,libero_object,901,Camera Viewpoints,10,5,10,9,9,10
+libero_plus,libero_object,911,Camera Viewpoints,10,6,10,9,10,10
+libero_plus,libero_object,921,Camera Viewpoints,10,9,10,10,10,10
+libero_plus,libero_object,931,Camera Viewpoints,10,10,10,10,10,10
+libero_plus,libero_object,941,Camera Viewpoints,10,10,10,10,9,10
+libero_plus,libero_object,951,Camera Viewpoints,10,10,10,10,10,10
+libero_plus,libero_object,961,Camera Viewpoints,10,10,10,10,10,10
+libero_plus,libero_object,971,Camera Viewpoints,10,9,10,10,10,10
+libero_plus,libero_object,981,Camera Viewpoints,10,9,10,10,9,10
+libero_plus,libero_object,991,Camera Viewpoints,10,9,10,10,10,10
+libero_plus,libero_object,1001,Camera Viewpoints,10,9,10,10,10,10
+libero_plus,libero_object,1011,Camera Viewpoints,10,10,10,10,10,10
+libero_plus,libero_object,1021,Camera Viewpoints,10,8,10,10,10,10
+libero_plus,libero_object,1031,Camera Viewpoints,10,10,10,10,10,10
+libero_plus,libero_object,1041,Camera Viewpoints,2,2,2,2,2,2
+libero_plus,libero_object,1041,Language Instructions,8,8,8,8,8,8
+libero_plus,libero_object,1051,Language Instructions,10,10,10,10,10,10
+libero_plus,libero_object,1061,Language Instructions,10,10,8,9,10,8
+libero_plus,libero_object,1071,Language Instructions,10,10,9,10,10,9
+libero_plus,libero_object,1081,Language Instructions,10,10,9,10,10,10
+libero_plus,libero_object,1091,Language Instructions,10,10,9,10,10,10
+libero_plus,libero_object,1101,Language Instructions,10,10,10,10,10,10
+libero_plus,libero_object,1111,Language Instructions,10,8,10,10,10,10
+libero_plus,libero_object,1121,Language Instructions,10,10,10,10,9,10
+libero_plus,libero_object,1131,Language Instructions,10,10,10,10,10,10
+libero_plus,libero_object,1141,Language Instructions,10,10,9,10,10,10
+libero_plus,libero_object,1151,Language Instructions,10,9,10,10,10,10
+libero_plus,libero_object,1161,Language Instructions,10,9,9,9,9,9
+libero_plus,libero_object,1171,Language Instructions,10,9,7,8,7,7
+libero_plus,libero_object,1181,Language Instructions,10,8,9,8,8,9
+libero_plus,libero_object,1191,Language Instructions,10,8,9,9,7,8
+libero_plus,libero_object,1201,Language Instructions,10,10,10,10,10,10
+libero_plus,libero_object,1211,Language Instructions,10,10,10,10,10,10
+libero_plus,libero_object,1221,Language Instructions,10,10,10,10,9,10
+libero_plus,libero_object,1231,Language Instructions,10,9,9,9,9,9
+libero_plus,libero_object,1241,Language Instructions,10,10,10,10,8,10
+libero_plus,libero_object,1251,Language Instructions,10,10,10,10,8,10
+libero_plus,libero_object,1261,Language Instructions,10,10,10,10,10,10
+libero_plus,libero_object,1271,Language Instructions,10,10,10,10,10,10
+libero_plus,libero_object,1281,Language Instructions,10,10,10,10,10,10
+libero_plus,libero_object,1291,Language Instructions,10,9,10,10,9,10
+libero_plus,libero_object,1301,Language Instructions,10,10,10,10,10,10
+libero_plus,libero_object,1311,Language Instructions,10,10,10,10,10,10
+libero_plus,libero_object,1321,Language Instructions,10,10,10,10,10,10
+libero_plus,libero_object,1331,Language Instructions,10,10,10,10,10,10
+libero_plus,libero_object,1341,Language Instructions,10,10,10,10,10,10
+libero_plus,libero_object,1351,Language Instructions,10,8,8,8,8,8
+libero_plus,libero_object,1361,Language Instructions,10,10,10,10,10,10
+libero_plus,libero_object,1371,Language Instructions,10,3,3,3,3,3
+libero_plus,libero_object,1381,Language Instructions,10,6,6,6,6,6
+libero_plus,libero_object,1391,Language Instructions,6,5,5,5,5,5
+libero_plus,libero_object,1391,Sensor Noise,4,4,4,4,4,4
+libero_plus,libero_object,1401,Sensor Noise,10,10,10,10,10,10
+libero_plus,libero_object,1411,Sensor Noise,10,6,10,9,6,8
+libero_plus,libero_object,1421,Sensor Noise,10,7,10,10,8,10
+libero_plus,libero_object,1431,Sensor Noise,10,10,10,10,9,10
+libero_plus,libero_object,1441,Sensor Noise,10,10,10,10,10,10
+libero_plus,libero_object,1451,Sensor Noise,10,10,10,10,10,10
+libero_plus,libero_object,1461,Sensor Noise,10,10,10,10,10,10
+libero_plus,libero_object,1471,Sensor Noise,10,10,10,10,10,10
+libero_plus,libero_object,1481,Sensor Noise,10,10,10,10,10,10
+libero_plus,libero_object,1491,Sensor Noise,10,10,10,10,10,10
+libero_plus,libero_object,1501,Sensor Noise,10,10,10,10,10,10
+libero_plus,libero_object,1511,Sensor Noise,10,10,10,10,10,10
+libero_plus,libero_object,1521,Sensor Noise,10,10,10,10,10,10
+libero_plus,libero_object,1531,Sensor Noise,10,10,10,10,10,10
+libero_plus,libero_object,1541,Sensor Noise,10,9,10,10,10,10
+libero_plus,libero_object,1551,Sensor Noise,10,10,10,10,10,10
+libero_plus,libero_object,1561,Sensor Noise,10,9,10,9,10,10
+libero_plus,libero_object,1571,Sensor Noise,10,10,10,10,10,10
+libero_plus,libero_object,1581,Sensor Noise,10,10,10,9,10,10
+libero_plus,libero_object,1591,Sensor Noise,10,9,10,9,10,10
+libero_plus,libero_object,1601,Sensor Noise,10,10,10,10,10,10
+libero_plus,libero_object,1611,Sensor Noise,10,9,10,10,10,10
+libero_plus,libero_object,1621,Sensor Noise,10,5,10,10,7,9
+libero_plus,libero_object,1631,Sensor Noise,10,10,10,10,10,9
+libero_plus,libero_object,1641,Sensor Noise,10,10,10,10,9,10
+libero_plus,libero_object,1651,Sensor Noise,10,10,10,10,10,10
+libero_plus,libero_object,1661,Sensor Noise,10,8,10,10,8,9
+libero_plus,libero_object,1671,Sensor Noise,10,9,9,10,10,9
+libero_plus,libero_object,1681,Sensor Noise,10,9,10,10,10,10
+libero_plus,libero_object,1691,Sensor Noise,10,10,9,10,10,10
+libero_plus,libero_object,1701,Sensor Noise,10,10,10,10,10,10
+libero_plus,libero_object,1711,Sensor Noise,10,10,9,10,10,10
+libero_plus,libero_object,1721,Sensor Noise,10,10,10,10,10,10
+libero_plus,libero_object,1731,Sensor Noise,10,10,10,10,10,10
+libero_plus,libero_object,1741,Sensor Noise,10,10,10,9,9,9
+libero_plus,libero_object,1751,Sensor Noise,10,10,10,10,8,10
+libero_plus,libero_object,1761,Sensor Noise,10,10,10,10,10,10
+libero_plus,libero_object,1771,Sensor Noise,10,10,10,10,10,10
+libero_plus,libero_object,1781,Sensor Noise,10,10,9,10,10,10
+libero_plus,libero_object,1791,Sensor Noise,10,10,10,10,10,10
+libero_plus,libero_object,1801,Sensor Noise,10,10,10,10,10,10
+libero_plus,libero_object,1811,Sensor Noise,8,8,8,8,8,8
+libero_plus,libero_object,1811,Objects Layout,2,2,2,2,2,2
+libero_plus,libero_object,1821,Objects Layout,10,9,10,10,9,10
+libero_plus,libero_object,1831,Objects Layout,10,10,10,10,10,10
+libero_plus,libero_object,1841,Objects Layout,10,10,10,10,10,10
+libero_plus,libero_object,1851,Objects Layout,10,8,9,8,9,9
+libero_plus,libero_object,1861,Objects Layout,10,9,10,9,10,10
+libero_plus,libero_object,1871,Objects Layout,10,9,9,10,10,10
+libero_plus,libero_object,1881,Objects Layout,10,9,10,9,10,9
+libero_plus,libero_object,1891,Objects Layout,10,6,7,7,6,7
+libero_plus,libero_object,1901,Objects Layout,10,10,8,9,9,9
+libero_plus,libero_object,1911,Objects Layout,10,10,8,10,10,7
+libero_plus,libero_object,1921,Objects Layout,10,10,9,10,10,9
+libero_plus,libero_object,1931,Objects Layout,10,9,10,9,10,10
+libero_plus,libero_object,1941,Objects Layout,10,9,9,9,8,8
+libero_plus,libero_object,1951,Objects Layout,10,10,10,10,10,10
+libero_plus,libero_object,1961,Objects Layout,10,10,10,10,10,10
+libero_plus,libero_object,1971,Objects Layout,10,8,8,7,6,8
+libero_plus,libero_object,1981,Objects Layout,10,8,8,8,8,8
+libero_plus,libero_object,1991,Objects Layout,10,10,10,10,10,10
+libero_plus,libero_object,2001,Objects Layout,10,7,8,8,8,7
+libero_plus,libero_object,2011,Objects Layout,10,10,10,10,10,10
+libero_plus,libero_object,2021,Objects Layout,10,9,9,9,10,10
+libero_plus,libero_object,2031,Objects Layout,10,7,9,9,9,9
+libero_plus,libero_object,2041,Objects Layout,10,10,10,10,10,10
+libero_plus,libero_object,2051,Objects Layout,10,10,10,10,10,10
+libero_plus,libero_object,2061,Objects Layout,10,10,10,10,10,10
+libero_plus,libero_object,2071,Objects Layout,10,7,5,7,7,7
+libero_plus,libero_object,2081,Objects Layout,10,9,8,9,8,8
+libero_plus,libero_object,2091,Objects Layout,10,10,10,10,10,10
+libero_plus,libero_object,2101,Objects Layout,10,10,10,10,10,10
+libero_plus,libero_object,2111,Objects Layout,10,9,10,10,8,10
+libero_plus,libero_object,2121,Objects Layout,10,5,6,6,5,7
+libero_plus,libero_object,2131,Objects Layout,10,10,10,10,9,10
+libero_plus,libero_object,2141,Objects Layout,10,10,10,10,10,10
+libero_plus,libero_object,2151,Objects Layout,10,10,10,10,10,10
+libero_plus,libero_object,2161,Objects Layout,10,7,5,6,8,7
+libero_plus,libero_object,2171,Objects Layout,10,9,8,9,8,8
+libero_plus,libero_object,2181,Objects Layout,10,10,10,10,10,10
+libero_plus,libero_object,2191,Objects Layout,10,10,10,10,10,10
+libero_plus,libero_object,2201,Objects Layout,10,8,10,8,9,9
+libero_plus,libero_object,2211,Objects Layout,10,7,8,8,8,8
+libero_plus,libero_object,2221,Objects Layout,1,1,1,1,1,1
+libero_plus,libero_object,2221,Light Conditions,9,8,9,9,9,9
+libero_plus,libero_object,2231,Light Conditions,10,10,10,10,10,10
+libero_plus,libero_object,2241,Light Conditions,10,10,10,10,10,10
+libero_plus,libero_object,2251,Light Conditions,10,9,10,10,10,10
+libero_plus,libero_object,2261,Light Conditions,10,9,10,10,10,10
+libero_plus,libero_object,2271,Light Conditions,10,10,10,10,10,10
+libero_plus,libero_object,2281,Light Conditions,10,10,10,10,10,8
+libero_plus,libero_object,2291,Light Conditions,10,10,9,10,10,8
+libero_plus,libero_object,2301,Light Conditions,10,10,9,10,10,8
+libero_plus,libero_object,2311,Light Conditions,10,10,9,10,9,9
+libero_plus,libero_object,2321,Light Conditions,10,10,10,10,10,10
+libero_plus,libero_object,2331,Light Conditions,10,10,10,10,10,9
+libero_plus,libero_object,2341,Light Conditions,10,10,10,10,10,10
+libero_plus,libero_object,2351,Light Conditions,10,10,10,10,10,10
+libero_plus,libero_object,2361,Light Conditions,10,8,10,10,10,10
+libero_plus,libero_object,2371,Light Conditions,10,10,10,10,10,10
+libero_plus,libero_object,2381,Light Conditions,10,10,10,10,10,10
+libero_plus,libero_object,2391,Light Conditions,10,10,10,10,9,10
+libero_plus,libero_object,2401,Light Conditions,10,10,10,10,10,10
+libero_plus,libero_object,2411,Light Conditions,10,10,9,10,10,10
+libero_plus,libero_object,2421,Light Conditions,10,10,10,10,10,10
+libero_plus,libero_object,2431,Light Conditions,10,10,10,10,10,10
+libero_plus,libero_object,2441,Light Conditions,10,10,10,10,10,10
+libero_plus,libero_object,2451,Light Conditions,10,10,10,10,10,10
+libero_plus,libero_object,2461,Light Conditions,10,10,10,10,10,10
+libero_plus,libero_object,2471,Light Conditions,10,10,10,8,9,10
+libero_plus,libero_object,2481,Light Conditions,10,10,10,10,10,10
+libero_plus,libero_object,2491,Light Conditions,10,10,10,10,10,10
+libero_plus,libero_object,2501,Light Conditions,10,10,10,10,10,10
+libero_plus,libero_object,2511,Light Conditions,8,8,8,8,8,8
+libero_plus,libero_spatial,1,Background Textures,10,10,10,10,10,10
+libero_plus,libero_spatial,11,Background Textures,10,10,10,10,10,10
+libero_plus,libero_spatial,21,Background Textures,10,10,10,10,10,10
+libero_plus,libero_spatial,31,Background Textures,10,10,10,10,10,10
+libero_plus,libero_spatial,41,Background Textures,10,10,9,10,10,10
+libero_plus,libero_spatial,51,Background Textures,10,10,10,10,10,10
+libero_plus,libero_spatial,61,Background Textures,10,10,10,10,10,10
+libero_plus,libero_spatial,71,Background Textures,10,10,10,10,10,10
+libero_plus,libero_spatial,81,Background Textures,10,9,10,10,9,10
+libero_plus,libero_spatial,91,Background Textures,10,8,10,10,8,9
+libero_plus,libero_spatial,101,Background Textures,10,9,10,10,9,9
+libero_plus,libero_spatial,111,Background Textures,10,10,10,10,10,10
+libero_plus,libero_spatial,121,Background Textures,10,10,10,10,10,9
+libero_plus,libero_spatial,131,Background Textures,10,10,10,10,10,10
+libero_plus,libero_spatial,141,Background Textures,10,10,9,10,9,10
+libero_plus,libero_spatial,151,Background Textures,10,10,10,10,9,10
+libero_plus,libero_spatial,161,Background Textures,10,10,10,9,10,10
+libero_plus,libero_spatial,171,Background Textures,10,10,10,10,9,10
+libero_plus,libero_spatial,181,Background Textures,10,10,10,10,10,10
+libero_plus,libero_spatial,191,Background Textures,10,10,10,10,10,10
+libero_plus,libero_spatial,201,Background Textures,10,10,10,10,10,10
+libero_plus,libero_spatial,211,Background Textures,10,9,8,10,10,9
+libero_plus,libero_spatial,221,Background Textures,10,10,10,9,10,10
+libero_plus,libero_spatial,231,Background Textures,10,10,10,10,10,10
+libero_plus,libero_spatial,241,Background Textures,10,10,10,10,10,10
+libero_plus,libero_spatial,251,Background Textures,8,8,7,8,8,7
+libero_plus,libero_spatial,251,Robot Initial States,2,2,2,2,2,2
+libero_plus,libero_spatial,261,Robot Initial States,10,10,9,10,10,8
+libero_plus,libero_spatial,271,Robot Initial States,10,10,8,10,9,10
+libero_plus,libero_spatial,281,Robot Initial States,10,9,8,9,9,8
+libero_plus,libero_spatial,291,Robot Initial States,10,10,10,10,10,10
+libero_plus,libero_spatial,301,Robot Initial States,10,9,9,9,9,9
+libero_plus,libero_spatial,311,Robot Initial States,10,8,10,8,10,10
+libero_plus,libero_spatial,321,Robot Initial States,10,6,9,9,7,9
+libero_plus,libero_spatial,331,Robot Initial States,10,10,10,10,10,10
+libero_plus,libero_spatial,341,Robot Initial States,10,10,10,10,10,10
+libero_plus,libero_spatial,351,Robot Initial States,10,8,9,9,8,9
+libero_plus,libero_spatial,361,Robot Initial States,10,10,10,10,10,10
+libero_plus,libero_spatial,371,Robot Initial States,10,10,10,9,10,10
+libero_plus,libero_spatial,381,Robot Initial States,10,10,8,10,10,9
+libero_plus,libero_spatial,391,Robot Initial States,10,7,8,8,9,8
+libero_plus,libero_spatial,401,Robot Initial States,10,7,8,8,8,8
+libero_plus,libero_spatial,411,Robot Initial States,10,5,6,4,5,3
+libero_plus,libero_spatial,421,Robot Initial States,10,3,5,5,6,5
+libero_plus,libero_spatial,431,Robot Initial States,10,5,9,8,9,9
+libero_plus,libero_spatial,441,Robot Initial States,10,5,6,7,6,6
+libero_plus,libero_spatial,451,Robot Initial States,10,6,8,7,6,6
+libero_plus,libero_spatial,461,Robot Initial States,10,10,9,10,10,10
+libero_plus,libero_spatial,471,Robot Initial States,10,10,10,10,10,10
+libero_plus,libero_spatial,481,Robot Initial States,10,7,7,8,9,7
+libero_plus,libero_spatial,491,Robot Initial States,10,9,5,7,7,6
+libero_plus,libero_spatial,501,Robot Initial States,10,10,6,9,10,6
+libero_plus,libero_spatial,511,Robot Initial States,10,6,4,5,5,5
+libero_plus,libero_spatial,521,Robot Initial States,10,5,7,7,6,7
+libero_plus,libero_spatial,531,Robot Initial States,10,10,8,10,10,8
+libero_plus,libero_spatial,541,Robot Initial States,10,10,9,10,10,10
+libero_plus,libero_spatial,551,Robot Initial States,10,10,9,9,10,9
+libero_plus,libero_spatial,561,Robot Initial States,10,9,8,8,7,6
+libero_plus,libero_spatial,571,Robot Initial States,10,8,10,8,9,8
+libero_plus,libero_spatial,581,Robot Initial States,10,9,9,9,10,10
+libero_plus,libero_spatial,591,Robot Initial States,10,8,8,7,7,8
+libero_plus,libero_spatial,601,Robot Initial States,8,6,6,7,6,6
+libero_plus,libero_spatial,601,Camera Viewpoints,2,2,2,2,2,2
+libero_plus,libero_spatial,611,Camera Viewpoints,10,9,9,10,10,10
+libero_plus,libero_spatial,621,Camera Viewpoints,10,9,10,10,10,10
+libero_plus,libero_spatial,631,Camera Viewpoints,10,8,10,10,10,10
+libero_plus,libero_spatial,641,Camera Viewpoints,10,9,10,9,8,10
+libero_plus,libero_spatial,651,Camera Viewpoints,10,10,10,10,10,10
+libero_plus,libero_spatial,661,Camera Viewpoints,10,10,10,10,9,10
+libero_plus,libero_spatial,671,Camera Viewpoints,10,10,10,10,10,10
+libero_plus,libero_spatial,681,Camera Viewpoints,10,10,10,8,8,10
+libero_plus,libero_spatial,691,Camera Viewpoints,10,10,10,9,7,10
+libero_plus,libero_spatial,701,Camera Viewpoints,10,8,9,9,9,10
+libero_plus,libero_spatial,711,Camera Viewpoints,10,9,9,9,10,10
+libero_plus,libero_spatial,721,Camera Viewpoints,10,8,10,10,9,10
+libero_plus,libero_spatial,731,Camera Viewpoints,10,5,9,9,6,9
+libero_plus,libero_spatial,741,Camera Viewpoints,10,5,10,10,6,8
+libero_plus,libero_spatial,751,Camera Viewpoints,10,5,8,9,5,8
+libero_plus,libero_spatial,761,Camera Viewpoints,10,0,10,10,1,9
+libero_plus,libero_spatial,771,Camera Viewpoints,10,0,7,9,2,9
+libero_plus,libero_spatial,781,Camera Viewpoints,10,6,9,10,6,9
+libero_plus,libero_spatial,791,Camera Viewpoints,10,9,9,10,8,10
+libero_plus,libero_spatial,801,Camera Viewpoints,10,1,7,10,1,8
+libero_plus,libero_spatial,811,Camera Viewpoints,10,4,7,10,6,3
+libero_plus,libero_spatial,821,Camera Viewpoints,10,3,6,8,6,8
+libero_plus,libero_spatial,831,Camera Viewpoints,10,9,10,10,10,9
+libero_plus,libero_spatial,841,Camera Viewpoints,10,4,9,10,6,7
+libero_plus,libero_spatial,851,Camera Viewpoints,10,8,10,10,6,9
+libero_plus,libero_spatial,861,Camera Viewpoints,10,10,10,10,8,10
+libero_plus,libero_spatial,871,Camera Viewpoints,10,4,10,10,10,10
+libero_plus,libero_spatial,881,Camera Viewpoints,10,9,10,10,10,9
+libero_plus,libero_spatial,891,Camera Viewpoints,10,8,10,10,9,10
+libero_plus,libero_spatial,901,Camera Viewpoints,10,9,10,10,9,10
+libero_plus,libero_spatial,911,Camera Viewpoints,10,10,10,10,10,10
+libero_plus,libero_spatial,921,Camera Viewpoints,10,10,10,10,10,10
+libero_plus,libero_spatial,931,Camera Viewpoints,10,10,9,10,10,10
+libero_plus,libero_spatial,941,Camera Viewpoints,10,8,9,10,9,10
+libero_plus,libero_spatial,951,Camera Viewpoints,10,7,8,7,10,8
+libero_plus,libero_spatial,961,Camera Viewpoints,10,9,7,10,8,7
+libero_plus,libero_spatial,971,Camera Viewpoints,10,10,9,10,10,8
+libero_plus,libero_spatial,981,Camera Viewpoints,4,4,3,3,4,4
+libero_plus,libero_spatial,981,Language Instructions,6,6,6,6,6,6
+libero_plus,libero_spatial,991,Language Instructions,10,10,10,10,10,10
+libero_plus,libero_spatial,1001,Language Instructions,10,10,10,10,10,10
+libero_plus,libero_spatial,1011,Language Instructions,10,10,10,10,9,10
+libero_plus,libero_spatial,1021,Language Instructions,10,10,10,10,10,10
+libero_plus,libero_spatial,1031,Language Instructions,10,10,10,10,10,10
+libero_plus,libero_spatial,1041,Language Instructions,10,10,10,10,10,10
+libero_plus,libero_spatial,1051,Language Instructions,10,10,10,10,10,10
+libero_plus,libero_spatial,1061,Language Instructions,10,10,10,10,10,10
+libero_plus,libero_spatial,1071,Language Instructions,10,10,10,10,10,10
+libero_plus,libero_spatial,1081,Language Instructions,10,10,10,10,10,10
+libero_plus,libero_spatial,1091,Language Instructions,10,9,10,10,9,10
+libero_plus,libero_spatial,1101,Language Instructions,10,10,10,10,10,10
+libero_plus,libero_spatial,1111,Language Instructions,10,10,10,10,10,9
+libero_plus,libero_spatial,1121,Language Instructions,10,10,10,10,10,10
+libero_plus,libero_spatial,1131,Language Instructions,10,10,10,10,10,10
+libero_plus,libero_spatial,1141,Language Instructions,10,7,7,6,5,7
+libero_plus,libero_spatial,1151,Language Instructions,10,7,7,7,6,7
+libero_plus,libero_spatial,1161,Language Instructions,10,5,5,6,7,6
+libero_plus,libero_spatial,1171,Language Instructions,10,10,10,9,10,9
+libero_plus,libero_spatial,1181,Language Instructions,10,10,10,10,10,10
+libero_plus,libero_spatial,1191,Language Instructions,10,10,10,10,10,10
+libero_plus,libero_spatial,1201,Language Instructions,10,10,10,10,10,10
+libero_plus,libero_spatial,1211,Language Instructions,10,10,10,10,10,10
+libero_plus,libero_spatial,1221,Language Instructions,10,10,10,10,10,10
+libero_plus,libero_spatial,1231,Language Instructions,10,10,10,10,10,10
+libero_plus,libero_spatial,1241,Language Instructions,10,9,7,7,7,7
+libero_plus,libero_spatial,1251,Language Instructions,10,6,2,3,3,2
+libero_plus,libero_spatial,1261,Language Instructions,10,5,0,3,3,0
+libero_plus,libero_spatial,1271,Language Instructions,10,8,2,7,7,2
+libero_plus,libero_spatial,1281,Language Instructions,10,10,8,10,10,9
+libero_plus,libero_spatial,1291,Language Instructions,10,10,9,10,10,10
+libero_plus,libero_spatial,1301,Language Instructions,10,10,10,10,10,10
+libero_plus,libero_spatial,1311,Language Instructions,10,10,10,10,10,10
+libero_plus,libero_spatial,1321,Language Instructions,10,10,10,10,10,10
+libero_plus,libero_spatial,1331,Language Instructions,10,9,9,9,10,8
+libero_plus,libero_spatial,1341,Language Instructions,10,9,7,8,9,8
+libero_plus,libero_spatial,1351,Language Instructions,10,9,10,9,9,9
+libero_plus,libero_spatial,1361,Language Instructions,10,9,8,9,7,7
+libero_plus,libero_spatial,1371,Language Instructions,4,2,1,2,3,2
+libero_plus,libero_spatial,1371,Sensor Noise,6,6,6,6,6,6
+libero_plus,libero_spatial,1381,Sensor Noise,10,10,10,10,10,10
+libero_plus,libero_spatial,1391,Sensor Noise,10,10,10,10,10,10
+libero_plus,libero_spatial,1401,Sensor Noise,10,10,10,10,10,10
+libero_plus,libero_spatial,1411,Sensor Noise,10,8,10,10,9,10
+libero_plus,libero_spatial,1421,Sensor Noise,10,10,9,10,10,10
+libero_plus,libero_spatial,1431,Sensor Noise,10,9,10,10,10,10
+libero_plus,libero_spatial,1441,Sensor Noise,10,10,10,10,10,10
+libero_plus,libero_spatial,1451,Sensor Noise,10,10,9,9,9,9
+libero_plus,libero_spatial,1461,Sensor Noise,10,8,9,9,10,10
+libero_plus,libero_spatial,1471,Sensor Noise,10,9,9,10,10,9
+libero_plus,libero_spatial,1481,Sensor Noise,10,9,9,10,9,10
+libero_plus,libero_spatial,1491,Sensor Noise,10,9,10,9,8,10
+libero_plus,libero_spatial,1501,Sensor Noise,10,9,8,9,9,8
+libero_plus,libero_spatial,1511,Sensor Noise,10,6,7,8,9,7
+libero_plus,libero_spatial,1521,Sensor Noise,10,5,9,10,9,10
+libero_plus,libero_spatial,1531,Sensor Noise,10,5,8,10,8,9
+libero_plus,libero_spatial,1541,Sensor Noise,10,10,9,9,10,8
+libero_plus,libero_spatial,1551,Sensor Noise,10,10,10,10,10,9
+libero_plus,libero_spatial,1561,Sensor Noise,10,5,6,9,7,7
+libero_plus,libero_spatial,1571,Sensor Noise,10,7,8,10,9,9
+libero_plus,libero_spatial,1581,Sensor Noise,10,10,10,10,10,10
+libero_plus,libero_spatial,1591,Sensor Noise,10,10,9,10,10,9
+libero_plus,libero_spatial,1601,Sensor Noise,10,9,10,10,10,10
+libero_plus,libero_spatial,1611,Sensor Noise,10,10,10,10,10,10
+libero_plus,libero_spatial,1621,Sensor Noise,10,9,9,10,8,9
+libero_plus,libero_spatial,1631,Sensor Noise,10,9,9,9,9,10
+libero_plus,libero_spatial,1641,Sensor Noise,10,10,10,10,9,9
+libero_plus,libero_spatial,1651,Sensor Noise,10,10,10,9,10,10
+libero_plus,libero_spatial,1661,Sensor Noise,10,10,9,10,9,10
+libero_plus,libero_spatial,1671,Sensor Noise,10,9,10,10,9,10
+libero_plus,libero_spatial,1681,Sensor Noise,10,10,10,9,10,10
+libero_plus,libero_spatial,1691,Sensor Noise,10,9,8,9,9,10
+libero_plus,libero_spatial,1701,Sensor Noise,10,10,9,10,9,9
+libero_plus,libero_spatial,1711,Sensor Noise,10,8,10,9,9,8
+libero_plus,libero_spatial,1721,Sensor Noise,5,5,5,5,5,2
+libero_plus,libero_spatial,1721,Objects Layout,5,5,5,5,5,5
+libero_plus,libero_spatial,1731,Objects Layout,10,10,10,10,10,10
+libero_plus,libero_spatial,1741,Objects Layout,10,10,10,10,10,10
+libero_plus,libero_spatial,1751,Objects Layout,10,10,10,10,10,10
+libero_plus,libero_spatial,1761,Objects Layout,10,10,9,10,9,9
+libero_plus,libero_spatial,1771,Objects Layout,10,10,10,10,10,10
+libero_plus,libero_spatial,1781,Objects Layout,10,10,10,10,10,10
+libero_plus,libero_spatial,1791,Objects Layout,10,10,10,10,10,10
+libero_plus,libero_spatial,1801,Objects Layout,10,10,10,10,10,10
+libero_plus,libero_spatial,1811,Objects Layout,10,8,10,10,10,9
+libero_plus,libero_spatial,1821,Objects Layout,10,10,9,10,10,10
+libero_plus,libero_spatial,1831,Objects Layout,10,9,10,10,10,10
+libero_plus,libero_spatial,1841,Objects Layout,10,10,10,10,9,10
+libero_plus,libero_spatial,1851,Objects Layout,10,10,10,10,10,10
+libero_plus,libero_spatial,1861,Objects Layout,10,10,10,10,10,10
+libero_plus,libero_spatial,1871,Objects Layout,10,10,9,10,10,10
+libero_plus,libero_spatial,1881,Objects Layout,10,10,10,10,10,10
+libero_plus,libero_spatial,1891,Objects Layout,10,10,10,10,10,10
+libero_plus,libero_spatial,1901,Objects Layout,10,9,9,9,9,9
+libero_plus,libero_spatial,1911,Objects Layout,10,10,10,10,10,10
+libero_plus,libero_spatial,1921,Objects Layout,10,9,10,10,10,10
+libero_plus,libero_spatial,1931,Objects Layout,10,10,10,10,10,9
+libero_plus,libero_spatial,1941,Objects Layout,10,9,10,10,10,9
+libero_plus,libero_spatial,1951,Objects Layout,10,10,10,10,9,10
+libero_plus,libero_spatial,1961,Objects Layout,10,10,10,10,10,10
+libero_plus,libero_spatial,1971,Objects Layout,10,10,10,10,10,9
+libero_plus,libero_spatial,1981,Objects Layout,10,10,9,6,10,7
+libero_plus,libero_spatial,1991,Objects Layout,10,10,10,10,9,10
+libero_plus,libero_spatial,2001,Objects Layout,10,10,10,10,10,10
+libero_plus,libero_spatial,2011,Objects Layout,10,10,10,10,10,10
+libero_plus,libero_spatial,2021,Objects Layout,10,10,10,10,10,9
+libero_plus,libero_spatial,2031,Objects Layout,10,10,10,10,10,10
+libero_plus,libero_spatial,2041,Objects Layout,10,10,9,10,10,9
+libero_plus,libero_spatial,2051,Objects Layout,10,10,10,10,10,10
+libero_plus,libero_spatial,2061,Objects Layout,10,10,10,10,10,10
+libero_plus,libero_spatial,2071,Objects Layout,10,10,7,10,10,10
+libero_plus,libero_spatial,2081,Objects Layout,10,10,10,10,10,9
+libero_plus,libero_spatial,2091,Objects Layout,10,10,10,9,9,10
+libero_plus,libero_spatial,2101,Objects Layout,10,10,9,9,10,10
+libero_plus,libero_spatial,2111,Light Conditions,10,10,10,10,10,10
+libero_plus,libero_spatial,2121,Light Conditions,10,10,10,10,10,10
+libero_plus,libero_spatial,2131,Light Conditions,10,10,10,10,10,10
+libero_plus,libero_spatial,2141,Light Conditions,10,10,10,10,10,10
+libero_plus,libero_spatial,2151,Light Conditions,10,10,10,10,10,10
+libero_plus,libero_spatial,2161,Light Conditions,10,10,10,10,10,10
+libero_plus,libero_spatial,2171,Light Conditions,10,10,10,10,10,10
+libero_plus,libero_spatial,2181,Light Conditions,10,10,10,8,10,10
+libero_plus,libero_spatial,2191,Light Conditions,10,10,10,10,10,10
+libero_plus,libero_spatial,2201,Light Conditions,10,9,9,10,10,9
+libero_plus,libero_spatial,2211,Light Conditions,10,9,10,9,10,9
+libero_plus,libero_spatial,2221,Light Conditions,10,8,9,10,10,10
+libero_plus,libero_spatial,2231,Light Conditions,10,6,10,10,10,10
+libero_plus,libero_spatial,2241,Light Conditions,10,10,9,10,10,10
+libero_plus,libero_spatial,2251,Light Conditions,10,10,10,10,10,10
+libero_plus,libero_spatial,2261,Light Conditions,10,10,10,10,10,10
+libero_plus,libero_spatial,2271,Light Conditions,10,10,9,10,10,8
+libero_plus,libero_spatial,2281,Light Conditions,10,10,10,10,10,9
+libero_plus,libero_spatial,2291,Light Conditions,10,9,8,8,8,9
+libero_plus,libero_spatial,2301,Light Conditions,10,10,10,10,10,10
+libero_plus,libero_spatial,2311,Light Conditions,10,9,9,10,10,10
+libero_plus,libero_spatial,2321,Light Conditions,10,8,9,10,9,9
+libero_plus,libero_spatial,2331,Light Conditions,10,10,8,9,10,10
+libero_plus,libero_spatial,2341,Light Conditions,10,10,9,10,9,9
+libero_plus,libero_spatial,2351,Light Conditions,10,10,10,10,10,10
+libero_plus,libero_spatial,2361,Light Conditions,10,10,10,10,10,10
+libero_plus,libero_spatial,2371,Light Conditions,10,10,9,10,10,10
+libero_plus,libero_spatial,2381,Light Conditions,10,10,9,10,9,8
+libero_plus,libero_spatial,2391,Light Conditions,10,10,8,8,10,7
+libero_plus,libero_spatial,2401,Light Conditions,2,1,2,2,2,2
+libero,libero_10,1,libero_10,10,9,10,10,10,10
+libero,libero_10,11,libero_10,10,9,9,9,8,9
+libero,libero_10,21,libero_10,10,10,10,10,10,10
+libero,libero_10,31,libero_10,10,10,9,9,10,8
+libero,libero_10,41,libero_10,10,10,8,9,9,9
+libero,libero_10,51,libero_10,10,10,10,10,10,10
+libero,libero_10,61,libero_10,10,9,10,10,10,10
+libero,libero_10,71,libero_10,10,10,9,10,10,10
+libero,libero_10,81,libero_10,10,10,9,10,10,9
+libero,libero_10,91,libero_10,10,10,10,10,9,9
+libero,libero_10,101,libero_10,10,10,10,10,9,9
+libero,libero_10,111,libero_10,10,10,8,10,10,9
+libero,libero_10,121,libero_10,10,9,10,10,10,9
+libero,libero_10,131,libero_10,10,10,10,10,10,9
+libero,libero_10,141,libero_10,10,10,10,10,10,9
+libero,libero_10,151,libero_10,10,10,8,10,10,10
+libero,libero_10,161,libero_10,10,10,8,10,10,10
+libero,libero_10,171,libero_10,10,10,10,10,10,10
+libero,libero_10,181,libero_10,10,10,10,10,10,9
+libero,libero_10,191,libero_10,10,10,10,10,10,10
+libero,libero_10,201,libero_10,10,10,8,9,9,10
+libero,libero_10,211,libero_10,10,10,8,10,10,10
+libero,libero_10,221,libero_10,10,10,10,10,10,10
+libero,libero_10,231,libero_10,10,10,9,9,9,9
+libero,libero_10,241,libero_10,10,10,7,9,10,9
+libero,libero_10,251,libero_10,10,10,9,10,10,10
+libero,libero_10,261,libero_10,10,9,9,9,9,9
+libero,libero_10,271,libero_10,10,9,9,9,9,8
+libero,libero_10,281,libero_10,10,10,10,9,10,10
+libero,libero_10,291,libero_10,10,8,8,8,8,8
+libero,libero_10,301,libero_10,10,10,9,10,9,10
+libero,libero_10,311,libero_10,10,9,9,10,7,10
+libero,libero_10,321,libero_10,10,4,6,8,9,10
+libero,libero_10,331,libero_10,10,8,10,9,9,9
+libero,libero_10,341,libero_10,10,10,10,9,10,10
+libero,libero_10,351,libero_10,10,10,10,10,10,10
+libero,libero_10,361,libero_10,10,10,10,9,10,10
+libero,libero_10,371,libero_10,10,10,10,10,10,10
+libero,libero_10,381,libero_10,10,10,10,10,10,10
+libero,libero_10,391,libero_10,10,10,10,10,10,10
+libero,libero_10,401,libero_10,10,8,7,9,8,8
+libero,libero_10,411,libero_10,10,7,9,6,6,8
+libero,libero_10,421,libero_10,10,7,7,5,6,8
+libero,libero_10,431,libero_10,10,7,7,7,8,7
+libero,libero_10,441,libero_10,10,6,9,7,5,7
+libero,libero_10,451,libero_10,10,10,8,10,10,9
+libero,libero_10,461,libero_10,10,9,9,10,10,9
+libero,libero_10,471,libero_10,10,9,10,10,10,10
+libero,libero_10,481,libero_10,10,9,9,10,10,10
+libero,libero_10,491,libero_10,10,9,10,10,10,10
+libero,libero_goal,1,libero_goal,10,9,10,10,10,9
+libero,libero_goal,11,libero_goal,10,9,10,9,10,10
+libero,libero_goal,21,libero_goal,10,10,10,10,10,10
+libero,libero_goal,31,libero_goal,10,10,9,8,10,8
+libero,libero_goal,41,libero_goal,10,10,10,10,10,9
+libero,libero_goal,51,libero_goal,10,10,10,10,10,10
+libero,libero_goal,61,libero_goal,10,10,10,10,10,10
+libero,libero_goal,71,libero_goal,10,10,10,10,9,10
+libero,libero_goal,81,libero_goal,10,9,10,10,10,10
+libero,libero_goal,91,libero_goal,10,10,10,10,10,10
+libero,libero_goal,101,libero_goal,10,10,10,9,10,10
+libero,libero_goal,111,libero_goal,10,10,10,10,10,10
+libero,libero_goal,121,libero_goal,10,10,10,10,10,10
+libero,libero_goal,131,libero_goal,10,10,10,10,10,10
+libero,libero_goal,141,libero_goal,10,10,9,10,10,9
+libero,libero_goal,151,libero_goal,10,9,8,8,8,9
+libero,libero_goal,161,libero_goal,10,9,10,9,10,10
+libero,libero_goal,171,libero_goal,10,9,8,9,9,8
+libero,libero_goal,181,libero_goal,10,10,10,10,10,10
+libero,libero_goal,191,libero_goal,10,10,10,10,10,10
+libero,libero_goal,201,libero_goal,10,10,10,9,9,10
+libero,libero_goal,211,libero_goal,10,10,10,10,10,10
+libero,libero_goal,221,libero_goal,10,10,10,10,10,10
+libero,libero_goal,231,libero_goal,10,10,10,10,9,10
+libero,libero_goal,241,libero_goal,10,10,10,10,10,10
+libero,libero_goal,251,libero_goal,10,10,10,10,10,9
+libero,libero_goal,261,libero_goal,10,10,10,9,10,10
+libero,libero_goal,271,libero_goal,10,10,10,10,10,10
+libero,libero_goal,281,libero_goal,10,9,10,10,10,10
+libero,libero_goal,291,libero_goal,10,9,10,9,10,9
+libero,libero_goal,301,libero_goal,10,10,10,10,10,10
+libero,libero_goal,311,libero_goal,10,10,10,10,10,10
+libero,libero_goal,321,libero_goal,10,10,10,10,10,10
+libero,libero_goal,331,libero_goal,10,10,10,10,10,10
+libero,libero_goal,341,libero_goal,10,10,9,9,10,9
+libero,libero_goal,351,libero_goal,10,10,10,10,10,10
+libero,libero_goal,361,libero_goal,10,10,10,10,10,10
+libero,libero_goal,371,libero_goal,10,10,10,10,10,10
+libero,libero_goal,381,libero_goal,10,10,10,10,10,10
+libero,libero_goal,391,libero_goal,10,10,10,10,10,10
+libero,libero_goal,401,libero_goal,10,10,9,10,10,10
+libero,libero_goal,411,libero_goal,10,10,10,10,10,10
+libero,libero_goal,421,libero_goal,10,10,10,10,9,10
+libero,libero_goal,431,libero_goal,10,10,9,10,10,10
+libero,libero_goal,441,libero_goal,10,10,10,10,10,10
+libero,libero_goal,451,libero_goal,10,9,10,10,10,9
+libero,libero_goal,461,libero_goal,10,9,10,10,10,10
+libero,libero_goal,471,libero_goal,10,9,9,10,10,9
+libero,libero_goal,481,libero_goal,10,10,10,10,10,10
+libero,libero_goal,491,libero_goal,10,10,10,10,10,10
+libero,libero_object,1,libero_object,10,10,10,10,10,10
+libero,libero_object,11,libero_object,10,10,10,10,10,10
+libero,libero_object,21,libero_object,10,10,10,10,10,10
+libero,libero_object,31,libero_object,10,10,10,10,10,10
+libero,libero_object,41,libero_object,10,10,10,10,10,10
+libero,libero_object,51,libero_object,10,10,10,10,10,9
+libero,libero_object,61,libero_object,10,10,10,10,10,10
+libero,libero_object,71,libero_object,10,10,10,9,10,9
+libero,libero_object,81,libero_object,10,10,10,10,10,10
+libero,libero_object,91,libero_object,10,10,10,10,10,10
+libero,libero_object,101,libero_object,10,10,10,10,10,10
+libero,libero_object,111,libero_object,10,10,10,9,9,10
+libero,libero_object,121,libero_object,10,9,10,9,10,10
+libero,libero_object,131,libero_object,10,10,10,10,10,10
+libero,libero_object,141,libero_object,10,10,10,10,10,10
+libero,libero_object,151,libero_object,10,10,10,10,10,10
+libero,libero_object,161,libero_object,10,10,10,10,9,10
+libero,libero_object,171,libero_object,10,10,10,10,10,10
+libero,libero_object,181,libero_object,10,8,9,8,10,8
+libero,libero_object,191,libero_object,10,10,10,10,9,10
+libero,libero_object,201,libero_object,10,10,10,10,10,10
+libero,libero_object,211,libero_object,10,10,9,10,10,10
+libero,libero_object,221,libero_object,10,10,10,10,10,10
+libero,libero_object,231,libero_object,10,10,10,10,10,10
+libero,libero_object,241,libero_object,10,9,10,10,10,10
+libero,libero_object,251,libero_object,10,10,10,10,10,10
+libero,libero_object,261,libero_object,10,9,10,10,10,10
+libero,libero_object,271,libero_object,10,9,10,10,9,10
+libero,libero_object,281,libero_object,10,10,10,10,10,10
+libero,libero_object,291,libero_object,10,10,9,10,10,10
+libero,libero_object,301,libero_object,10,10,10,10,10,10
+libero,libero_object,311,libero_object,10,10,10,10,10,10
+libero,libero_object,321,libero_object,10,10,9,10,9,10
+libero,libero_object,331,libero_object,10,10,10,10,10,10
+libero,libero_object,341,libero_object,10,10,10,10,10,10
+libero,libero_object,351,libero_object,10,9,10,10,10,9
+libero,libero_object,361,libero_object,10,10,10,10,10,10
+libero,libero_object,371,libero_object,10,10,10,10,10,9
+libero,libero_object,381,libero_object,10,10,10,10,10,10
+libero,libero_object,391,libero_object,10,10,10,10,10,10
+libero,libero_object,401,libero_object,10,10,10,10,10,10
+libero,libero_object,411,libero_object,10,10,10,10,10,9
+libero,libero_object,421,libero_object,10,10,10,10,10,10
+libero,libero_object,431,libero_object,10,9,10,10,10,10
+libero,libero_object,441,libero_object,10,10,10,10,10,10
+libero,libero_object,451,libero_object,10,10,10,10,10,9
+libero,libero_object,461,libero_object,10,10,10,10,10,10
+libero,libero_object,471,libero_object,10,9,9,9,10,9
+libero,libero_object,481,libero_object,10,10,10,10,10,10
+libero,libero_object,491,libero_object,10,10,10,10,10,10
+libero,libero_spatial,1,libero_spatial,10,10,10,10,10,10
+libero,libero_spatial,11,libero_spatial,10,10,10,10,10,10
+libero,libero_spatial,21,libero_spatial,10,10,10,10,10,10
+libero,libero_spatial,31,libero_spatial,10,10,10,10,10,10
+libero,libero_spatial,41,libero_spatial,10,10,10,10,10,10
+libero,libero_spatial,51,libero_spatial,10,10,10,10,10,10
+libero,libero_spatial,61,libero_spatial,10,10,10,10,10,10
+libero,libero_spatial,71,libero_spatial,10,10,9,10,10,9
+libero,libero_spatial,81,libero_spatial,10,10,10,10,10,10
+libero,libero_spatial,91,libero_spatial,10,10,10,10,10,9
+libero,libero_spatial,101,libero_spatial,10,10,10,10,10,10
+libero,libero_spatial,111,libero_spatial,10,10,10,10,10,10
+libero,libero_spatial,121,libero_spatial,10,10,10,10,10,10
+libero,libero_spatial,131,libero_spatial,10,10,10,10,10,10
+libero,libero_spatial,141,libero_spatial,10,10,10,10,10,10
+libero,libero_spatial,151,libero_spatial,10,10,10,10,10,10
+libero,libero_spatial,161,libero_spatial,10,9,10,10,10,10
+libero,libero_spatial,171,libero_spatial,10,10,10,9,10,9
+libero,libero_spatial,181,libero_spatial,10,10,10,10,10,10
+libero,libero_spatial,191,libero_spatial,10,10,9,10,9,9
+libero,libero_spatial,201,libero_spatial,10,10,10,10,9,10
+libero,libero_spatial,211,libero_spatial,10,9,10,10,10,10
+libero,libero_spatial,221,libero_spatial,10,10,9,9,10,9
+libero,libero_spatial,231,libero_spatial,10,9,10,10,10,10
+libero,libero_spatial,241,libero_spatial,10,10,10,10,10,10
+libero,libero_spatial,251,libero_spatial,10,10,8,10,10,10
+libero,libero_spatial,261,libero_spatial,10,10,10,10,10,8
+libero,libero_spatial,271,libero_spatial,10,10,10,10,10,10
+libero,libero_spatial,281,libero_spatial,10,10,9,9,10,10
+libero,libero_spatial,291,libero_spatial,10,10,10,10,10,9
+libero,libero_spatial,301,libero_spatial,10,10,9,10,10,10
+libero,libero_spatial,311,libero_spatial,10,10,10,10,10,10
+libero,libero_spatial,321,libero_spatial,10,10,10,10,10,9
+libero,libero_spatial,331,libero_spatial,10,10,10,10,10,10
+libero,libero_spatial,341,libero_spatial,10,10,10,10,10,10
+libero,libero_spatial,351,libero_spatial,10,10,9,10,10,9
+libero,libero_spatial,361,libero_spatial,10,10,9,10,10,9
+libero,libero_spatial,371,libero_spatial,10,10,9,10,10,10
+libero,libero_spatial,381,libero_spatial,10,10,10,9,10,10
+libero,libero_spatial,391,libero_spatial,10,9,10,10,10,10
+libero,libero_spatial,401,libero_spatial,10,10,10,10,10,9
+libero,libero_spatial,411,libero_spatial,10,10,10,10,10,10
+libero,libero_spatial,421,libero_spatial,10,10,10,10,10,10
+libero,libero_spatial,431,libero_spatial,10,10,9,10,10,10
+libero,libero_spatial,441,libero_spatial,10,10,10,10,10,10
+libero,libero_spatial,451,libero_spatial,10,10,10,9,9,10
+libero,libero_spatial,461,libero_spatial,10,10,8,10,10,9
+libero,libero_spatial,471,libero_spatial,10,10,9,10,10,10
+libero,libero_spatial,481,libero_spatial,10,10,10,9,9,10
+libero,libero_spatial,491,libero_spatial,10,10,10,10,10,10
