@@ -1,0 +1,91 @@
+{
+  "fps": 15,
+  "episodes": 2500,
+  "rows": 548893,
+  "unique_task_indices": 2411,
+  "adjacent_pairs": 546393,
+  "action_next_state_max_abs": 0.0,
+  "full_50_step_windows": 426393,
+  "episodes_any_camera_short": 732,
+  "cameras": {
+    "cam_high": {
+      "container_frames": 548198,
+      "episodes_by_missing_frames": {
+        "0": 1875,
+        "1": 555,
+        "2": 70
+      },
+      "streams": {
+        "videos/observation.images.cam_high/chunk-000/file-000.mp4": 53041,
+        "videos/observation.images.cam_high/chunk-000/file-001.mp4": 39534,
+        "videos/observation.images.cam_high/chunk-000/file-002.mp4": 54561,
+        "videos/observation.images.cam_high/chunk-000/file-003.mp4": 49117,
+        "videos/observation.images.cam_high/chunk-000/file-004.mp4": 57383,
+        "videos/observation.images.cam_high/chunk-000/file-005.mp4": 56414,
+        "videos/observation.images.cam_high/chunk-000/file-006.mp4": 11879,
+        "videos/observation.images.cam_high/chunk-000/file-007.mp4": 54983,
+        "videos/observation.images.cam_high/chunk-000/file-008.mp4": 47247,
+        "videos/observation.images.cam_high/chunk-000/file-009.mp4": 27340,
+        "videos/observation.images.cam_high/chunk-000/file-010.mp4": 56238,
+        "videos/observation.images.cam_high/chunk-000/file-011.mp4": 40461
+      }
+    },
+    "cam_left_wrist": {
+      "container_frames": 548753,
+      "episodes_by_missing_frames": {
+        "0": 2362,
+        "1": 136,
+        "2": 2
+      },
+      "streams": {
+        "videos/observation.images.cam_left_wrist/chunk-000/file-000.mp4": 92680,
+        "videos/observation.images.cam_left_wrist/chunk-000/file-001.mp4": 103795,
+        "videos/observation.images.cam_left_wrist/chunk-000/file-002.mp4": 125787,
+        "videos/observation.images.cam_left_wrist/chunk-000/file-003.mp4": 106658,
+        "videos/observation.images.cam_left_wrist/chunk-000/file-004.mp4": 23014,
+        "videos/observation.images.cam_left_wrist/chunk-000/file-005.mp4": 96819
+      }
+    },
+    "cam_right_wrist": {
+      "container_frames": 548789,
+      "episodes_by_missing_frames": {
+        "0": 2399,
+        "1": 98,
+        "2": 3
+      },
+      "streams": {
+        "videos/observation.images.cam_right_wrist/chunk-000/file-000.mp4": 92698,
+        "videos/observation.images.cam_right_wrist/chunk-000/file-001.mp4": 90084,
+        "videos/observation.images.cam_right_wrist/chunk-000/file-002.mp4": 13718,
+        "videos/observation.images.cam_right_wrist/chunk-000/file-003.mp4": 125795,
+        "videos/observation.images.cam_right_wrist/chunk-000/file-004.mp4": 97321,
+        "videos/observation.images.cam_right_wrist/chunk-000/file-005.mp4": 32353,
+        "videos/observation.images.cam_right_wrist/chunk-000/file-006.mp4": 96820
+      }
+    }
+  },
+  "adjust_bottle": {
+    "0": {
+      "matched_state_action_rows": 139,
+      "candidate_instructions": 100,
+      "cam_high": {
+        "frames": 138,
+        "same_index_mae": 4.8999,
+        "best_single_skip_h5_index": 31,
+        "best_single_skip_mae": 1.5636
+      },
+      "cam_left_wrist": {
+        "frames": 139,
+        "same_index_mae": 1.5171
+      },
+      "cam_right_wrist": {
+        "frames": 139,
+        "same_index_mae": 1.2049
+      }
+    },
+    "16": {
+      "matched_state_action_rows": 141,
+      "candidate_instructions": 100
+    }
+  }
+}

@@ -1,0 +1,13 @@
+gpu_ids: "0"
+jobs_per_gpu: 1
+num_workers: 1
+enable_remote: false
+tasks:
+  - adjust_bottle
+  - grab_roller
+  - handover_mic
+  - lift_pot
+  - stack_blocks_three
+  - open_laptop
+  - handover_block
+  - place_cans_plasticbox
